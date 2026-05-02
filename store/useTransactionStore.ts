@@ -17,6 +17,18 @@ interface TransactionState {
   convertPoToInvoice: (poId: string) => Promise<string>;
 }
 
+// Helper to recursively remove undefined properties before sending to Firestore
+const cleanUndefined = (obj: any): any => {
+  if (obj === null || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(cleanUndefined);
+  return Object.entries(obj).reduce((acc, [key, val]) => {
+    if (val !== undefined) {
+      acc[key] = cleanUndefined(val);
+    }
+    return acc;
+  }, {} as any);
+};
+
 export const useTransactionStore = create<TransactionState>((set, get) => ({
   transactions: [],
   isLoading: false,
@@ -61,7 +73,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       else status = 'unpaid';
     }
 
-    const newTxData = { ...data, status };
+    const newTxData = cleanUndefined({ ...data, status });
     const docId = await addDocument(`businesses/${businessId}/transactions`, newTxData);
 
     // Side Effect: Adjust Stock for Sale Invoices
@@ -122,10 +134,10 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       }
     }
 
-    const finalUpdates = {
+    const finalUpdates = cleanUndefined({
       ...updates,
       lastModifiedAt: new Date().toISOString()
-    };
+    });
 
     await updateDocument(`businesses/${businessId}/transactions`, id, finalUpdates);
 

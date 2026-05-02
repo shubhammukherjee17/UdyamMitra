@@ -8,11 +8,12 @@ import { useExpenseStore } from '@/store/useExpenseStore';
 import { useReportStore } from '@/store/useReportStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Download, FileText, PieChart, TrendingUp, Users, Package, Lock, Filter, Save, Share2, ChevronLeft, ChevronRight, Bookmark } from 'lucide-react';
+import { Download, FileText, PieChart, TrendingUp, Users, Package, Lock, Filter, Save, Share2, ChevronLeft, ChevronRight, Bookmark, MessageCircle } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import Link from 'next/link';
 import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval, differenceInDays } from 'date-fns';
 import { downloadPDF, downloadCSV } from '@/utils/export';
+import { sendWhatsAppReminder } from '@/utils/whatsapp';
 
 export default function ReportsPage() {
   const { isPremium, profile } = useAuth();
@@ -389,68 +390,79 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {/* GLOBAL FILTERS */}
-      <div className="bg-[#0A0A0A] p-4 rounded-2xl border border-white/[0.04] shadow-sm flex flex-wrap gap-4 items-end">
-        <div className="flex items-center gap-2 w-full mb-1">
-          <Filter className="w-4 h-4 text-zinc-500" />
-          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500">Global Filters</h3>
-        </div>
-        
-        <div className="space-y-1">
-          <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Start Date</label>
-          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="px-3 py-2 bg-[#111] border border-white/10 rounded-lg text-sm text-white focus:outline-none focus:border-brand-primary [color-scheme:dark]" />
-        </div>
-        <div className="space-y-1">
-          <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">End Date</label>
-          <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="px-3 py-2 bg-[#111] border border-white/10 rounded-lg text-sm text-white focus:outline-none focus:border-brand-primary [color-scheme:dark]" />
-        </div>
-        <div className="space-y-1">
-          <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Party / Vendor</label>
-          <select value={filterPartyId} onChange={e => setFilterPartyId(e.target.value)} className="px-3 py-2 bg-[#111] border border-white/10 rounded-lg text-sm text-white focus:outline-none focus:border-brand-primary min-w-[150px]">
-             <option value="all">All Parties</option>
-             {parties.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </div>
-        <div className="space-y-1">
-          <label className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Product / Item</label>
-          <select value={filterItemId} onChange={e => setFilterItemId(e.target.value)} className="px-3 py-2 bg-[#111] border border-white/10 rounded-lg text-sm text-white focus:outline-none focus:border-brand-primary min-w-[150px]">
-             <option value="all">All Items</option>
-             {items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
-          </select>
-        </div>
-      </div>
+      <div className="flex flex-col lg:flex-row gap-6 items-start">
+        {/* LEFT SIDEBAR NAVIGATION */}
+        <div className="w-full lg:w-56 shrink-0 bg-[#0A0A0A] rounded-2xl border border-white/[0.04] p-3 shadow-sm flex flex-col gap-6 sticky top-6">
+          <div className="space-y-1">
+            <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-3 px-3">Financial</h4>
+            <button onClick={() => setActiveTab('pnl')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'pnl' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+              <TrendingUp className="h-4 w-4" /> Profit & Loss
+            </button>
+            <button onClick={() => setActiveTab('gst')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'gst' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+              <FileText className="h-4 w-4" /> GST (GSTR-3B)
+            </button>
+          </div>
 
-      {/* TABS */}
-      <div className="flex bg-[#0A0A0A] rounded-2xl p-1.5 border border-white/[0.04] w-fit shadow-sm overflow-x-auto max-w-full gap-1">
-        <button onClick={() => setActiveTab('pnl')} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] tracking-widest font-bold transition-all whitespace-nowrap uppercase ${activeTab === 'pnl' ? 'bg-[#00FFA3]/10 text-brand-primary' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.02]'}`}>
-          <TrendingUp className="h-4 w-4" /> Profit & Loss
-        </button>
-        <button onClick={() => setActiveTab('outstanding')} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] tracking-widest font-bold transition-all whitespace-nowrap uppercase ${activeTab === 'outstanding' ? 'bg-[#00FFA3]/10 text-brand-primary' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.02]'}`}>
-          <FileText className="h-4 w-4" /> Outstanding
-        </button>
-        <button onClick={() => setActiveTab('gst')} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] tracking-widest font-bold transition-all whitespace-nowrap uppercase ${activeTab === 'gst' ? 'bg-[#00FFA3]/10 text-brand-primary' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.02]'}`}>
-          <FileText className="h-4 w-4" /> GST (GSTR-3B)
-        </button>
-        <button onClick={() => setActiveTab('stock')} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] tracking-widest font-bold transition-all whitespace-nowrap uppercase ${activeTab === 'stock' ? 'bg-[#00FFA3]/10 text-brand-primary' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.02]'}`}>
-          <PieChart className="h-4 w-4" /> Stock Summary
-        </button>
-        <button onClick={() => setActiveTab('dead_stock')} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] tracking-widest font-bold transition-all whitespace-nowrap uppercase ${activeTab === 'dead_stock' ? 'bg-[#00FFA3]/10 text-brand-primary' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.02]'}`}>
-          <TrendingUp className="h-4 w-4" /> Dead Stock
-        </button>
-        <button onClick={() => setActiveTab('sales_party')} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] tracking-widest font-bold transition-all whitespace-nowrap uppercase ${activeTab === 'sales_party' ? 'bg-[#00FFA3]/10 text-brand-primary' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.02]'}`}>
-          <Users className="h-4 w-4" /> Party Sales
-        </button>
-        <button onClick={() => setActiveTab('sales_item')} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] tracking-widest font-bold transition-all whitespace-nowrap uppercase ${activeTab === 'sales_item' ? 'bg-[#00FFA3]/10 text-brand-primary' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.02]'}`}>
-          <Package className="h-4 w-4" /> Item Sales
-        </button>
-      </div>
+          <div className="space-y-1">
+            <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-3 px-3">Sales</h4>
+            <button onClick={() => setActiveTab('sales_party')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'sales_party' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+              <Users className="h-4 w-4" /> Party Sales
+            </button>
+            <button onClick={() => setActiveTab('sales_item')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'sales_item' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+              <Package className="h-4 w-4" /> Item Sales
+            </button>
+          </div>
 
-      {isLoading ? (
-        <div className="p-12 text-center text-slate-500 bg-[#111] rounded-2xl border border-white/10 font-medium tracking-wide">
-          Loading report data...
+          <div className="space-y-1">
+            <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-3 px-3">Inventory</h4>
+            <button onClick={() => setActiveTab('stock')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'stock' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+              <PieChart className="h-4 w-4" /> Stock Summary
+            </button>
+            <button onClick={() => setActiveTab('dead_stock')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'dead_stock' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+              <TrendingUp className="h-4 w-4" /> Dead Stock
+            </button>
+          </div>
+
+          <div className="space-y-1">
+            <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-3 px-3">Parties</h4>
+            <button onClick={() => setActiveTab('outstanding')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'outstanding' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+              <FileText className="h-4 w-4" /> Outstanding
+            </button>
+          </div>
         </div>
-      ) : (
-        <div className="grid gap-6">
+
+        {/* RIGHT CONTENT AREA */}
+        <div className="flex-1 min-w-0 space-y-6">
+          {/* COMPACT GLOBAL FILTERS */}
+          <div className="bg-[#0A0A0A] p-3 rounded-xl border border-white/[0.04] shadow-sm flex flex-col sm:flex-row items-start sm:items-center gap-4">
+            <div className="flex items-center gap-2 pl-2">
+              <Filter className="w-4 h-4 text-zinc-500" />
+              <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Filters</span>
+            </div>
+            
+            <div className="flex flex-1 flex-wrap gap-3 w-full sm:w-auto">
+              <div className="flex items-center gap-2 flex-1 sm:flex-none">
+                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-brand-primary w-full sm:w-auto [color-scheme:dark]" />
+                <span className="text-zinc-600 text-xs">-</span>
+                <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-brand-primary w-full sm:w-auto [color-scheme:dark]" />
+              </div>
+              <select value={filterPartyId} onChange={e => setFilterPartyId(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-brand-primary flex-1 sm:flex-none">
+                 <option value="all">All Parties</option>
+                 {parties.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <select value={filterItemId} onChange={e => setFilterItemId(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-brand-primary flex-1 sm:flex-none">
+                 <option value="all">All Items</option>
+                 {items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {isLoading ? (
+            <div className="p-12 text-center text-slate-500 bg-[#111] rounded-2xl border border-white/10 font-medium tracking-wide">
+              Loading report data...
+            </div>
+          ) : (
+            <div className="grid gap-6">
           {activeTab === 'pnl' && (
             <div className="grid md:grid-cols-2 gap-6">
               <div className="bg-[#0A0A0A] p-8 rounded-2xl border border-white/[0.04] shadow-sm space-y-8">
@@ -698,7 +710,18 @@ export default function ReportsPage() {
                     {receivables.slice(0, 5).map(p => (
                         <div key={p.id} className="flex justify-between items-center text-sm">
                           <span className="font-semibold text-zinc-300">{p.name}</span>
-                          <span className="font-semibold text-blue-500 flex items-center"><span>₹</span><NumberFlow value={Math.abs(p.currentBalance)} format={{ maximumFractionDigits: 2 }} /></span>
+                          <div className="flex items-center gap-3">
+                            <span className="font-semibold text-blue-500 flex items-center"><span>₹</span><NumberFlow value={Math.abs(p.currentBalance)} format={{ maximumFractionDigits: 2 }} /></span>
+                            {p.phone && (
+                              <button
+                                onClick={() => sendWhatsAppReminder(p.name, p.phone!, Math.abs(p.currentBalance))}
+                                className="text-zinc-500 hover:text-[#00FFA3] transition-colors"
+                                title={`Send WhatsApp Reminder to ${p.phone}`}
+                              >
+                                <MessageCircle className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     {receivables.length === 0 && <div className="text-[11px] font-mono font-semibold tracking-widest uppercase text-zinc-500 italic">No outstanding receivables.</div>}
@@ -768,9 +791,10 @@ export default function ReportsPage() {
               {renderPagination(deadStockItems.length)}
             </div>
           )}
-
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }

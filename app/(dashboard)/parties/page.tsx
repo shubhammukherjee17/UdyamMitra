@@ -5,8 +5,9 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Party } from '@/types';
 import NumberFlow from '@number-flow/react';
-import { Plus, Search, Edit, Trash2 } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, MessageCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { sendWhatsAppReminder } from '@/utils/whatsapp';
 
 export default function PartiesPage() {
   const { parties, isLoading, deleteParty } = useMasterDataStore();
@@ -100,11 +101,20 @@ export default function PartiesPage() {
                         {party.currentBalance > 0 ? 'To Pay' : party.currentBalance < 0 ? 'To Receive' : 'Settled'}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-right">
+                    <td className="px-6 py-4 text-right flex items-center justify-end gap-1">
+                      {party.currentBalance < 0 && party.phone && (
+                        <button
+                          onClick={() => sendWhatsAppReminder(party.name, party.phone, Math.abs(party.currentBalance))}
+                          className="text-zinc-500 hover:text-[#00FFA3] p-2 transition-colors rounded-lg hover:bg-[#00FFA3]/10"
+                          title="Send WhatsApp Reminder"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                        </button>
+                      )}
                       <button onClick={() => router.push(`/parties/${party.id}`)} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]">
                         <Edit className="h-4 w-4" />
                       </button>
-                      <button onClick={() => handleDelete(party.id, party.name)} className="text-zinc-500 hover:text-red-500 p-2 ml-1 transition-colors rounded-lg hover:bg-white/[0.04]">
+                      <button onClick={() => handleDelete(party.id, party.name)} className="text-zinc-500 hover:text-red-500 p-2 transition-colors rounded-lg hover:bg-white/[0.04]">
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </td>

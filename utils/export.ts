@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 import Papa from 'papaparse';
 import { format } from 'date-fns';
 
@@ -48,8 +48,7 @@ export function downloadPDF(
   currentY += 5;
 
   // Table
-  // @ts-ignore
-  doc.autoTable({
+  autoTable(doc, {
     startY: currentY,
     head: [columns.map(col => col.header)],
     body: data.map(row => columns.map(col => row[col.dataKey])),
