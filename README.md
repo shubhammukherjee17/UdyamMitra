@@ -1,7 +1,7 @@
-# KhataX
-**Financial SaaS MVP for Business Management, Credit Ledgers, and AI Intelligence**
+# GononaX (formerly KhataX)
+**Enterprise-Grade Financial SaaS MVP for Business Management, Credit Ledgers, and AI Intelligence**
 
-KhataX Pro is a full-featured Minimum Viable Product (MVP) tailored specifically for Indian distributors, wholesalers, and small businesses to manage complicated credit ledgers, multi-godown stock, and smart margin pricing. It eliminates the friction of traditional ERPs by providing a simplified, action-driven, modern, and beautiful interface. 
+GononaX Pro is a full-featured Minimum Viable Product (MVP) tailored specifically for distributors, wholesalers, and small businesses to manage complicated credit ledgers, multi-godown stock, and smart margin pricing. It eliminates the friction of traditional ERPs by providing a simplified, action-driven, modern, and beautiful interface. 
 
 ---
 
@@ -13,22 +13,33 @@ KhataX Pro is a full-featured Minimum Viable Product (MVP) tailored specifically
 - Dynamic system blocks for new invoices if a retailer exceeds their credit limit.
 - 1-Click WhatsApp payment reminders embedded in actionable dashboards.
 
-### 2. Beautiful Data-Driven Dashboards 
-- **Cash Flow Area Charts**: View live 7-day trailing revenue vs expense timelines (dynamically scaling visual sparklines if zeroed out).
-- **Cash Distribution Donuts**: Instant breakdown of total money-in vs money-out.
-- **Top Performers Bar Charts**: Visually rank the highest-volume vendors/customers in your ecosystem.
+### 2. Purchase Orders & Inventory Workflows
+- **Purchase Orders (POs)**: Draft, send, and track POs to suppliers. 
+- **Automated Bill Conversion**: One-click convert POs to Purchase Invoices, which automatically adjusts inventory levels and registers vendor payables.
+- **Inventory Loss Tracking**: A dedicated Expense module toggle to log damaged, expired, or lost items, instantly reducing Master Data stock.
+
+### 3. Enterprise-Grade Financial Reporting
+- **Comprehensive Reports**: Dynamic P&L, GST Liabilities, Outstanding Balances, Stock Valuation, and Dead Stock analysis.
+- **Global Data Filtering**: Deep-dive filter any report by custom Date Ranges, specific Parties, or specific Items.
+- **Save & Share Snapshots**: Freeze a filtered report in time, save it to the cloud, and generate a secure, public read-only link to share with accountants via WhatsApp or Email.
+- **Data Export Utilities**: Instantly export complex, paginated data tables to branded **PDFs** (via `jspdf`) or **Excel/CSV** spreadsheets (via `papaparse`).
+- **Granular P&L**: Automatically separates 'Operating Expenses' from 'Inventory Loss' for crystal clear capital bleed tracking.
+
+### 4. Beautiful Data-Driven Dashboards 
+- **Cash Flow Area Charts**: View live 7-day trailing revenue vs expense timelines.
+- **Performance Metrics**: Visual rankings for top-selling items and highest-volume vendors/customers.
+- **Global State Filtering**: Dynamic date pickers dynamically adjust overview analytics.
 - Stunning "Premium Dark Mode" visualization driven by `recharts`.
 
-### 3. Ultra-Fast Sales & Invoicing
+### 5. Ultra-Fast Sales & Invoicing
 - High-performance invoice builder natively linked to the master Godown stock file.
 - Automatically computes dynamic GST tax rates (5%, 12%, 18%, 28%).
-- Generates polished, print-ready instant PDF export invoices utilizing `jspdf` and `jspdf-autotable`.
+- Client-side pagination baked into all large data tables to guarantee ultra-fast UI rendering at scale.
 
-### 4. Advanced AI Suite (Powered by Gemini 2.5 Flash) 🧠
-KhataX Pro comes supercharged with the latest **Gemini 2.5** intelligence models deeply embedded in a secure, server-side Next.js `/api` architecture:
-- **General AI Chatbot:** A floating AI widget that reads live dynamic `Zustand` states. Ask it "Who owes me money?" or "What were my sales today?", and it answers dynamically in Hinglish.
+### 6. Advanced AI Suite (Powered by Gemini 2.5 Flash) 🧠
+GononaX Pro comes supercharged with the latest **Gemini 2.5** intelligence models deeply embedded in a secure, server-side Next.js `/api` architecture:
+- **General AI Chatbot:** A floating AI widget that reads live dynamic `Zustand` states. Ask it "Who owes me money?" or "What were my sales today?", and it answers dynamically.
 - **Natural Language Parsing**: Speak or type e.g., *"Paid ₹500 to Swiggy for lunch"*, and the AI engine cleanly maps it to a ledger transaction struct.
-- **Tax Assistant AI**: A dedicated chat gateway to understand GST Liabilities, Input Tax Credit (ITC), and HSN mechanisms intuitively matching your recent transaction volumes.
 - **Financial Intelligence Room**: Generates actionable metrics—Health Scores, Spending Behavioral Patterns, Recommendations, and visual pie charts—analyzing the trajectory of your business history.
 - **Smart Receipt Scanner (Vision OCR)**: Built-in Vision AI integration to scan blurry vendor receipts and computationally extract vendor details, dates, and strict line items to reduce manual form entry.
 
@@ -37,10 +48,10 @@ KhataX Pro comes supercharged with the latest **Gemini 2.5** intelligence models
 ## 🛠️ Technology Stack
 - **Core**: Next.js 14/15 App Router
 - **Database / Auth**: Firebase SDK (Authentication & Firestore cloud sync)
-- **State Management**: Zustand
+- **State Management**: Zustand (with strict React 18 deduplication & sync flows)
 - **Language**: TypeScript
 - **Styling**: Tailwind CSS & `lucide-react` for beautiful iconography
-- **Charts / UI**: Recharts, Framer Motion
+- **Charts / UI**: Recharts, Framer Motion, NumberFlow
 - **AI Integration**: Google Generative AI REST API (`generativelanguage.googleapis.com`)
 
 ---
@@ -73,9 +84,9 @@ KhataX Pro comes supercharged with the latest **Gemini 2.5** intelligence models
    ```bash
    npm run dev
    ```
-   Open [http://localhost:3000](http://localhost:3000) to view KhataX. Ensure you restart the server anytime `.env.local` is modified!
+   Open [http://localhost:3000](http://localhost:3000) to view the application. Ensure you restart the server anytime `.env.local` is modified!
 
 ---
 
 ## 🎨 Design Philosophy
-KhataX follows a premium, glass-morphic, highly aesthetic modern web design philosophy. We moved away from generic white layouts typically found in generic B2B software accounting systems, and instead introduced curated harmonious dark-theme palettes with striking `#00ea77` neon accents that captivate and delight users on a day-to-day basis.
+GononaX follows a premium, glass-morphic, highly aesthetic modern web design philosophy. We moved away from generic white layouts typically found in generic B2B software accounting systems, and instead introduced curated harmonious dark-theme palettes with striking `#00ea77` neon accents that captivate and delight users on a day-to-day basis.
