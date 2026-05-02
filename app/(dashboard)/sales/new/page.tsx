@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
@@ -26,8 +26,10 @@ type InvoiceFormData = {
 
 export default function NewSalePage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams.get('editId');
   const { parties, items: inventoryItems, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
-  const { addTransaction, setBusinessId: setBusinessIdTx } = useTransactionStore();
+  const { transactions, addTransaction, updateTransaction, setBusinessId: setBusinessIdTx } = useTransactionStore();
   const { businessId } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -52,10 +54,30 @@ export default function NewSalePage() {
     }
   });
 
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, replace } = useFieldArray({
     control,
     name: 'items'
   });
+
+  // Pre-fill if editing
+  useEffect(() => {
+    if (editId) {
+      const existingTx = transactions.find(t => t.id === editId);
+      if (existingTx) {
+        setValue('partyId', existingTx.partyId);
+        setValue('number', existingTx.number);
+        setValue('date', format(new Date(existingTx.date), 'yyyy-MM-dd'));
+        if (existingTx.dueDate) setValue('dueDate', format(new Date(existingTx.dueDate), 'yyyy-MM-dd'));
+        setValue('amountPaid', existingTx.amountPaid);
+        if (existingTx.partyId === 'walk-in') {
+           setValue('customerName', existingTx.partyName);
+           setValue('customerPhone', existingTx.customerPhone);
+           setValue('customerAddress', existingTx.customerAddress);
+        }
+        replace(existingTx.items);
+      }
+    }
+  }, [editId, transactions, setValue, replace]);
 
   const watchItems = watch('items');
   const watchAmountPaid = watch('amountPaid');
@@ -123,13 +145,19 @@ export default function NewSalePage() {
           const lineTotalBeforeTax = (qty * rate) - discount;
           const taxAmount = (lineTotalBeforeTax * taxRate) / 100;
           const totalAmount = lineTotalBeforeTax + taxAmount;
+          
+          // Snapshot the purchase price for P&L
+          const inventoryItem = inventoryItems.find(inv => inv.id === item.itemId);
+          const purchasePrice = inventoryItem?.purchasePrice || 0;
+
           return {
             ...item,
             taxAmount,
             totalAmount,
-            netAmount: lineTotalBeforeTax
+            netAmount: lineTotalBeforeTax,
+            purchasePrice
           };
-        }), // Remove empty rows and inject accurate final calculations
+        }),
         subTotal,
         taxAmountTotal,
         discountTotal,
@@ -138,12 +166,17 @@ export default function NewSalePage() {
         status: 'draft' // Handled in store
       };
 
-      await addTransaction(transactionData);
-      useNotificationStore.getState().addNotification('Invoice created successfully.', 'success');
+      if (editId) {
+        await updateTransaction(editId, transactionData);
+        useNotificationStore.getState().addNotification('Invoice updated successfully.', 'success');
+      } else {
+        await addTransaction(transactionData);
+        useNotificationStore.getState().addNotification('Invoice created successfully.', 'success');
+      }
       router.push('/sales');
-    } catch (error) {
-      console.error("Error creating invoice:", error);
-      useNotificationStore.getState().addNotification("Failed to create invoice.", 'error');
+    } catch (error: any) {
+      console.error("Error saving invoice:", error);
+      useNotificationStore.getState().addNotification(error.message || "Failed to save invoice.", 'error');
       setIsSubmitting(false);
     }
   };
@@ -162,7 +195,7 @@ export default function NewSalePage() {
             <span className="w-8 h-8 rounded-lg bg-[#00FFA3]/10 flex items-center justify-center">
               <span className="w-3 h-3 bg-[#00FFA3] rounded-sm"></span>
             </span>
-            New Sale Invoice
+            {editId ? 'Edit Sale Invoice' : 'New Sale Invoice'}
           </h1>
         </div>
       </div>
@@ -415,7 +448,7 @@ export default function NewSalePage() {
               className="flex-1 md:flex-none px-8 py-3 flex items-center justify-center gap-2 text-sm font-bold text-black bg-[#00FFA3] rounded-xl hover:bg-[#00ffa3]/90 disabled:opacity-50 transition-all shadow-[0_0_20px_rgba(0,234,119,0.2)] hover:shadow-[0_0_25px_rgba(0,234,119,0.4)]"
             >
               <Save className="h-4 w-4" />
-              {isSubmitting ? 'Saving...' : 'Save Invoice'}
+              {isSubmitting ? 'Saving...' : (editId ? 'Update Invoice' : 'Save Invoice')}
             </button>
           </div>
         </div>

@@ -14,6 +14,7 @@ interface TransactionState {
   addTransaction: (transaction: Omit<Transaction, 'id'>) => Promise<string>;
   updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
+  convertPoToInvoice: (poId: string) => Promise<string>;
 }
 
 export const useTransactionStore = create<TransactionState>((set, get) => ({
@@ -79,7 +80,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
           console.error(`Failed to adjust stock for item ${item.itemId}:`, e);
         }
       }
-    } else if (data.type === 'purchase_invoice') {
+    } else if (data.type === 'purchase_invoice' && status !== 'draft') {
       const masterStore = useMasterDataStore.getState();
       for (const item of data.items) {
         try {
@@ -109,10 +110,27 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     const { businessId, transactions } = get();
     if (!businessId) throw new Error("No business selected");
 
-    await updateDocument(`businesses/${businessId}/transactions`, id, updates);
+    const existing = transactions.find(t => t.id === id);
+    if (!existing) throw new Error("Transaction not found");
+
+    if (existing.status === 'paid' || existing.status === 'partially_paid') {
+      const forbiddenKeys = ['items', 'subTotal', 'taxAmountTotal', 'discountTotal', 'grandTotal'];
+      const attemptedKeys = Object.keys(updates);
+      const hasForbidden = attemptedKeys.some(key => forbiddenKeys.includes(key));
+      if (hasForbidden) {
+        throw new Error("Cannot edit financial details of a paid or partially paid transaction.");
+      }
+    }
+
+    const finalUpdates = {
+      ...updates,
+      lastModifiedAt: new Date().toISOString()
+    };
+
+    await updateDocument(`businesses/${businessId}/transactions`, id, finalUpdates);
 
     set({
-      transactions: transactions.map(t => t.id === id ? { ...t, ...updates } : t)
+      transactions: transactions.map(t => t.id === id ? { ...t, ...finalUpdates } : t)
     });
   },
 
@@ -125,5 +143,40 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     set({
       transactions: transactions.filter(t => t.id !== id)
     });
+  },
+
+  convertPoToInvoice: async (poId) => {
+    const { transactions, addTransaction, updateTransaction } = get();
+    const po = transactions.find(t => t.id === poId);
+    
+    if (!po) throw new Error("Purchase Order not found");
+    if (po.type !== 'purchase_order') throw new Error("Transaction is not a Purchase Order");
+
+    // Clone into a draft invoice
+    const newInvoiceData: Omit<Transaction, 'id'> = {
+      type: 'purchase_invoice',
+      number: `PI-${Date.now()}`, // Generic temp number, user can edit
+      date: new Date().toISOString(),
+      partyId: po.partyId,
+      partyName: po.partyName,
+      customerPhone: po.customerPhone,
+      customerAddress: po.customerAddress,
+      items: [...po.items],
+      subTotal: po.subTotal,
+      taxAmountTotal: po.taxAmountTotal,
+      discountTotal: po.discountTotal,
+      grandTotal: po.grandTotal,
+      amountPaid: 0,
+      status: 'draft', // Important: create as draft so stock isn't adjusted until finalized
+      linkedPurchaseBillId: po.id
+    };
+
+    // Add the new invoice
+    const newInvoiceId = await addTransaction(newInvoiceData);
+
+    // Update PO status
+    await updateTransaction(poId, { status: 'fully_billed' });
+
+    return newInvoiceId;
   }
 }));

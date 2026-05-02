@@ -20,12 +20,14 @@ type InvoiceFormData = {
   date: string;
   items: TransactionItem[];
   amountPaid: number;
+  status?: string;
 };
 
 export default function NewPurchasePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const fromPoId = searchParams.get('fromPo');
+  const editId = searchParams.get('editId');
 
   const { parties, items: inventoryItems, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
   const { transactions, addTransaction, updateTransaction, setBusinessId: setBusinessIdTx } = useTransactionStore();
@@ -50,7 +52,8 @@ export default function NewPurchasePage() {
       number: `BILL-${Date.now().toString().slice(-6)}`,
       date: format(new Date(), 'yyyy-MM-dd'),
       items: [{ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 18, taxAmount: 0, totalAmount: 0, netAmount: 0 }],
-      amountPaid: 0
+      amountPaid: 0,
+      status: 'draft'
     }
   });
 
@@ -59,16 +62,37 @@ export default function NewPurchasePage() {
     name: 'items'
   });
 
-  // Pre-fill if coming from a PO
+  // Pre-fill if coming from a PO or Editing
   useEffect(() => {
     if (fromPoId) {
       const sourcePo = transactions.find(t => t.id === fromPoId);
       if (sourcePo) {
         setValue('partyId', sourcePo.partyId);
+        if (sourcePo.partyId === 'walk-in') {
+           setValue('vendorName', sourcePo.partyName);
+        }
         replace(sourcePo.items);
       }
+    } else if (editId) {
+      const sourceTx = transactions.find(t => t.id === editId);
+      if (sourceTx) {
+        setValue('partyId', sourceTx.partyId);
+        setValue('number', sourceTx.number);
+        setValue('date', format(new Date(sourceTx.date), 'yyyy-MM-dd'));
+        setValue('amountPaid', sourceTx.amountPaid || 0);
+        
+        if (sourceTx.partyId === 'walk-in') {
+          setValue('vendorName', sourceTx.partyName);
+          setValue('vendorPhone', sourceTx.customerPhone || '');
+          setValue('vendorAddress', sourceTx.customerAddress || '');
+        }
+        
+        if (sourceTx.items && sourceTx.items.length > 0) {
+          replace(sourceTx.items);
+        }
+      }
     }
-  }, [fromPoId, transactions, setValue, replace]);
+  }, [fromPoId, editId, transactions, setValue, replace]);
 
   const watchItems = watch('items');
   const watchAmountPaid = watch('amountPaid');
@@ -194,13 +218,17 @@ export default function NewPurchasePage() {
         linkedPurchaseBillId: fromPoId || null
       };
 
-      const newBillId = await addTransaction(transactionData);
+      if (editId) {
+        await updateTransaction(editId, transactionData);
+      } else {
+        const newBillId = await addTransaction(transactionData);
 
-      // If we converted from a PO, update the original PO status
-      if (fromPoId) {
-        try {
-          await updateTransaction(fromPoId, { status: 'fully_billed', linkedPurchaseBillId: newBillId });
-        } catch (e) { console.error("Could not update PO status", e); }
+        // If we converted from a PO, update the original PO status
+        if (fromPoId) {
+          try {
+            await updateTransaction(fromPoId, { status: 'fully_billed', linkedPurchaseBillId: newBillId });
+          } catch (e) { console.error("Could not update PO status", e); }
+        }
       }
 
       // OPTIONAL TODO: trigger stock updates here using a Firebase Edge function or batch writes.
@@ -227,7 +255,7 @@ export default function NewPurchasePage() {
             <span className="w-8 h-8 rounded-lg bg-[#00FFA3]/10 flex items-center justify-center">
               <span className="w-3 h-3 bg-[#00FFA3] rounded-sm"></span>
             </span>
-            Record Purchase Bill
+            {editId ? 'Edit Purchase Bill' : 'Record Purchase Bill'}
           </h1>
         </div>
         

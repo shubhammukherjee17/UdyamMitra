@@ -18,6 +18,7 @@ import {
   HelpCircle,
   Plus,
   LogOut,
+  IndianRupee,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
@@ -32,6 +33,7 @@ const navItems = [
   { name: 'Sales', href: '/sales', icon: BarChart2 },
   { name: 'Purchases', href: '/purchases', icon: ShoppingCart },
   { name: 'Orders', href: '/purchases/orders', icon: ClipboardList },
+  { name: 'Expenses', href: '/expenses', icon: IndianRupee },
   { name: 'Parties', href: '/parties', icon: Users },
   { name: 'Items', href: '/inventory', icon: Package },
   { name: 'Reports', href: '/reports', icon: FileText },

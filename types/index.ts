@@ -92,6 +92,7 @@ export interface TransactionItem {
   taxRate: number;
   taxAmount: number;
   totalAmount: number;
+  purchasePrice?: number; // Snapshot of cost at time of sale
 }
 
 export interface Transaction {
@@ -113,8 +114,44 @@ export interface Transaction {
   status: 'paid' | 'unpaid' | 'partially_paid' | 'draft' | 'sent' | 'partially_billed' | 'fully_billed' | 'cancelled';
   bankAccountId?: string | null;
   linkedPurchaseBillId?: string | null;
+  lastModifiedAt?: string; // ISO String
+  editHistory?: { date: string; changes: string }[];
   // AI Enhanced Metadata
   tags?: string[];
   category?: string;
   mood?: string;
+}
+
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  type: 'direct' | 'indirect';
+}
+
+export interface Expense {
+  id: string;
+  date: string;
+  categoryId: string;
+  categoryName: string;
+  amount: number;
+  partyId?: string;
+  paymentMethod: string;
+  notes: string;
+  createdAt: number;
+  isInventoryLoss?: boolean;
+  lostItemId?: string;
+  lostItemName?: string;
+  lostQuantity?: number;
+}
+
+export interface ReportSnapshot {
+  id: string;
+  businessId: string;
+  type: 'pnl' | 'gst' | 'stock' | 'outstanding' | 'dead_stock' | 'sales_party' | 'sales_item';
+  name: string;
+  dateRange: { start: string; end: string };
+  filters: { partyId?: string; itemId?: string };
+  data: any; // The calculated totals and table rows at the time of saving
+  createdAt: string;
+  createdBy: string;
 }

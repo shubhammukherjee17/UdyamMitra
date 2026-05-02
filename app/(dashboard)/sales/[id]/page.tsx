@@ -6,7 +6,7 @@ import { useTransactionStore } from '@/store/useTransactionStore';
 import { useAuth } from '@/hooks/useAuth';
 import { getDocument } from '@/lib/firebase/firestore';
 import { generateInvoicePDF } from '@/lib/pdf/generateInvoice';
-import { ArrowLeft, Download, Printer, QrCode, Share2 } from 'lucide-react';
+import { ArrowLeft, Download, Printer, QrCode, Share2, Edit } from 'lucide-react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { QRCodeSVG } from 'qrcode.react';
@@ -112,6 +112,14 @@ export default function InvoiceViewPage() {
           >
             <Printer className="w-4 h-4" /> Print
           </button>
+          {(invoice.status === 'draft' || invoice.status === 'unpaid') && (
+            <Link 
+              href={`/sales/new?editId=${invoice.id}`}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-[#121c17] hover:bg-[#1a231f] text-white border border-[#1a231f] px-4 py-2.5 rounded-lg transition-colors text-sm font-bold"
+            >
+              <Edit className="w-4 h-4" /> Edit
+            </Link>
+          )}
           <button 
             onClick={handleShare}
             disabled={isGenerating}

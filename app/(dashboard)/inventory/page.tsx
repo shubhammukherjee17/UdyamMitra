@@ -5,7 +5,7 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useAuth } from '@/hooks/useAuth';
 import { Item } from '@/types';
 import NumberFlow from '@number-flow/react';
-import { Plus, Search, Edit, Trash2, X, AlertTriangle, ArrowRightLeft, Database } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, X, AlertTriangle, ArrowRightLeft, Database, Upload } from 'lucide-react';
 import { GodownManager } from '@/components/inventory/GodownManager';
 import { StockTransferForm } from '@/components/inventory/StockTransferForm';
 import { useNotificationStore } from '@/store/useNotificationStore';
@@ -82,12 +82,20 @@ export default function InventoryPage() {
           <p className="text-sm font-medium text-zinc-400 mt-1">Manage your products, services, godowns, and stock levels.</p>
         </div>
         {activeTab === 'items' && (
-          <button
-            onClick={() => router.push('/inventory/new')}
-            className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
-          >
-            <Plus className="h-4 w-4 stroke-[2.5]" /> Add Item
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={() => router.push('/inventory/import')}
+              className="flex items-center gap-2 bg-white/[0.05] border border-white/[0.1] text-white font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-white/[0.1] transition-all active:scale-[0.98] shadow-sm"
+            >
+              <Upload className="h-4 w-4" /> Import Items
+            </button>
+            <button
+              onClick={() => router.push('/inventory/new')}
+              className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" /> Add Item
+            </button>
+          </div>
         )}
       </div>
 
