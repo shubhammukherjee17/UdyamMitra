@@ -36,8 +36,8 @@ GononaX Pro is a full-featured Minimum Viable Product (MVP) tailored specificall
 - Automatically computes dynamic GST tax rates (5%, 12%, 18%, 28%).
 - Client-side pagination baked into all large data tables to guarantee ultra-fast UI rendering at scale.
 
-### 6. Advanced AI Suite (Powered by Gemini 2.5 Flash) 🧠
-GononaX Pro comes supercharged with the latest **Gemini 2.5** intelligence models deeply embedded in a secure, server-side Next.js `/api` architecture:
+### 6. Advanced AI Suite (Powered by NVIDIA NIM & Gemma) 🧠
+GononaX Pro comes supercharged with the NVIDIA NIM API utilizing the **Gemma 4-31b-it** model deeply embedded in a secure, server-side Next.js `/api` architecture:
 - **General AI Chatbot:** A floating AI widget that reads live dynamic `Zustand` states. Ask it "Who owes me money?" or "What were my sales today?", and it answers dynamically.
 - **Natural Language Parsing**: Speak or type e.g., *"Paid ₹500 to Swiggy for lunch"*, and the AI engine cleanly maps it to a ledger transaction struct.
 - **Financial Intelligence Room**: Generates actionable metrics—Health Scores, Spending Behavioral Patterns, Recommendations, and visual pie charts—analyzing the trajectory of your business history.
@@ -52,7 +52,7 @@ GononaX Pro comes supercharged with the latest **Gemini 2.5** intelligence model
 - **Language**: TypeScript
 - **Styling**: Tailwind CSS & `lucide-react` for beautiful iconography
 - **Charts / UI**: Recharts, Framer Motion, NumberFlow
-- **AI Integration**: Google Generative AI REST API (`generativelanguage.googleapis.com`)
+- **AI Integration**: NVIDIA NIM REST API (`integrate.api.nvidia.com`)
 
 ---
 
@@ -76,7 +76,7 @@ GononaX Pro comes supercharged with the latest **Gemini 2.5** intelligence model
    NEXT_PUBLIC_FIREBASE_APP_ID="your_app_id"
 
    # Server-side Secure External Secrets
-   GEMINI_API_KEY="your_gemini_2.5_flash_key"
+   NVIDIA_API_KEY="your_nvidia_api_key"
    ```
 
 3. **Start the Development Server**
