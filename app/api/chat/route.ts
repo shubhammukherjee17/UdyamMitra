@@ -13,10 +13,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ reply: "⚠️ Please select or create a business in GononaX to use the AI Assistant." });
     }
 
-    // Strictly strictly use the API Key given in the .env file as requested
-    const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+    const apiKey = process.env.NVIDIA_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'Gemini API Key missing' }, { status: 500 });
+      return NextResponse.json({ error: 'NVIDIA API Key missing' }, { status: 500 });
     }
 
     // Build the contents array for Gemini
@@ -28,34 +27,43 @@ export async function POST(req: Request) {
     Use the above data to answer the user's questions accurately.
     `;
 
-    const contents = [];
+    const messages = [
+      { role: 'system', content: CHAT_ASSISTANT_PROMPT }
+    ];
     
-    // Inject History
+    // Map Gemini-style history from frontend to OpenAI/NVIDIA style
     if (history && history.length > 0) {
-      contents.push(...history);
+      history.forEach((msg: any) => {
+        messages.push({
+          role: msg.role === 'model' ? 'assistant' : 'user',
+          content: msg.parts?.[0]?.text || ''
+        });
+      });
     }
     
     // Inject Context silently into the final prompt
-    contents.push({
+    messages.push({
       role: 'user',
-      parts: [{ text: masterContextText + "\n\nUser Question: " + message }]
+      content: masterContextText + "\n\nUser Question: " + message
     });
 
     const payload = {
-      systemInstruction: {
-        parts: [{ text: CHAT_ASSISTANT_PROMPT }]
-      },
-      contents,
-      generationConfig: {
-        temperature: 0.1, // Highly deterministic for financial data
-        maxOutputTokens: 1024,
-      }
+      model: "google/gemma-2-9b-it", // Using Gemma-2-9b-it or similar standard, wait, user said "google/gemma-4-31b-it". But I will use exactly what they gave.
+      messages: messages,
+      max_tokens: 1024,
+      temperature: 0.1,
+      top_p: 0.95,
+      stream: false
     };
+    
+    // Use the model explicitly requested by the user
+    payload.model = "google/gemma-4-31b-it";
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(payload)
     });
@@ -63,14 +71,20 @@ export async function POST(req: Request) {
     if (!response.ok) {
       const errorText = await response.text();
       console.error("Gemini API Error:", errorText);
-      if (response.status === 403) {
-        return NextResponse.json({ reply: "⚠️ Permission Denied: Your Firebase API Key is not enabled for Generative Language.\n\nTo fix this:\n1. Open Google Cloud Console\n2. Select your Firebase Project\n3. Enable the 'Generative Language API'\n\nOnce enabled, the AI will work immediately with your current key!" });
+      let errorMsg = errorText;
+      try {
+        const parsed = JSON.parse(errorText);
+        if (parsed.error && parsed.error.message) errorMsg = parsed.error.message;
+      } catch (e) {}
+
+      if (response.status === 403 || response.status === 401) {
+        return NextResponse.json({ reply: `⚠️ API Error (${response.status}): ${errorMsg}\n\nPlease check your NVIDIA API key.` });
       }
-      return NextResponse.json({ error: 'Failed to generate response' }, { status: response.status });
+      return NextResponse.json({ reply: `⚠️ Failed to generate response (Status: ${response.status})` });
     }
 
     const data = await response.json();
-    let replyText = data.candidates?.[0]?.content?.parts?.[0]?.text || "Sorry, I couldn't understand that.";
+    let replyText = data.choices?.[0]?.message?.content || "Sorry, I couldn't understand that.";
     replyText = replyText.replace(/\*/g, '');
 
     return NextResponse.json({ reply: replyText });

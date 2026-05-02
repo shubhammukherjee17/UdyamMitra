@@ -15,43 +15,43 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing or invalid transactions input" }, { status: 400 });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+    const apiKey = process.env.NVIDIA_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'Gemini API Key missing' }, { status: 500 });
+      return NextResponse.json({ error: 'NVIDIA API Key missing' }, { status: 500 });
     }
 
     const payload = {
-      systemInstruction: {
-        parts: [{ text: FINANCIAL_INTELLIGENCE_PROMPT }]
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: "Here are the transactions:\n" + JSON.stringify(transactions) }]
-        }
+      model: "google/gemma-4-31b-it",
+      messages: [
+        { role: 'system', content: FINANCIAL_INTELLIGENCE_PROMPT },
+        { role: 'user', content: "Here are the transactions:\n" + JSON.stringify(transactions) }
       ],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: "application/json",
-      }
+      max_tokens: 1024,
+      temperature: 0.1,
+      top_p: 0.95,
+      stream: false
     };
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(payload)
     });
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error("Gemini API Error in financial-intelligence:", errorText);
+      console.error("NVIDIA API Error in financial-intelligence:", errorText);
       return NextResponse.json({ error: 'Failed to process AI request' }, { status: response.status });
     }
 
     const data = await response.json();
-    const replyText = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+    let replyText = data.choices?.[0]?.message?.content || "{}";
+    
+    // Strip markdown JSON wrapping if present
+    replyText = replyText.replace(/```json\n/g, '').replace(/```\n?/g, '').trim();
     
     let parsedData = {};
     try {

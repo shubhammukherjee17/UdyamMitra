@@ -78,8 +78,10 @@ export function ChatAssistant() {
       setMessages(prev => [...prev, { role: 'model', parts: [{ text: data.reply }] }]);
 
     } catch (err) {
-      console.error(err);
-      setMessages(prev => [...prev, { role: 'model', parts: [{ text: "Opps, network issue or API error occurred. Please try again." }] }]);
+      // In development, passing the Error object to console.error triggers the Next.js Red Overlay.
+      // We log it as a string to prevent the UI from "crashing" during network dropouts (e.g. server restarts).
+      console.log("Chat fetch error:", String(err));
+      setMessages(prev => [...prev, { role: 'model', parts: [{ text: "Oops, network issue or API error occurred. Make sure your server is running and try again." }] }]);
     } finally {
       setIsLoading(false);
     }

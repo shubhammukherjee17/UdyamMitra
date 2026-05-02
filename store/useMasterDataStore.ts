@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { Party, Item, Godown, StockTransfer } from '@/types';
 import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
+import { sendSystemNotification } from '@/hooks/useSystemNotifications';
 
 interface MasterDataState {
   parties: Party[];
@@ -151,6 +152,14 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     if (!item) throw new Error("Item not found");
 
     const newStock = type === 'add' ? item.currentStock + quantity : item.currentStock - quantity;
+
+    // Trigger System Notification if stock falls below limit for the first time
+    if (type === 'reduce' && item.currentStock > item.lowStockAlertLimit && newStock <= item.lowStockAlertLimit) {
+      sendSystemNotification(
+        'Low Stock Alert! ⚠️', 
+        `${item.name} has fallen below its low stock alert limit. Only ${newStock} ${item.unit} remaining.`
+      );
+    }
 
     // Manage stock by godown if a godownId is provided
     const newStockByGodown = [...(item.stockByGodown || [])];

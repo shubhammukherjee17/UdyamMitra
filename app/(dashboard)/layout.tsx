@@ -6,6 +6,7 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { ChatAssistant } from '@/components/ai/ChatAssistant';
+import { useSystemNotifications } from '@/hooks/useSystemNotifications';
 
 export default function AppLayout({
   children,
@@ -15,6 +16,9 @@ export default function AppLayout({
   const { businessId } = useAuth();
   const setBusinessIdMaster = useMasterDataStore((state) => state.setBusinessId);
   const setBusinessIdTx = useTransactionStore((state) => state.setBusinessId);
+  
+  // Request notification permissions on dashboard load
+  useSystemNotifications();
 
   useEffect(() => {
     setBusinessIdMaster(businessId);

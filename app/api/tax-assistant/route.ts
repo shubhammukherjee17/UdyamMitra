@@ -39,9 +39,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ reply: "⚠️ Please create or select a business in GononaX to use the AI Tax Assistant." });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+    const apiKey = process.env.NVIDIA_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'Gemini API Key missing' }, { status: 500 });
+      return NextResponse.json({ error: 'NVIDIA API Key missing' }, { status: 500 });
     }
 
     // Build the payload
@@ -53,34 +53,40 @@ export async function POST(req: Request) {
     If the question is completely irrelevant to taxes, inform the user nicely.
     `;
 
-    const contents = [];
+    const messages = [
+      { role: 'system', content: SYSTEM_PROMPT }
+    ];
     
-    // Inject History
+    // Map Gemini-style history to NVIDIA style
     if (history && history.length > 0) {
-      contents.push(...history);
+      history.forEach((msg: any) => {
+        messages.push({
+          role: msg.role === 'model' ? 'assistant' : 'user',
+          content: msg.parts?.[0]?.text || ''
+        });
+      });
     }
     
     // Inject current message with Context
-    contents.push({
+    messages.push({
       role: 'user',
-      parts: [{ text: masterContextText + "\n\nUser Question: " + message }]
+      content: masterContextText + "\n\nUser Question: " + message
     });
 
     const payload = {
-      systemInstruction: {
-        parts: [{ text: SYSTEM_PROMPT }]
-      },
-      contents,
-      generationConfig: {
-        temperature: 0.1, // Highly deterministic
-        maxOutputTokens: 1024,
-      }
+      model: "google/gemma-4-31b-it",
+      messages: messages,
+      max_tokens: 1024,
+      temperature: 0.1,
+      top_p: 0.95,
+      stream: false
     };
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(payload)
     });
@@ -88,14 +94,20 @@ export async function POST(req: Request) {
     if (!response.ok) {
       const errorText = await response.text();
       console.error("Gemini API Error in Tax Assistant:", errorText);
-      if (response.status === 403) {
-        return NextResponse.json({ reply: "⚠️ Permission Denied: Your Firebase API Key is not enabled for Generative Language." });
+      let errorMsg = errorText;
+      try {
+        const parsed = JSON.parse(errorText);
+        if (parsed.error && parsed.error.message) errorMsg = parsed.error.message;
+      } catch (e) {}
+
+      if (response.status === 403 || response.status === 401) {
+        return NextResponse.json({ reply: `⚠️ API Error (${response.status}): ${errorMsg}\n\nPlease check your NVIDIA API key.` });
       }
-      return NextResponse.json({ error: 'Failed to generate response' }, { status: response.status });
+      return NextResponse.json({ reply: `⚠️ Failed to generate response (Status: ${response.status})` });
     }
 
     const data = await response.json();
-    let replyText = data.candidates?.[0]?.content?.parts?.[0]?.text || "Sorry, I couldn't process your tax data right now.";
+    let replyText = data.choices?.[0]?.message?.content || "Sorry, I couldn't process your tax data right now.";
     replyText = replyText.replace(/\*/g, '');
 
     return NextResponse.json({ reply: replyText });
