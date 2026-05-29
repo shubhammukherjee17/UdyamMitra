@@ -207,7 +207,7 @@ export default function DashboardPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-3xl font-heading font-bold text-white tracking-tight leading-tight">Financial Intelligence</h1>
-          <p className="text-zinc-400 font-medium text-sm mt-1">Overview for Global Vault #{businessId ? businessId.substring(0, 4) : '4920'}</p>
+          <p className="text-zinc-400 font-medium text-sm mt-1">Overview for Global Vault</p>
         </div>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/[0.04] bg-white/[0.02]">

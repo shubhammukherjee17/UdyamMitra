@@ -11,9 +11,11 @@ import { ArrowLeft, Save } from 'lucide-react';
 export default function EditInventoryItemPage() {
   const router = useRouter();
   const params = useParams();
-  const { items, updateItem, isLoading } = useMasterDataStore();
+  const { items, godowns, updateItem, adjustStock, isLoading } = useMasterDataStore();
   const { addNotification } = useNotificationStore();
   const [initLoading, setInitLoading] = useState(true);
+  const [stockValues, setStockValues] = useState<{ [godownId: string]: number }>({});
+  const [originalStockValues, setOriginalStockValues] = useState<{ [godownId: string]: number }>({});
 
   const itemId = params.id as string;
 
@@ -38,17 +40,71 @@ export default function EditInventoryItemPage() {
       const item = items.find(i => i.id === itemId);
       if (item) {
         reset(item);
+        
+        // Initialize stock values
+        const initialStock: { [godownId: string]: number } = {};
+        
+        if (godowns.length > 0) {
+          godowns.forEach(g => {
+            initialStock[g.id] = 0;
+          });
+          
+          if (item.stockByGodown) {
+            item.stockByGodown.forEach(s => {
+              initialStock[s.godownId] = s.quantity;
+            });
+          }
+          
+          const godownsStockSum = (item.stockByGodown || []).reduce((acc, s) => acc + s.quantity, 0);
+          initialStock[''] = item.currentStock - godownsStockSum;
+        } else {
+          initialStock[''] = item.currentStock;
+        }
+        
+        setStockValues(initialStock);
+        setOriginalStockValues(initialStock);
         setInitLoading(false);
       } else {
         addNotification("Item not found", "error");
         router.push('/inventory');
       }
     }
-  }, [isLoading, items, itemId, reset, router, addNotification]);
+  }, [isLoading, items, itemId, reset, router, addNotification, godowns]);
 
   const onSubmit = async (data: Omit<Item, 'id' | 'currentStock'>) => {
     try {
       await updateItem(itemId, data);
+      
+      if (data.type === 'product') {
+        const adjustmentPromises: Promise<void>[] = [];
+        
+        Object.keys(stockValues).forEach(godownId => {
+          const originalQty = originalStockValues[godownId] ?? 0;
+          const newQty = stockValues[godownId] ?? 0;
+          const delta = newQty - originalQty;
+          
+          if (delta !== 0) {
+            const finalType = delta > 0 ? 'add' : 'reduce';
+            const finalQty = Math.abs(delta);
+            
+            adjustmentPromises.push(
+              adjustStock(
+                itemId,
+                finalType,
+                finalQty,
+                'Direct Edit (Item Details)',
+                'Stock updated via Edit Item page',
+                godownId || undefined
+              )
+            );
+          }
+        });
+        
+        if (adjustmentPromises.length > 0) {
+          await Promise.all(adjustmentPromises);
+        }
+      }
+      
       addNotification('Item updated successfully', 'success');
       router.push('/inventory');
     } catch (error) {
@@ -179,7 +235,7 @@ export default function EditInventoryItemPage() {
                     placeholder="0"
                     disabled={true}
                     className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 shadow-inner opacity-50 cursor-not-allowed"
-                    title="Stock can only be adjusted via Stock Adjustment tools."
+                    title="Opening stock cannot be modified after creation."
                   />
                 </div>
 
@@ -191,6 +247,51 @@ export default function EditInventoryItemPage() {
                     placeholder="5"
                     className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 shadow-inner"
                   />
+                </div>
+
+                {/* Editable Current Stock Section */}
+                <div className="md:col-span-2 border-t border-white/5 pt-6 mt-4 space-y-4">
+                  <h3 className="text-sm font-bold tracking-wider text-[#00FFA3] uppercase">Current Stock Quantities</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {godowns.length > 0 ? (
+                      <>
+                        {godowns.map(g => (
+                          <div key={g.id} className="space-y-2">
+                            <label className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">{g.name} Stock</label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={stockValues[g.id] ?? 0}
+                              onChange={e => setStockValues(prev => ({ ...prev, [g.id]: parseInt(e.target.value) || 0 }))}
+                              className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium shadow-inner"
+                            />
+                          </div>
+                        ))}
+                        <div className="space-y-2">
+                          <label className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Global Pool Stock</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={stockValues[''] ?? 0}
+                            onChange={e => setStockValues(prev => ({ ...prev, '': parseInt(e.target.value) || 0 }))}
+                            className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium shadow-inner"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="space-y-2 col-span-2">
+                        <label className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Current Stock Level</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={stockValues[''] ?? 0}
+                          onChange={e => setStockValues(prev => ({ ...prev, '': parseInt(e.target.value) || 0 }))}
+                          className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium shadow-inner"
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-zinc-500 font-medium">Modifying these quantities will automatically log appropriate stock adjustments in the audit ledger.</p>
                 </div>
               </>
             )}

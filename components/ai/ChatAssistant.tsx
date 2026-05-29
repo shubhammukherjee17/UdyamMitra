@@ -14,7 +14,7 @@ export function ChatAssistant() {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([{
     role: 'model', 
-    parts: [{ text: 'Namaste! I am your GononaX AI Assistant. How can I help you check your balances, analyze sales, or generate a payment reminder today?' }]
+    parts: [{ text: 'Namaste! I am your AI Assistant. How can I help you check your balances, analyze sales, or generate a payment reminder today?' }]
   }]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);

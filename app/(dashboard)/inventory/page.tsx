@@ -29,34 +29,65 @@ export default function InventoryPage() {
   // Adjustment Modal State
   const [isAdjModalOpen, setIsAdjModalOpen] = useState(false);
   const [adjustingItem, setAdjustingItem] = useState<Item | null>(null);
+  const [adjMode, setAdjMode] = useState<'relative' | 'absolute'>('relative');
   const [adjType, setAdjType] = useState<'add' | 'reduce'>('add');
   const [adjQty, setAdjQty] = useState(1);
+  const [absoluteQty, setAbsoluteQty] = useState(0);
   const [adjReason, setAdjReason] = useState('Stock Check');
   const [adjNotes, setAdjNotes] = useState('');
   const [adjGodownId, setAdjGodownId] = useState('');
   const [isAdjusting, setIsAdjusting] = useState(false);
 
+  const getStockForGodown = (item: Item | null, godownId: string) => {
+    if (!item) return 0;
+    if (!godownId) {
+      const godownsStockSum = (item.stockByGodown || []).reduce((acc, s) => acc + s.quantity, 0);
+      return item.currentStock - godownsStockSum;
+    }
+    const godownStock = (item.stockByGodown || []).find(s => s.godownId === godownId);
+    return godownStock ? godownStock.quantity : 0;
+  };
+
   const filteredItems = items.filter(i =>
     i.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const openAdjModal = (item: Item) => {
+  const openAdjModal = (item: Item, initialType?: 'add' | 'reduce') => {
     setAdjustingItem(item);
-    setAdjType('add');
+    setAdjMode('relative');
+    setAdjType(initialType || 'add');
     setAdjQty(1);
+    const initialGodownId = godowns.length > 0 ? godowns[godowns.findIndex(g => g.isDefault)]?.id || godowns[0].id : '';
+    setAdjGodownId(initialGodownId);
+    setAbsoluteQty(getStockForGodown(item, initialGodownId));
     setAdjReason('Stock Check');
     setAdjNotes('');
-    setAdjGodownId(godowns.length > 0 ? godowns[godowns.findIndex(g => g.isDefault)]?.id || godowns[0].id : '');
     setIsAdjModalOpen(true);
   };
 
   const handleAdjustStock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adjustingItem || adjQty <= 0) return;
+    if (!adjustingItem) return;
+
+    let finalType: 'add' | 'reduce' = adjType;
+    let finalQty = adjQty;
+
+    if (adjMode === 'absolute') {
+      const currentQty = getStockForGodown(adjustingItem, adjGodownId);
+      const delta = absoluteQty - currentQty;
+      if (delta === 0) {
+        setIsAdjModalOpen(false);
+        return;
+      }
+      finalType = delta > 0 ? 'add' : 'reduce';
+      finalQty = Math.abs(delta);
+    } else {
+      if (adjQty <= 0) return;
+    }
 
     setIsAdjusting(true);
     try {
-      await adjustStock(adjustingItem.id, adjType, adjQty, adjReason, adjNotes, adjGodownId || undefined);
+      await adjustStock(adjustingItem.id, finalType, finalQty, adjReason, adjNotes, adjGodownId || undefined);
       setIsAdjModalOpen(false);
       addNotification('Stock adjusted successfully', 'success');
     } catch (error) {
@@ -214,14 +245,19 @@ export default function InventoryPage() {
                       <td className="px-6 py-4">
                         <div className="flex items-center justify-end gap-1">
                           {item.type === 'product' && (
-                            <button onClick={() => openAdjModal(item)} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Adjust Stock">
-                              <ArrowRightLeft className="h-4 w-4" />
-                            </button>
+                            <>
+                              <button onClick={() => openAdjModal(item, 'add')} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Restock">
+                                <Plus className="h-4 w-4" />
+                              </button>
+                              <button onClick={() => openAdjModal(item, 'reduce')} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Adjust Stock">
+                                <ArrowRightLeft className="h-4 w-4" />
+                              </button>
+                            </>
                           )}
-                          <button onClick={() => router.push(`/inventory/${item.id}`)} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]">
+                          <button onClick={() => router.push(`/inventory/${item.id}`)} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Edit Details">
                             <Edit className="h-4 w-4" />
                           </button>
-                          <button onClick={() => handleDelete(item.id, item.name)} className="text-zinc-500 hover:text-red-500 p-2 transition-colors rounded-lg hover:bg-white/[0.04]">
+                          <button onClick={() => handleDelete(item.id, item.name)} className="text-zinc-500 hover:text-red-500 p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Delete Item">
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
@@ -242,57 +278,60 @@ export default function InventoryPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
           <div className="bg-[#0A0A0A] border border-white/[0.04] rounded-2xl shadow-xl w-full max-w-md overflow-hidden flex flex-col">
             <div className="px-6 py-5 border-b border-white/[0.04] flex justify-between items-center bg-[#0A0A0A]">
-              <h2 className="text-lg font-heading font-semibold text-white">Adjust Stock</h2>
+              <h2 className="text-lg font-heading font-semibold text-white">
+                {adjMode === 'absolute' ? 'Set Stock Quantity' : adjType === 'add' ? 'Restock Item' : 'Adjust Stock'}
+              </h2>
               <button disabled={isAdjusting} onClick={() => setIsAdjModalOpen(false)} className="text-zinc-500 hover:text-white transition-colors p-1.5 rounded-lg hover:bg-white/[0.02]">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="p-6">
-              <div className="mb-6 flex gap-3 p-4 bg-white/[0.02] rounded-xl border border-white/[0.04] items-center">
+              {/* Current Stock Information */}
+              <div className="mb-4 flex gap-3 p-4 bg-white/[0.02] rounded-xl border border-white/[0.04] items-center">
                 <div className="flex-1">
                   <p className="text-sm font-semibold text-white mb-1.5">{adjustingItem.name}</p>
-                  <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase flex items-center gap-1">Current Stock: <span className="text-brand-primary"><NumberFlow value={adjustingItem.currentStock} /> {adjustingItem.unit}</span></p>
+                  <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase flex items-center gap-1">
+                    Current Stock ({adjGodownId ? (godowns.find(g => g.id === adjGodownId)?.name || 'Godown') : 'Global Pool'}): 
+                    <span className="text-brand-primary">
+                      <NumberFlow value={getStockForGodown(adjustingItem, adjGodownId)} /> {adjustingItem.unit}
+                    </span>
+                  </p>
                 </div>
               </div>
 
+              {/* Mode Switcher */}
+              <div className="flex border-b border-white/[0.04] mb-5">
+                <button
+                  type="button"
+                  onClick={() => setAdjMode('relative')}
+                  className={`flex-1 pb-3 font-semibold text-xs border-b-2 transition-colors uppercase font-mono tracking-wider ${adjMode === 'relative' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white'}`}
+                >
+                  Adjust (Delta)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdjMode('absolute');
+                    setAbsoluteQty(getStockForGodown(adjustingItem, adjGodownId));
+                  }}
+                  className={`flex-1 pb-3 font-semibold text-xs border-b-2 transition-colors uppercase font-mono tracking-wider ${adjMode === 'absolute' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white'}`}
+                >
+                  Set Quantity (Absolute)
+                </button>
+              </div>
+
               <form id="adj-form" onSubmit={handleAdjustStock} className="space-y-5">
-                <div className="space-y-2">
-                  <label className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Type</label>
-                  <div className="flex gap-2 p-1 bg-white/[0.02] border border-white/[0.04] rounded-xl">
-                    <label className={`flex-1 flex items-center justify-center gap-2 py-2 cursor-pointer rounded-lg text-[11px] font-mono font-semibold transition-colors uppercase tracking-widest ${adjType === 'add' ? 'bg-brand-primary/10 text-brand-primary shadow-sm border border-brand-primary/20' : 'text-zinc-500 hover:text-white border border-transparent'}`}>
-                      <input type="radio" checked={adjType === 'add'} onChange={() => setAdjType('add')} className="sr-only" />
-                      <span>Add (+)</span>
-                    </label>
-                    <label className={`flex-1 flex items-center justify-center gap-2 py-2 cursor-pointer rounded-lg text-[11px] font-mono font-semibold transition-colors uppercase tracking-widest ${adjType === 'reduce' ? 'bg-red-500/10 text-red-500 shadow-sm border border-red-500/20' : 'text-zinc-500 hover:text-white border border-transparent'}`}>
-                      <input type="radio" checked={adjType === 'reduce'} onChange={() => setAdjType('reduce')} className="sr-only" />
-                      <span>Reduce (-)</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Quantity to Adjust</label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    required
-                    value={adjQty}
-                    onChange={e => setAdjQty(parseInt(e.target.value) || 0)}
-                    className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all text-white font-medium"
-                  />
-                  {adjType === 'reduce' && adjQty > adjustingItem.currentStock && (
-                    <p className="text-[9px] font-mono font-semibold tracking-[0.2em] uppercase text-orange-500 mt-2">Warning: Drops stock below zero.</p>
-                  )}
-                </div>
-
                 {godowns.length > 0 && (
                   <div className="space-y-2">
                     <label className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Godown</label>
                     <select
                       value={adjGodownId}
-                      onChange={e => setAdjGodownId(e.target.value)}
+                      onChange={e => {
+                        const newGodownId = e.target.value;
+                        setAdjGodownId(newGodownId);
+                        setAbsoluteQty(getStockForGodown(adjustingItem, newGodownId));
+                      }}
                       className="w-full px-4 py-3 bg-[#0A0A0A] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 text-white font-medium"
                     >
                       <option value="">-- Global Pool --</option>
@@ -300,6 +339,62 @@ export default function InventoryPage() {
                         <option key={g.id} value={g.id}>{g.name}</option>
                       ))}
                     </select>
+                  </div>
+                )}
+
+                {adjMode === 'relative' ? (
+                  <>
+                    <div className="space-y-2">
+                      <label className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Type</label>
+                      <div className="flex gap-2 p-1 bg-white/[0.02] border border-white/[0.04] rounded-xl">
+                        <label className={`flex-1 flex items-center justify-center gap-2 py-2 cursor-pointer rounded-lg text-[11px] font-mono font-semibold transition-colors uppercase tracking-widest ${adjType === 'add' ? 'bg-brand-primary/10 text-brand-primary shadow-sm border border-brand-primary/20' : 'text-zinc-500 hover:text-white border border-transparent'}`}>
+                          <input type="radio" checked={adjType === 'add'} onChange={() => setAdjType('add')} className="sr-only" />
+                          <span>Add (+)</span>
+                        </label>
+                        <label className={`flex-1 flex items-center justify-center gap-2 py-2 cursor-pointer rounded-lg text-[11px] font-mono font-semibold transition-colors uppercase tracking-widest ${adjType === 'reduce' ? 'bg-red-500/10 text-red-500 shadow-sm border border-red-500/20' : 'text-zinc-500 hover:text-white border border-transparent'}`}>
+                          <input type="radio" checked={adjType === 'reduce'} onChange={() => setAdjType('reduce')} className="sr-only" />
+                          <span>Reduce (-)</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Quantity to Adjust</label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        required
+                        value={adjQty}
+                        onChange={e => setAdjQty(parseInt(e.target.value) || 0)}
+                        className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all text-white font-medium"
+                      />
+                      {adjType === 'reduce' && adjQty > getStockForGodown(adjustingItem, adjGodownId) && (
+                        <p className="text-[9px] font-mono font-semibold tracking-[0.2em] uppercase text-orange-500 mt-2">Warning: Drops stock below zero.</p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">New Total Quantity</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      value={absoluteQty}
+                      onChange={e => setAbsoluteQty(parseInt(e.target.value) || 0)}
+                      className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all text-white font-medium"
+                    />
+                    {(() => {
+                      const currentQty = getStockForGodown(adjustingItem, adjGodownId);
+                      const delta = absoluteQty - currentQty;
+                      return (
+                        <p className={`text-[10px] font-mono font-semibold tracking-[0.1em] uppercase ${delta > 0 ? 'text-brand-primary' : delta < 0 ? 'text-orange-500' : 'text-zinc-500'}`}>
+                          {delta > 0 ? `Effect: Adds +${delta} ${adjustingItem.unit}` : delta < 0 ? `Effect: Reduces -${Math.abs(delta)} ${adjustingItem.unit}` : 'Effect: No change'}
+                        </p>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -343,7 +438,7 @@ export default function InventoryPage() {
               <button
                 type="submit"
                 form="adj-form"
-                disabled={isAdjusting || adjQty <= 0}
+                disabled={isAdjusting || (adjMode === 'relative' && adjQty <= 0) || (adjMode === 'absolute' && absoluteQty < 0)}
                 className="px-6 py-2.5 text-sm font-semibold text-black bg-brand-primary rounded-xl hover:bg-brand-primary/90 disabled:opacity-50 transition-colors shadow-sm"
               >
                 {isAdjusting ? 'Saving...' : 'Confirm'}
