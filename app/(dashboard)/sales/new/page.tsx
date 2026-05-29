@@ -212,7 +212,7 @@ export default function NewSalePage() {
                 className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium"
               >
                 <option value="">Select Customer</option>
-                <option value="walk-in">--- Walk-in / Custom Customer ---</option>
+                <option value="walk-in">Walk-in / Custom Customer</option>
                 {customers.map(c => (
                   <option key={c.id} value={c.id}>{c.name} {c.gstin ? `(${c.gstin})` : ''}</option>
                 ))}

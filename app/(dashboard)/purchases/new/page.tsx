@@ -124,46 +124,52 @@ export default function NewPurchasePage() {
     try {
       const reader = new FileReader();
       reader.onload = async (event) => {
-        const base64 = event.target?.result as string;
-        const res = await fetch('/api/vision', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageBase64: base64 })
-        });
-        
-        if (res.status === 403) {
-          useNotificationStore.getState().addNotification("⚠️ API Permissions Denied! Your Firebase key cannot process AI features. Please get a free key from Google AI Studio, add 'GEMINI_API_KEY=your_key' to your .env file, and restart the server.", 'error');
-          setIsScanning(false);
-          return;
-        }
-
-        if (!res.ok) throw new Error("API Failed");
-        const data = await res.json();
-        
-        if (data.result) {
-          const parsed = JSON.parse(data.result);
-          if (parsed.vendorName) {
-            setValue('partyId', 'walk-in');
-            setValue('vendorName', parsed.vendorName);
-          }
-          if (parsed.date) setValue('date', parsed.date);
-          if (parsed.number) setValue('number', parsed.number);
+        try {
+          const base64 = event.target?.result as string;
+          const res = await fetch('/api/vision', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ imageBase64: base64 })
+          });
           
-          if (parsed.items && parsed.items.length > 0) {
-            replace(parsed.items.map((i: any) => ({
-              itemId: '',
-              name: i.name,
-              quantity: i.quantity || 1,
-              rate: i.rate || 0,
-              discount: 0,
-              taxRate: i.taxRate || 0,
-              taxAmount: 0,
-              totalAmount: 0,
-              netAmount: 0
-            })));
+          if (res.status === 403) {
+            useNotificationStore.getState().addNotification("⚠️ API Permissions Denied! Your Firebase key cannot process AI features. Please get a free key from Google AI Studio, add 'GEMINI_API_KEY=your_key' to your .env file, and restart the server.", 'error');
+            setIsScanning(false);
+            return;
           }
+
+          if (!res.ok) throw new Error("API Failed");
+          const data = await res.json();
+          
+          if (data.result) {
+            const parsed = JSON.parse(data.result);
+            if (parsed.vendorName) {
+              setValue('partyId', 'walk-in');
+              setValue('vendorName', parsed.vendorName);
+            }
+            if (parsed.date) setValue('date', parsed.date);
+            if (parsed.number) setValue('number', parsed.number);
+            
+            if (parsed.items && parsed.items.length > 0) {
+              replace(parsed.items.map((i: any) => ({
+                itemId: '',
+                name: i.name,
+                quantity: i.quantity || 1,
+                rate: i.rate || 0,
+                discount: 0,
+                taxRate: i.taxRate || 0,
+                taxAmount: 0,
+                totalAmount: 0,
+                netAmount: 0
+              })));
+            }
+          }
+          setIsScanning(false);
+        } catch (err) {
+          console.error(err);
+          useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
+          setIsScanning(false);
         }
-        setIsScanning(false);
       };
       reader.readAsDataURL(file);
     } catch (e) {
@@ -279,7 +285,7 @@ export default function NewPurchasePage() {
                 className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium"
               >
                 <option value="">Select Vendor</option>
-                <option value="walk-in">--- Walk-in / Custom Vendor ---</option>
+                <option value="walk-in">Walk-in / Custom Vendor</option>
                 {vendors.map(c => (
                   <option key={c.id} value={c.id}>{c.name} {c.gstin ? `(${c.gstin})` : ''}</option>
                 ))}
@@ -370,7 +376,7 @@ export default function NewPurchasePage() {
                         className="w-full min-w-[80px] px-3 py-2.5 text-[15px] font-semibold tracking-wide bg-[#0a0a0a] border border-white/10 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white transition-colors"
                       >
                         <option value="">Select Item</option>
-                        <option value="walk-in">-- Custom Item --</option>
+                        <option value="walk-in">Custom Item</option>
                         {inventoryItems.map(item => (
                           <option key={item.id} value={item.id}>{item.name}</option>
                         ))}

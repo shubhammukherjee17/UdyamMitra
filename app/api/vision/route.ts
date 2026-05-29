@@ -4,14 +4,16 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
-    const { fileBase64 } = await req.json();
+    const { fileBase64, imageBase64 } = await req.json();
+    const dataUrl = fileBase64 || imageBase64;
     
     // Strictly strictly use the API Key given in the .env file as requested
     const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
     if (!apiKey) return NextResponse.json({ error: 'API Key missing' }, { status: 500 });
+    if (!dataUrl) return NextResponse.json({ error: 'Image data missing' }, { status: 400 });
 
-    const base64Data = fileBase64.split(',')[1];
-    const mimeType = fileBase64.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)?.[0] || 'image/jpeg';
+    const base64Data = dataUrl.split(',')[1];
+    const mimeType = dataUrl.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)?.[0] || 'image/jpeg';
 
     const payload = {
       systemInstruction: {
