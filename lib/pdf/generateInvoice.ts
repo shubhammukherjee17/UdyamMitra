@@ -2,8 +2,9 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Transaction } from '@/types';
 import { format } from 'date-fns';
+import QRCode from 'qrcode';
 
-export async function generateInvoicePDF(invoice: Transaction, businessProfile: { name?: string; gstin?: string; address?: string; logoBase64?: string } | undefined | null, action: 'save' | 'blob' = 'save'): Promise<Blob | void> {
+export async function generateInvoicePDF(invoice: Transaction, businessProfile: { name?: string; gstin?: string; address?: string; logoBase64?: string; upiId?: string } | undefined | null, action: 'save' | 'blob' = 'save'): Promise<Blob | void> {
     // Initialize A4 PDF
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -126,6 +127,18 @@ export async function generateInvoicePDF(invoice: Transaction, businessProfile: 
         doc.setTextColor(0, 200, 0);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (doc as jsPDF & { text: (text: string, x: number, y: number, options?: any) => void }).text('PAID', 14, finalY + 20, { angle: 45, renderingMode: 'fill' });
+    } else {
+        const balanceDue = invoice.grandTotal - invoice.amountPaid;
+        if (balanceDue > 0 && businessProfile?.upiId) {
+            try {
+                const upiUri = `upi://pay?pa=${businessProfile.upiId}&pn=${encodeURIComponent(businessProfile.name || '')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`;
+                const qrDataUrl = await QRCode.toDataURL(upiUri, { margin: 1, width: 150 });
+                doc.addImage(qrDataUrl, 'PNG', 14, finalY, 32, 32);
+                addText('Scan to pay', 30, finalY + 37, 9, 'center', true);
+            } catch (e) {
+                console.error("Failed to generate QR code for PDF: ", e);
+            }
+        }
     }
 
     // --- FOOTER ---

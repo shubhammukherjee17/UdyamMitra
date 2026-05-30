@@ -84,7 +84,7 @@ export default function AIImportPurchasesPage() {
       await createDraftInvoice(parsedData);
 
     } catch (error: any) {
-      console.error(error);
+      console.warn("AI Import failed:", error?.message || error);
       addNotification(error.message || "AI Analysis failed", "error");
       setIsProcessing(false);
       setFilePreview(null);

@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     }
 
     const payload = {
-      model: "google/gemma-4-31b-it",
+      model: "minimaxai/minimax-m2.7",
       messages: [
         { role: 'system', content: FINANCIAL_INTELLIGENCE_PROMPT },
         { role: 'user', content: "Here are the transactions:\n" + JSON.stringify(transactions) }

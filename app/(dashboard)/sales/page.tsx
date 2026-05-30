@@ -1,15 +1,34 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import NumberFlow from '@number-flow/react';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { Plus, Search, Eye, Download, IndianRupee } from 'lucide-react';
 import { format } from 'date-fns';
+import { useAuth } from '@/hooks/useAuth';
+import { getDocument } from '@/lib/firebase/firestore';
+import { Business } from '@/types';
 
 export default function SalesPage() {
+  const { profile } = useAuth();
+  const [business, setBusiness] = useState<Business | null>(null);
   const { transactions, isLoading } = useTransactionStore();
   const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    async function fetchBusiness() {
+      if (profile?.currentBusinessId) {
+        try {
+          const b = await getDocument<Business>('businesses', profile.currentBusinessId);
+          setBusiness(b);
+        } catch (e) {
+          console.error("Failed to load business profile", e);
+        }
+      }
+    }
+    fetchBusiness();
+  }, [profile]);
 
   const salesInvoices = transactions.filter(t => t.type === 'sale_invoice');
 
@@ -148,7 +167,7 @@ export default function SalesPage() {
                         <button
                           onClick={() => {
                             import('@/lib/pdf/generateInvoice').then((mod) => {
-                              mod.generateInvoicePDF(invoice, { name: 'My Business' });
+                              mod.generateInvoicePDF(invoice, business || { name: profile?.name || 'My Business' });
                             });
                           }}
                           className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04] flex items-center justify-center" title="Download PDF"

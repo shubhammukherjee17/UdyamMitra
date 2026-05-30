@@ -209,8 +209,26 @@ export default function InvoiceViewPage() {
               </div>
             </div>
 
-            {/* Totals */}
-            <div className="flex justify-end mb-16">
+            {/* Totals & QR Code Section */}
+            <div className="flex flex-col sm:flex-row justify-between items-start gap-8 mb-16">
+              {/* QR Code on the left (visible on print and screen if unpaid/partially paid) */}
+              {business?.upiId && balanceDue > 0 && invoice.status !== 'paid' ? (
+                <div className="flex flex-col items-center sm:items-start">
+                  <div className="bg-white p-2 border border-slate-200 rounded-xl shadow-sm inline-block">
+                    <QRCodeSVG 
+                      value={`upi://pay?pa=${business.upiId}&pn=${encodeURIComponent(business.name || '')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
+                      size={100} 
+                      level="H"
+                      includeMargin={false}
+                    />
+                  </div>
+                  <p className="text-xs font-bold text-slate-800 mt-2">Scan to pay</p>
+                  <p className="text-[10px] text-slate-500 font-mono mt-0.5">UPI ID: {business.upiId}</p>
+                </div>
+              ) : (
+                <div />
+              )}
+
               <div className="w-full max-w-xs space-y-3">
                 <div className="flex justify-between text-sm font-medium text-slate-600">
                   <span>Subtotal</span>

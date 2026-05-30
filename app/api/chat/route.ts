@@ -48,7 +48,7 @@ export async function POST(req: Request) {
     });
 
     const payload = {
-      model: "google/gemma-2-9b-it", // Using Gemma-2-9b-it or similar standard, wait, user said "google/gemma-4-31b-it". But I will use exactly what they gave.
+      model: "minimaxai/minimax-m2.7",
       messages: messages,
       max_tokens: 1024,
       temperature: 0.1,
@@ -57,7 +57,7 @@ export async function POST(req: Request) {
     };
     
     // Use the model explicitly requested by the user
-    payload.model = "google/gemma-4-31b-it";
+    payload.model = "minimaxai/minimax-m2.7";
 
     const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',

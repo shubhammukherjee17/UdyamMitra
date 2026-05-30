@@ -138,7 +138,11 @@ export default function NewPurchasePage() {
             return;
           }
 
-          if (!res.ok) throw new Error("API Failed");
+          if (!res.ok) {
+            useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
+            setIsScanning(false);
+            return;
+          }
           const data = await res.json();
           
           if (data.result) {
@@ -165,15 +169,15 @@ export default function NewPurchasePage() {
             }
           }
           setIsScanning(false);
-        } catch (err) {
-          console.error(err);
+        } catch (err: any) {
+          console.warn("Scan receipt error:", err?.message || err);
           useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
           setIsScanning(false);
         }
       };
       reader.readAsDataURL(file);
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      console.warn("Read file error:", e?.message || e);
       useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
       setIsScanning(false);
     }

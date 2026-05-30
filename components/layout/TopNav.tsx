@@ -20,7 +20,7 @@ export function TopNav({ onMenuClick }: TopNavProps) {
   const unreadCount = notifications.filter(n => !n.isRead).length;
 
   return (
-    <header className={`flex h-16 lg:h-20 shrink-0 items-center justify-between border-b border-white/[0.05] bg-[#0A0A0A]/80 backdrop-blur-xl px-4 lg:px-8 z-10 ${isDashboard ? 'lg:hidden border-transparent' : ''}`}>
+    <header className={`flex h-16 lg:h-20 shrink-0 items-center justify-between border-b border-white/[0.05] bg-[#0A0A0A]/80 backdrop-blur-xl px-4 lg:px-8 relative z-30 ${isDashboard ? 'lg:hidden border-transparent' : ''}`}>
 
       {/* Left side: Hamburger (mobile) + Search */}
       <div className="flex items-center gap-4 flex-1 max-w-xl">

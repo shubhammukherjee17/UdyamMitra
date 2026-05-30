@@ -74,7 +74,7 @@ export async function POST(req: Request) {
     });
 
     const payload = {
-      model: "google/gemma-4-31b-it",
+      model: "minimaxai/minimax-m2.7",
       messages: messages,
       max_tokens: 1024,
       temperature: 0.1,
