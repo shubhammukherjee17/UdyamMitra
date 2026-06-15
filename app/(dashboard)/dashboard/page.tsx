@@ -45,13 +45,27 @@ export default function DashboardPage() {
       // Fallback pseudo-liquidity if they haven't set up bank accounts
       let calculated = 0;
       transactions.forEach(t => {
-        if (t.type === 'sale_invoice' || t.type === 'payment_in') calculated += t.amountPaid;
-        if (t.type === 'purchase_invoice' || t.type === 'payment_out') calculated -= t.amountPaid;
+        if (t.type === 'sale_invoice') {
+          // Count initial payment only (invoice payment minus any subsequent payments linked to it)
+          const linkedPaymentsSum = transactions
+            .filter(p => p.type === 'payment_in' && p.linkedInvoiceId === t.id)
+            .reduce((sum, p) => sum + p.grandTotal, 0);
+          calculated += (t.amountPaid - linkedPaymentsSum);
+        } else if (t.type === 'payment_in') {
+          calculated += t.amountPaid;
+        } else if (t.type === 'purchase_invoice') {
+          const linkedPaymentsSum = transactions
+            .filter(p => p.type === 'payment_out' && p.linkedInvoiceId === t.id)
+            .reduce((sum, p) => sum + p.grandTotal, 0);
+          calculated -= (t.amountPaid - linkedPaymentsSum);
+        } else if (t.type === 'payment_out') {
+          calculated -= t.amountPaid;
+        }
       });
-      liquidity = Math.max(0, calculated); // Avoid negative liquidity for display purporses uness actual
+      liquidity = Math.max(0, calculated); // Avoid negative liquidity for display purposes unless actual
     }
 
-    // 2. Daily Revenue
+    // 2. Daily Revenue (Cash Collected Today)
     let dailyRev = 0;
 
     // 3. Open Invoices
@@ -65,11 +79,14 @@ export default function DashboardPage() {
     transactions.forEach(tx => {
       const txDate = new Date(tx.date);
 
-      // Revenue today
-      if (tx.type === 'sale_invoice' || tx.type === 'payment_in') {
-        const amount = tx.type === 'sale_invoice' ? tx.grandTotal : tx.grandTotal; // Use grandTotal for sales created today as revenue booked today?
-        // Or cash collected today? The prompt implied booked revenue
-        if (isSameDay(txDate, today) && tx.type === 'sale_invoice') {
+      // Cash collected today
+      if (isSameDay(txDate, today)) {
+        if (tx.type === 'sale_invoice') {
+          const linkedPaymentsSum = transactions
+            .filter(p => p.type === 'payment_in' && p.linkedInvoiceId === tx.id)
+            .reduce((sum, p) => sum + p.grandTotal, 0);
+          dailyRev += (tx.amountPaid - linkedPaymentsSum);
+        } else if (tx.type === 'payment_in') {
           dailyRev += tx.grandTotal;
         }
       }
@@ -144,10 +161,20 @@ export default function DashboardPage() {
       
       transactions.forEach(tx => {
         if (isSameDay(new Date(tx.date), d)) {
-          if (tx.type === 'sale_invoice' || tx.type === 'payment_in') {
-            dayRev += tx.amountPaid || tx.grandTotal;
-          } else if (tx.type === 'purchase_invoice' || tx.type === 'payment_out') {
-            dayExp += tx.amountPaid || tx.grandTotal;
+          if (tx.type === 'sale_invoice') {
+            const linkedPaymentsSum = transactions
+              .filter(p => p.type === 'payment_in' && p.linkedInvoiceId === tx.id)
+              .reduce((sum, p) => sum + p.grandTotal, 0);
+            dayRev += (tx.amountPaid - linkedPaymentsSum);
+          } else if (tx.type === 'payment_in') {
+            dayRev += tx.grandTotal;
+          } else if (tx.type === 'purchase_invoice') {
+            const linkedPaymentsSum = transactions
+              .filter(p => p.type === 'payment_out' && p.linkedInvoiceId === tx.id)
+              .reduce((sum, p) => sum + p.grandTotal, 0);
+            dayExp += (tx.amountPaid - linkedPaymentsSum);
+          } else if (tx.type === 'payment_out') {
+            dayExp += tx.grandTotal;
           }
         }
       });
@@ -159,16 +186,14 @@ export default function DashboardPage() {
       });
     }
 
-
     let totalSalesVolume = 0;
     let totalPurchasesVolume = 0;
 
     transactions.forEach(tx => {
-      const amt = tx.grandTotal;
-      if (tx.type === 'sale_invoice' || tx.type === 'payment_in') {
-         totalSalesVolume += amt;
-      } else if (tx.type === 'purchase_invoice' || tx.type === 'payment_out') {
-         totalPurchasesVolume += amt;
+      if (tx.type === 'sale_invoice') {
+         totalSalesVolume += tx.amountPaid;
+      } else if (tx.type === 'purchase_invoice') {
+         totalPurchasesVolume += tx.amountPaid;
       }
     });
 
@@ -179,7 +204,7 @@ export default function DashboardPage() {
 
     const partyVolumes: Record<string, number> = {};
     transactions.forEach(tx => {
-       if (tx.partyName) {
+       if (tx.partyName && (tx.type === 'sale_invoice' || tx.type === 'purchase_invoice')) {
          partyVolumes[tx.partyName] = (partyVolumes[tx.partyName] || 0) + tx.grandTotal;
        }
     });

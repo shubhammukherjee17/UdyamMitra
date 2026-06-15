@@ -59,10 +59,32 @@ export default function RecordPaymentPage() {
     const newStatus = newAmountPaid >= invoice.grandTotal ? 'paid' : 'partially_paid';
 
     try {
+      // 1. Update the original invoice status and amount paid
       await updateTransaction(invoice.id, {
         amountPaid: newAmountPaid,
         status: newStatus
       });
+
+      // 2. Add a new payment_in transaction on the date of payment (today)
+      const { addTransaction } = useTransactionStore.getState();
+      await addTransaction({
+        type: 'payment_in',
+        number: `PAY-${Date.now().toString().slice(-6)}`,
+        date: new Date().toISOString(), // today!
+        partyId: invoice.partyId,
+        partyName: invoice.partyName,
+        customerPhone: invoice.customerPhone || undefined,
+        customerAddress: invoice.customerAddress || undefined,
+        items: [],
+        subTotal: 0,
+        taxAmountTotal: 0,
+        discountTotal: 0,
+        grandTotal: data.amount,
+        amountPaid: data.amount,
+        status: 'paid',
+        linkedInvoiceId: invoice.id
+      });
+
       addNotification('Payment recorded successfully.', 'success');
       router.push(`/sales/${invoiceId}`);
     } catch (e) {

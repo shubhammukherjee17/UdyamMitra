@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTransactionStore } from '@/store/useTransactionStore';
+import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useAuth } from '@/hooks/useAuth';
 import { getDocument } from '@/lib/firebase/firestore';
 import { generateInvoicePDF } from '@/lib/pdf/generateInvoice';
@@ -18,6 +19,7 @@ export default function InvoiceViewPage() {
   const router = useRouter();
   const { profile } = useAuth();
   const { transactions, isLoading, updateTransaction } = useTransactionStore();
+  const { parties, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
   const [isGenerating, setIsGenerating] = useState(false);
 
   const invoiceId = params.id as string;
@@ -25,6 +27,12 @@ export default function InvoiceViewPage() {
   const balanceDue = invoice ? invoice.grandTotal - invoice.amountPaid : 0;
   
   const [business, setBusiness] = useState<Business | null>(null);
+
+  useEffect(() => {
+    if (profile?.currentBusinessId) {
+      setBusinessIdMaster(profile.currentBusinessId);
+    }
+  }, [profile, setBusinessIdMaster]);
 
   useEffect(() => {
     if (!isLoading && !invoice) {
@@ -48,6 +56,8 @@ export default function InvoiceViewPage() {
     return <div className="p-8 text-center text-slate-500">Loading invoice...</div>;
   }
 
+  const party = parties.find(p => p.id === invoice.partyId);
+
   const handleRecordPayment = () => {
     if (balanceDue <= 0) {
       useNotificationStore.getState().addNotification('Invoice is already fully paid.', 'info');
@@ -60,7 +70,7 @@ export default function InvoiceViewPage() {
   const handleDownload = async () => {
     try {
       setIsGenerating(true);
-      await generateInvoicePDF(invoice, business || { name: profile?.name || 'My Business' });
+      await generateInvoicePDF(invoice, business || { name: profile?.name || 'My Business' }, 'save', party);
     } catch (error) {
       console.error('Failed to generate PDF', error);
       useNotificationStore.getState().addNotification('Failed to generate PDF', 'error');
@@ -72,7 +82,7 @@ export default function InvoiceViewPage() {
   const handleShare = async () => {
     try {
       setIsGenerating(true);
-      const blob = await generateInvoicePDF(invoice, business || { name: profile?.name || 'My Business' }, 'blob') as Blob;
+      const blob = await generateInvoicePDF(invoice, business || { name: profile?.name || 'My Business' }, 'blob', party) as Blob;
       
       const safePartyName = (invoice.partyName || 'Party').replace(/\s+/g, '_');
       const file = new File([blob], `${invoice.number}_${safePartyName}.pdf`, { type: 'application/pdf' });
@@ -152,13 +162,20 @@ export default function InvoiceViewPage() {
             <div className="flex justify-between items-start border-b border-slate-200 pb-8 mb-8">
               <div>
                 <h2 className="text-3xl font-black tracking-tight text-slate-900 mb-2">
-                  {profile?.businesses?.[0] ? 'GononaX Business' : 'My Business'}
+                  {business?.name || 'My Business'}
                 </h2>
-                <p className="text-slate-500 text-sm font-medium">GSTIN: 29XXXXX0000X1Z5</p>
-                <p className="text-slate-500 text-sm font-medium">123 Business Avenue, Tech Park</p>
+                {business?.gstin && <p className="text-slate-500 text-sm font-medium">GSTIN: {business.gstin}</p>}
+                {business?.address && <p className="text-slate-500 text-sm font-medium">{business.address}</p>}
+                {(business?.phone || business?.email) && (
+                  <p className="text-slate-400 text-xs mt-1 font-semibold">
+                    {business.phone && `Ph: ${business.phone}`}
+                    {business.phone && business.email && ' | '}
+                    {business.email && `Email: ${business.email}`}
+                  </p>
+                )}
               </div>
               <div className="text-right">
-                <h1 className="text-4xl font-black text-[#00FFA3] tracking-tighter uppercase mb-4">Invoice</h1>
+                <h1 className="text-4xl font-black text-[#4F46E5] tracking-tighter uppercase mb-4">Invoice</h1>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-right">
                   <span className="font-bold text-slate-400 uppercase tracking-wider text-[10px]">Invoice No</span>
                   <span className="font-bold">{invoice.number}</span>
@@ -178,7 +195,19 @@ export default function InvoiceViewPage() {
             <div className="mb-10">
               <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] font-mono mb-3">Bill To</h3>
               <p className="text-lg font-bold text-slate-900">{invoice.partyName}</p>
-              {/* If we had party details populated, we would show them here */}
+              {party ? (
+                <div className="text-slate-500 text-sm space-y-0.5 mt-1 font-medium">
+                  {party.gstin && <p>GSTIN: <span className="text-slate-800 font-semibold">{party.gstin}</span></p>}
+                  {party.phone && <p>Phone: {party.phone}</p>}
+                  {party.email && <p>Email: {party.email}</p>}
+                  {party.billingAddress && <p>Address: {party.billingAddress}</p>}
+                </div>
+              ) : (
+                <div className="text-slate-500 text-sm space-y-0.5 mt-1 font-medium">
+                  {invoice.customerPhone && <p>Phone: {invoice.customerPhone}</p>}
+                  {invoice.customerAddress && <p>Address: {invoice.customerAddress}</p>}
+                </div>
+              )}
             </div>
 
             {/* Items Table */}
@@ -190,40 +219,50 @@ export default function InvoiceViewPage() {
                       <th className="px-4 py-3 font-bold text-slate-700">Item Description</th>
                       <th className="px-4 py-3 font-bold text-slate-700 text-center">Qty</th>
                       <th className="px-4 py-3 font-bold text-slate-700 text-right">Rate</th>
-                      <th className="px-4 py-3 font-bold text-slate-700 text-center">Tax</th>
-                      <th className="px-4 py-3 font-bold text-slate-700 text-right">Amount</th>
+                      <th className="px-4 py-3 font-bold text-slate-700 text-right">Discount</th>
+                      <th className="px-4 py-3 font-bold text-slate-700 text-center">GST %</th>
+                      <th className="px-4 py-3 font-bold text-slate-700 text-right">GST Amt</th>
+                      <th className="px-4 py-3 font-bold text-slate-700 text-right">Total</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {invoice.items.map((item, idx) => (
-                      <tr key={idx}>
-                        <td className="px-4 py-3 font-medium text-slate-900">{item.name}</td>
-                        <td className="px-4 py-3 font-medium text-slate-600 text-center">{item.quantity}</td>
-                        <td className="px-4 py-3 font-medium text-slate-600 text-right">₹{item.rate.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
-                        <td className="px-4 py-3 font-medium text-slate-600 text-center">{item.taxRate || 0}%</td>
-                        <td className="px-4 py-3 font-bold text-slate-900 text-right">₹{item.totalAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
-                      </tr>
-                    ))}
+                    {invoice.items.map((item, idx) => {
+                      const lineTotalBeforeTax = (item.quantity * item.rate) - (item.discount || 0);
+                      const taxAmt = (lineTotalBeforeTax * (item.taxRate || 0)) / 100;
+                      return (
+                        <tr key={idx}>
+                          <td className="px-4 py-3 font-medium text-slate-900">{item.name}</td>
+                          <td className="px-4 py-3 font-medium text-slate-600 text-center">{item.quantity}</td>
+                          <td className="px-4 py-3 font-medium text-slate-600 text-right">₹{item.rate.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
+                          <td className="px-4 py-3 font-medium text-slate-600 text-right">{item.discount ? `₹${item.discount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : '-'}</td>
+                          <td className="px-4 py-3 font-medium text-slate-600 text-center">{item.taxRate || 0}%</td>
+                          <td className="px-4 py-3 font-medium text-slate-600 text-right">₹{taxAmt.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
+                          <td className="px-4 py-3 font-bold text-slate-900 text-right">₹{item.totalAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
 
             {/* Totals & QR Code Section */}
-            <div className="flex flex-col sm:flex-row justify-between items-start gap-8 mb-16">
-              {/* QR Code on the left (visible on print and screen if unpaid/partially paid) */}
-              {business?.upiId && balanceDue > 0 && invoice.status !== 'paid' ? (
+            <div className="flex flex-col sm:flex-row justify-between items-start gap-8 mb-12">
+              {/* QR Code on the left */}
+              {balanceDue > 0 ? (
                 <div className="flex flex-col items-center sm:items-start">
                   <div className="bg-white p-2 border border-slate-200 rounded-xl shadow-sm inline-block">
                     <QRCodeSVG 
-                      value={`upi://pay?pa=${business.upiId}&pn=${encodeURIComponent(business.name || '')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
+                      value={`upi://pay?pa=${business?.upiId || 'gononax@upi'}&pn=${encodeURIComponent(business?.name || 'My Business')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
                       size={100} 
                       level="H"
                       includeMargin={false}
                     />
                   </div>
                   <p className="text-xs font-bold text-slate-800 mt-2">Scan to pay</p>
-                  <p className="text-[10px] text-slate-500 font-mono mt-0.5">UPI ID: {business.upiId}</p>
+                  <p className="text-[10px] text-slate-500 font-mono mt-0.5">
+                    {business?.upiId ? `UPI ID: ${business.upiId}` : 'Demo UPI (Set in Settings)'}
+                  </p>
                 </div>
               ) : (
                 <div />
@@ -241,19 +280,40 @@ export default function InvoiceViewPage() {
                   </div>
                 )}
                 <div className="flex justify-between text-sm font-medium text-slate-600 pb-3 border-b border-slate-200">
-                  <span>Total Tax</span>
+                  <span>Total Tax (GST)</span>
                   <span>₹{invoice.taxAmountTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                 </div>
-                <div className="flex justify-between text-xl font-black text-slate-900 pt-1">
-                  <span>Total Due</span>
+                <div className="flex justify-between text-base font-bold text-slate-900 pt-1">
+                  <span>Grand Total</span>
                   <span>₹{invoice.grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                </div>
+                <div className="flex justify-between text-sm font-medium text-slate-600">
+                  <span>Amount Paid</span>
+                  <span>₹{invoice.amountPaid.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                </div>
+                <div className="flex justify-between text-lg font-black text-red-600 pt-1 border-t border-slate-100">
+                  <span>Balance Due</span>
+                  <span>₹{balanceDue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                 </div>
               </div>
             </div>
 
-            {/* Footer Notes */}
-            <div className="text-center pt-8 border-t border-slate-200 text-slate-400 text-xs font-medium">
-              This is a computer-generated document and requires no signature.
+            {/* Signature Section */}
+            <div className="flex justify-between items-end pt-8 border-t border-slate-200">
+              <div className="text-xs text-slate-400 font-medium">
+                Thank you for your business!
+              </div>
+              {business?.signatureBase64 ? (
+                <div className="flex flex-col items-center">
+                  <img src={business.signatureBase64} alt="Owner Signature" className="max-h-12 max-w-[150px] object-contain p-1 bg-white border border-slate-100 rounded animate-in fade-in zoom-in duration-300" />
+                  <div className="w-32 border-t border-slate-300 mt-1"></div>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-1 text-center">Authorized Signatory</p>
+                </div>
+              ) : (
+                <div className="text-slate-400 text-xs font-medium">
+                  This is a computer-generated document and requires no signature.
+                </div>
+              )}
             </div>
             
           </div>
@@ -302,18 +362,18 @@ export default function InvoiceViewPage() {
           </div>
           
           {/* UPI Payment Gateway / QR Code */}
-          {business?.upiId && balanceDue > 0 && (
+          {balanceDue > 0 && (
             <div className="bg-[#121c17] border border-[#1a231f] rounded-xl p-6 shadow-sm flex flex-col items-center text-center">
               <h3 className="text-sm font-bold text-white mb-1 w-full text-left flex items-center gap-2">
                 <QrCode className="w-4 h-4 text-[#00FFA3]" /> Scan to Pay
               </h3>
               <p className="text-xs text-slate-400 font-medium mb-6 w-full text-left">
-                Pay instantly via any UPI App
+                {business?.upiId ? 'Pay instantly via any UPI App' : 'Demo UPI Gateway - Set in Settings'}
               </p>
               
               <div className="bg-white p-3 rounded-xl shadow-[0_0_20px_rgba(0,234,119,0.1)] inline-block">
                 <QRCodeSVG 
-                  value={`upi://pay?pa=${business.upiId}&pn=${encodeURIComponent(business.name)}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
+                  value={`upi://pay?pa=${business?.upiId || 'gononax@upi'}&pn=${encodeURIComponent(business?.name || 'My Business')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
                   size={160} 
                   level="H"
                   includeMargin={false}
@@ -321,6 +381,7 @@ export default function InvoiceViewPage() {
               </div>
               
               <p className="text-xs font-bold text-slate-300 mt-4 tracking-wider uppercase">₹{balanceDue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
+              <p className="text-[10px] text-zinc-500 font-mono mt-1">UPI ID: {business?.upiId || 'gononax@upi'}</p>
               <div className="flex flex-wrap gap-2 items-center justify-center mt-3">
                 <span className="px-2 py-1 bg-white/5 border border-white/10 rounded text-[10px] font-bold text-slate-400">GPay</span>
                 <span className="px-2 py-1 bg-white/5 border border-white/10 rounded text-[10px] font-bold text-slate-400">PhonePe</span>

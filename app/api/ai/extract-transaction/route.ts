@@ -15,50 +15,53 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing text input" }, { status: 400 });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+    const apiKey = process.env.NVIDIA_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'Gemini API Key missing' }, { status: 500 });
+      return NextResponse.json({ error: 'NVIDIA API Key missing' }, { status: 500 });
     }
 
     const payload = {
-      systemInstruction: {
-        parts: [{ text: TRANSACTION_EXTRACTION_PROMPT }]
-      },
-      contents: [
+      model: "meta/llama-3.2-90b-vision-instruct",
+      messages: [
+        {
+          role: 'system',
+          content: TRANSACTION_EXTRACTION_PROMPT
+        },
         {
           role: 'user',
-          parts: [{ text: "Now process the following input:\n" + text }]
+          content: "Now process the following input:\n" + text
         }
       ],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: "application/json",
-      }
+      temperature: 0.1,
+      max_tokens: 1024
     };
 
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify(payload)
     });
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error("Gemini API Error in extract-transaction:", errorText);
+      console.error("NVIDIA API Error in extract-transaction:", errorText);
       return NextResponse.json({ error: 'Failed to process AI request' }, { status: response.status });
     }
 
     const data = await response.json();
-    const replyText = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+    let replyText = data.choices?.[0]?.message?.content || "{}";
     
-    // Attempt parsing directly (Gemini is forced to return JSON by responseMimeType)
+    // Clean up markdown wrapping if present
+    replyText = replyText.replace(/```json/g, '').replace(/```/g, '').trim();
+
     let parsedData = {};
     try {
       parsedData = JSON.parse(replyText);
     } catch(e) {
-      console.error("Failed to parse", e);
+      console.error("Failed to parse AI output:", replyText, e);
       return NextResponse.json({ error: "Invalid JSON from AI" }, { status: 500 });
     }
 

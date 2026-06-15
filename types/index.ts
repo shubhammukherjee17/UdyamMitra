@@ -10,6 +10,7 @@ export interface Business {
   email: string;
   upiId?: string;
   logoBase64?: string;
+  signatureBase64?: string;
   createdAt: Timestamp;
 }
 
@@ -114,6 +115,7 @@ export interface Transaction {
   status: 'paid' | 'unpaid' | 'partially_paid' | 'draft' | 'sent' | 'partially_billed' | 'fully_billed' | 'cancelled';
   bankAccountId?: string | null;
   linkedPurchaseBillId?: string | null;
+  linkedInvoiceId?: string | null;
   lastModifiedAt?: string; // ISO String
   editHistory?: { date: string; changes: string }[];
   // AI Enhanced Metadata

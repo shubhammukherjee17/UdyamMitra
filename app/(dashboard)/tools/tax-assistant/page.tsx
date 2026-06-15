@@ -6,6 +6,7 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { Landmark, Sparkles, Send, Loader2, ArrowRight, ShieldCheck, Calculator } from 'lucide-react';
 import NumberFlow from '@number-flow/react';
+import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 
 interface ChatMessage {
   role: 'user' | 'model';
@@ -170,9 +171,13 @@ export default function TaxAssistantPage() {
 
               <div 
                 className={`max-w-[75%] px-5 py-4 text-[13px] leading-relaxed ${msg.role === 'user' ? 'bg-white/[0.04] text-white border border-white/[0.04] font-medium rounded-2xl rounded-tr-sm shadow-sm' : 'bg-transparent border border-white/[0.04] text-zinc-300 font-medium rounded-2xl rounded-tl-sm shadow-sm'}`}
-                style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+                style={{ wordBreak: 'break-word' }}
               >
-                {msg.parts[0].text}
+                {msg.role === 'user' ? (
+                  <div style={{ whiteSpace: 'pre-wrap' }}>{msg.parts[0].text}</div>
+                ) : (
+                  <MarkdownRenderer text={msg.parts[0].text} />
+                )}
               </div>
             </div>
           ))}

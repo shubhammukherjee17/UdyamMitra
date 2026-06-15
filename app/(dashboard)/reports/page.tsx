@@ -45,7 +45,7 @@ export default function ReportsPage() {
   // Reset pagination when tab changes
   useEffect(() => setCurrentPage(1), [activeTab]);
 
-  if (!isPremium) {
+  if (false && !isPremium) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
         <div className="w-16 h-16 rounded-full bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center mb-6">

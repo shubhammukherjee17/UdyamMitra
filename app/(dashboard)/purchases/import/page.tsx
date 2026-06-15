@@ -18,7 +18,7 @@ export default function AIImportPurchasesPage() {
   
   const [isProcessing, setIsProcessing] = useState(false);
   const [filePreview, setFilePreview] = useState<string | null>(null);
-  const [fileType, setFileType] = useState<'image' | 'pdf' | null>(null);
+  const [fileType, setFileType] = useState<'image' | 'pdf' | 'csv' | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -31,20 +31,21 @@ export default function AIImportPurchasesPage() {
     }
 
     const isPdf = file.type === 'application/pdf';
+    const isCsv = file.type === 'text/csv' || file.name.endsWith('.csv');
     const isImage = file.type.startsWith('image/');
 
-    if (!isPdf && !isImage) {
-      addNotification("Only PDF or Image files are supported", "error");
+    if (!isPdf && !isImage && !isCsv) {
+      addNotification("Only PDF, Image, or CSV files are supported", "error");
       return;
     }
 
-    setFileType(isPdf ? 'pdf' : 'image');
+    setFileType(isPdf ? 'pdf' : isCsv ? 'csv' : 'image');
     
     // Create preview
     if (isImage) {
       setFilePreview(URL.createObjectURL(file));
     } else {
-      setFilePreview(null); // No direct preview for PDF in this simple UI
+      setFilePreview(null); // No direct preview for PDF/CSV in this simple UI
     }
 
     const reader = new FileReader();
@@ -181,7 +182,7 @@ export default function AIImportPurchasesPage() {
               type="file" 
               ref={fileInputRef} 
               className="hidden" 
-              accept="image/*,application/pdf"
+              accept="image/*,application/pdf,text/csv,.csv"
               onChange={handleFileUpload}
             />
             
@@ -212,7 +213,7 @@ export default function AIImportPurchasesPage() {
               </div>
             )}
             
-            {fileType === 'pdf' && (
+            {(fileType === 'pdf' || fileType === 'csv') && (
               <div className="mb-8 w-24 h-24 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500">
                 <FileText className="w-10 h-10" />
               </div>

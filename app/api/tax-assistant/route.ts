@@ -108,7 +108,6 @@ export async function POST(req: Request) {
 
     const data = await response.json();
     let replyText = data.choices?.[0]?.message?.content || "Sorry, I couldn't process your tax data right now.";
-    replyText = replyText.replace(/\*/g, '');
 
     return NextResponse.json({ reply: replyText });
   } catch (error) {

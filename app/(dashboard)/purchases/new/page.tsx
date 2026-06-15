@@ -273,7 +273,7 @@ export default function NewPurchasePage() {
           <label className={`cursor-pointer flex items-center justify-center gap-2 bg-[#00FFA3]/10 border border-[#00FFA3]/30 text-[#00FFA3] hover:bg-[#00FFA3]/20 px-4 py-2.5 rounded-lg transition-colors text-sm font-bold shadow-[0_0_15px_rgba(0,234,119,0.1)] ${isScanning ? 'opacity-50 pointer-events-none' : ''}`}>
             {isScanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
             {isScanning ? 'Scanning Receipt...' : 'AI Auto-Fill'}
-            <input type="file" accept="image/*" onChange={handleReceiptScan} className="hidden" />
+            <input type="file" accept="image/*,application/pdf,text/csv,.csv" onChange={handleReceiptScan} className="hidden" />
           </label>
         </div>
       </div>

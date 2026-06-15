@@ -16,7 +16,7 @@ export default function MarginCalculatorPage() {
     const [schemeGiven, setSchemeGiven] = useState(0); // quantity free
     const [schemeBase, setSchemeBase] = useState(10); // quantity paid
 
-    if (!isPremium) {
+    if (false && !isPremium) {
       return (
         <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
           <div className="w-16 h-16 rounded-full bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center mb-6">

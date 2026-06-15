@@ -66,6 +66,45 @@ export default function SettingsPage() {
     reader.readAsDataURL(file);
   };
 
+  const handleSignatureUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_WIDTH = 300;
+        const MAX_HEIGHT = 100;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > MAX_WIDTH) {
+            height *= MAX_WIDTH / width;
+            width = MAX_WIDTH;
+          }
+        } else {
+          if (height > MAX_HEIGHT) {
+            width *= MAX_HEIGHT / height;
+            height = MAX_HEIGHT;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, width, height);
+        
+        const dataUrl = canvas.toDataURL('image/png', 0.85);
+        setBusiness(prev => ({ ...(prev || {}), signatureBase64: dataUrl } as Business));
+      };
+      img.src = event.target?.result as string;
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile?.currentBusinessId || !business) return;
@@ -76,8 +115,11 @@ export default function SettingsPage() {
         name: business.name || '',
         gstin: business.gstin || '',
         address: business.address || '',
+        phone: business.phone || '',
+        email: business.email || '',
         upiId: business.upiId || '',
-        logoBase64: business.logoBase64 || ''
+        logoBase64: business.logoBase64 || '',
+        signatureBase64: business.signatureBase64 || ''
       });
       // Optional toast notification
     } catch (error) {
@@ -137,6 +179,38 @@ export default function SettingsPage() {
                 </div>
               </div>
 
+              {/* Signature Upload */}
+              <div className="space-y-4 md:col-span-2 border-b border-white/[0.04] pb-6 mb-2">
+                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Owner Signature (for Bills/Invoices)</label>
+                <div className="flex items-center gap-6">
+                  <div className="w-32 h-16 rounded-xl bg-white/[0.02] border border-white/[0.04] flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+                    {business?.signatureBase64 ? (
+                      <img src={business.signatureBase64} alt="Signature" className="w-full h-full object-contain p-2 bg-white" />
+                    ) : (
+                      <span className="text-[10px] font-mono tracking-widest uppercase text-zinc-600 font-semibold">No Signature</span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <input 
+                      type="file" 
+                      accept="image/*"
+                      onChange={handleSignatureUpload}
+                      className="block w-full text-sm text-zinc-400 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-[11px] file:font-semibold file:uppercase file:tracking-widest file:bg-brand-primary/10 file:text-brand-primary hover:file:bg-brand-primary/20 file:transition-colors file:cursor-pointer cursor-pointer"
+                    />
+                    <p className="text-[9px] text-zinc-600 font-semibold uppercase tracking-widest">Recommended: Transparent PNG or crisp crop of signature.</p>
+                  </div>
+                  {business?.signatureBase64 && (
+                    <button 
+                      type="button" 
+                      onClick={() => setBusiness(prev => ({ ...(prev || {}), signatureBase64: undefined } as Business))}
+                      className="text-[11px] font-semibold uppercase tracking-widest text-red-500 hover:text-red-400 px-4 py-2.5 bg-red-500/10 rounded-xl transition-colors ml-auto shadow-sm"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="space-y-2">
                 <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Business Name</label>
                 <input 
@@ -154,6 +228,27 @@ export default function SettingsPage() {
                   onChange={e => setBusiness(prev => ({ ...(prev || {}), gstin: e.target.value } as Business))}
                   placeholder="Your GSTIN"
                   className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 uppercase transition-all shadow-sm"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Business Phone</label>
+                <input 
+                  value={business?.phone || ''}
+                  onChange={e => setBusiness(prev => ({ ...(prev || {}), phone: e.target.value } as Business))}
+                  placeholder="+91 9876543210"
+                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 transition-all shadow-sm"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Business Email</label>
+                <input 
+                  type="email"
+                  value={business?.email || ''}
+                  onChange={e => setBusiness(prev => ({ ...(prev || {}), email: e.target.value } as Business))}
+                  placeholder="contact@mybusiness.com"
+                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 transition-all shadow-sm"
                 />
               </div>
 

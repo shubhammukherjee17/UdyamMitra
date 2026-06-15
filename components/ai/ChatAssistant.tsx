@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { Sparkles, X, Send, Loader2, MessageSquare } from 'lucide-react';
+import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 
 interface ChatMessage {
   role: 'user' | 'model';
@@ -125,12 +126,16 @@ export function ChatAssistant() {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#0a0a0a]">
           {messages.map((msg, idx) => (
-            <div key={idx} className={`flex \${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div 
-                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm \${msg.role === 'user' ? 'bg-[#00ea77] text-black font-medium rounded-tr-sm' : 'bg-[#1a1a1a] text-slate-200 border border-white/5 rounded-tl-sm'}`}
-                style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${msg.role === 'user' ? 'bg-[#00ea77] text-black font-medium rounded-tr-sm' : 'bg-[#1a1a1a] text-slate-200 border border-white/5 rounded-tl-sm'}`}
+                style={{ wordBreak: 'break-word' }}
               >
-                {msg.parts[0].text}
+                {msg.role === 'user' ? (
+                  <div style={{ whiteSpace: 'pre-wrap' }}>{msg.parts[0].text}</div>
+                ) : (
+                  <MarkdownRenderer text={msg.parts[0].text} />
+                )}
               </div>
             </div>
           ))}
