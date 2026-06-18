@@ -50,11 +50,11 @@ export default function LoginPage() {
       {/* Left Dark Panel */}
       <div className="hidden lg:flex lg:w-[45%] bg-[#111] border-r border-white/5 text-white p-12 flex-col relative overflow-hidden">
         {/* Logo */}
-        <div className="flex items-center gap-2 mb-20 relative z-10">
+          <div className="flex items-center gap-2 mb-20 relative z-10">
           <div className="w-8 h-8 rounded-lg bg-[#00ea77] flex items-center justify-center">
             <div className="w-3 h-3 bg-black rounded-sm"></div>
           </div>
-          <span className="font-bold text-xl tracking-tight">GononaX</span>
+          <span className="font-bold text-xl tracking-tight">UdyamMitra</span>
         </div>
 
         <div className="relative z-10 max-w-lg">
@@ -90,7 +90,7 @@ export default function LoginPage() {
         </div>
 
         <div className="mt-auto relative z-10 pt-12">
-          <p className="text-slate-500 text-sm italic">&quot;The most intuitive financial platform we&apos;ve ever used.&quot; — CEO, GononaX</p>
+          <p className="text-slate-500 text-sm italic">&quot;The most intuitive financial platform we&apos;ve ever used.&quot; — CEO, UdyamMitra</p>
         </div>
       </div>
 

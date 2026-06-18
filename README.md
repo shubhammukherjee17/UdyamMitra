@@ -1,4 +1,4 @@
-# UdyamMitra (formerly KhataX)
+# UdyamMitra
 **Enterprise-Grade Financial SaaS MVP for Business Management, Credit Ledgers, and AI Intelligence**
 
 UdyamMitra Pro is a full-featured Minimum Viable Product (MVP) tailored specifically for distributors, wholesalers, and small businesses to manage complicated credit ledgers, multi-godown stock, and smart margin pricing. It eliminates the friction of traditional ERPs by providing a simplified, action-driven, modern, and beautiful interface. 

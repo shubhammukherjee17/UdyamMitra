@@ -18,7 +18,7 @@ export default function SupportPage() {
     },
     {
       q: 'Will my data be lost if I refresh the page?',
-      a: 'No. GononaX Pro uses highly resilient local syncing with Firebase. Your active Business Vault is preserved across hard reloads, immediately restoring your active context.'
+      a: 'No. UdyamMitra Pro uses highly resilient local syncing with Firebase. Your active Business Vault is preserved across hard reloads, immediately restoring your active context.'
     },
     {
       q: 'How is the ITC Eligibility calculated on purchases?',

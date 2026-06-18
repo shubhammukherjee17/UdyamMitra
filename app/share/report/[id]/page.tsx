@@ -66,7 +66,7 @@ export default function SharedReportPage({ params }: { params: { id: string } })
             <div>
               <h1 className="text-xl font-bold text-white">{snapshot.name}</h1>
               <p className="text-xs font-mono font-semibold tracking-[0.2em] uppercase text-zinc-500 mt-1 flex gap-2">
-                <span>GononaX Financials</span> • <span>Generated {format(new Date(snapshot.createdAt), 'MMM dd, yyyy')}</span>
+                <span>UdyamMitra Financials</span> • <span>Generated {format(new Date(snapshot.createdAt), 'MMM dd, yyyy')}</span>
               </p>
             </div>
           </div>
