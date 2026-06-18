@@ -15,7 +15,7 @@ export async function POST(req: Request) {
 
     // Secure the chat: Only allow processing for active logged-in sessions with a business
     if (!businessId) {
-      return NextResponse.json({ reply: "⚠️ Please select or create a business in GononaX to use the AI Assistant." });
+      return NextResponse.json({ reply: "⚠️ Please select or create a business in UdyamMitra to use the AI Assistant." });
     }
 
     const apiKey = process.env.NVIDIA_API_KEY;

@@ -253,7 +253,7 @@ export default function InvoiceViewPage() {
                 <div className="flex flex-col items-center sm:items-start">
                   <div className="bg-white p-2 border border-slate-200 rounded-xl shadow-sm inline-block">
                     <QRCodeSVG 
-                      value={`upi://pay?pa=${business?.upiId || 'gononax@upi'}&pn=${encodeURIComponent(business?.name || 'My Business')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
+                      value={`upi://pay?pa=${business?.upiId || 'udyammitra@upi'}&pn=${encodeURIComponent(business?.name || 'My Business')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
                       size={100} 
                       level="H"
                       includeMargin={false}
@@ -373,7 +373,7 @@ export default function InvoiceViewPage() {
               
               <div className="bg-white p-3 rounded-xl shadow-[0_0_20px_rgba(0,234,119,0.1)] inline-block">
                 <QRCodeSVG 
-                  value={`upi://pay?pa=${business?.upiId || 'gononax@upi'}&pn=${encodeURIComponent(business?.name || 'My Business')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
+                  value={`upi://pay?pa=${business?.upiId || 'udyammitra@upi'}&pn=${encodeURIComponent(business?.name || 'My Business')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
                   size={160} 
                   level="H"
                   includeMargin={false}
@@ -381,7 +381,7 @@ export default function InvoiceViewPage() {
               </div>
               
               <p className="text-xs font-bold text-slate-300 mt-4 tracking-wider uppercase">₹{balanceDue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
-              <p className="text-[10px] text-zinc-500 font-mono mt-1">UPI ID: {business?.upiId || 'gononax@upi'}</p>
+              <p className="text-[10px] text-zinc-500 font-mono mt-1">UPI ID: {business?.upiId || 'udyammitra@upi'}</p>
               <div className="flex flex-wrap gap-2 items-center justify-center mt-3">
                 <span className="px-2 py-1 bg-white/5 border border-white/10 rounded text-[10px] font-bold text-slate-400">GPay</span>
                 <span className="px-2 py-1 bg-white/5 border border-white/10 rounded text-[10px] font-bold text-slate-400">PhonePe</span>

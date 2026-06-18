@@ -19,7 +19,7 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "GononaX - Business Management",
+  title: "UdyamMitra - Business Management",
   description: "Comprehensive desktop-first business management web application.",
 };
 

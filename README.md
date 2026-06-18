@@ -1,7 +1,7 @@
-# GononaX (formerly KhataX)
+# UdyamMitra (formerly KhataX)
 **Enterprise-Grade Financial SaaS MVP for Business Management, Credit Ledgers, and AI Intelligence**
 
-GononaX Pro is a full-featured Minimum Viable Product (MVP) tailored specifically for distributors, wholesalers, and small businesses to manage complicated credit ledgers, multi-godown stock, and smart margin pricing. It eliminates the friction of traditional ERPs by providing a simplified, action-driven, modern, and beautiful interface. 
+UdyamMitra Pro is a full-featured Minimum Viable Product (MVP) tailored specifically for distributors, wholesalers, and small businesses to manage complicated credit ledgers, multi-godown stock, and smart margin pricing. It eliminates the friction of traditional ERPs by providing a simplified, action-driven, modern, and beautiful interface. 
 
 ---
 
@@ -37,7 +37,7 @@ GononaX Pro is a full-featured Minimum Viable Product (MVP) tailored specificall
 - Client-side pagination baked into all large data tables to guarantee ultra-fast UI rendering at scale.
 
 ### 6. Advanced AI Suite (Powered by NVIDIA NIM & Gemma) 🧠
-GononaX Pro comes supercharged with the NVIDIA NIM API utilizing the **Gemma 4-31b-it** model deeply embedded in a secure, server-side Next.js `/api` architecture:
+UdyamMitra Pro comes supercharged with the NVIDIA NIM API utilizing the **Gemma 4-31b-it** model deeply embedded in a secure, server-side Next.js `/api` architecture:
 - **General AI Chatbot:** A floating AI widget that reads live dynamic `Zustand` states. Ask it "Who owes me money?" or "What were my sales today?", and it answers dynamically.
 - **Natural Language Parsing**: Speak or type e.g., *"Paid ₹500 to Swiggy for lunch"*, and the AI engine cleanly maps it to a ledger transaction struct.
 - **Financial Intelligence Room**: Generates actionable metrics—Health Scores, Spending Behavioral Patterns, Recommendations, and visual pie charts—analyzing the trajectory of your business history.
@@ -89,4 +89,4 @@ GononaX Pro comes supercharged with the NVIDIA NIM API utilizing the **Gemma 4-3
 ---
 
 ## 🎨 Design Philosophy
-GononaX follows a premium, glass-morphic, highly aesthetic modern web design philosophy. We moved away from generic white layouts typically found in generic B2B software accounting systems, and instead introduced curated harmonious dark-theme palettes with striking `#00ea77` neon accents that captivate and delight users on a day-to-day basis.
+UdyamMitra follows a premium, glass-morphic, highly aesthetic modern web design philosophy. We moved away from generic white layouts typically found in generic B2B software accounting systems, and instead introduced curated harmonious dark-theme palettes with striking `#00ea77` neon accents that captivate and delight users on a day-to-day basis.

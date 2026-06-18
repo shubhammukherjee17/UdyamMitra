@@ -220,7 +220,7 @@ export async function generateInvoicePDF(
     } else {
         if (balanceDue > 0) {
             try {
-                const upiId = businessProfile?.upiId || 'gononax@upi';
+                const upiId = businessProfile?.upiId || 'udyammitra@upi';
                 const upiUri = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(businessProfile?.name || 'My Business')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`;
                 const qrDataUrl = await QRCode.toDataURL(upiUri, { margin: 1, width: 150 });
                 doc.addImage(qrDataUrl, 'PNG', 14, finalY, 32, 32);

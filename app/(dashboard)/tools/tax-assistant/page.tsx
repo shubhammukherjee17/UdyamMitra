@@ -215,7 +215,7 @@ export default function TaxAssistantPage() {
           </form>
           <div className="mt-3 text-center">
             <p className="text-[9px] text-zinc-600 font-mono font-semibold uppercase tracking-[0.2em]">
-              Powered by GononaX Tax Intelligence Model. Always consult a CA before filing returns.
+              Powered by UdyamMitra Tax Intelligence Model. Always consult a CA before filing returns.
             </p>
           </div>
         </div>
