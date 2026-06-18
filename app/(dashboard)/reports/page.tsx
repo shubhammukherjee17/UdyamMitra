@@ -12,7 +12,7 @@ import { Download, FileText, PieChart, TrendingUp, Users, Package, Lock, Filter,
 import { useAuth } from '@/hooks/useAuth';
 import Link from 'next/link';
 import { format, parseISO, startOfMonth, endOfMonth, isWithinInterval, differenceInDays } from 'date-fns';
-import { downloadPDF, downloadCSV } from '@/utils/export';
+import { downloadPDF, downloadCSV, ExportColumn } from '@/utils/export';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
 
 export default function ReportsPage() {
@@ -42,25 +42,10 @@ export default function ReportsPage() {
     }
   }, [isPremium, profile, setExpBusinessId, setReportBusinessId]);
 
-  // Reset pagination when tab changes
-  useEffect(() => setCurrentPage(1), [activeTab]);
-
-  if (false && !isPremium) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-        <div className="w-16 h-16 rounded-full bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center mb-6">
-          <Lock className="w-8 h-8 text-brand-primary" />
-        </div>
-        <h2 className="text-2xl font-heading font-semibold text-white mb-2">Premium Feature Locked</h2>
-        <p className="text-zinc-500 font-medium max-w-md mb-8">
-          Detailed business reporting, GST reconciliation, and stock analytics are available exclusively for Premium subscribers.
-        </p>
-        <Link href="/#pricing" className="bg-brand-primary text-black px-8 py-3 rounded-full font-heading font-semibold hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm">
-          Upgrade to Professional
-        </Link>
-      </div>
-    );
-  }
+  const handleTabChange = (tab: typeof activeTab) => {
+    setActiveTab(tab);
+    setCurrentPage(1);
+  };
 
   const isLoading = txLoading || itemsLoading || expLoading;
 
@@ -105,6 +90,23 @@ export default function ReportsPage() {
       }
     });
   }, [expenses, startDate, endDate, filterPartyId]);
+
+  if (false && !isPremium) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
+        <div className="w-16 h-16 rounded-full bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center mb-6">
+          <Lock className="w-8 h-8 text-brand-primary" />
+        </div>
+        <h2 className="text-2xl font-heading font-semibold text-white mb-2">Premium Feature Locked</h2>
+        <p className="text-zinc-500 font-medium max-w-md mb-8">
+          Detailed business reporting, GST reconciliation, and stock analytics are available exclusively for Premium subscribers.
+        </p>
+        <Link href="/#pricing" className="bg-brand-primary text-black px-8 py-3 rounded-full font-heading font-semibold hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm">
+          Upgrade to Professional
+        </Link>
+      </div>
+    );
+  }
 
   // Profit & Loss Calc
   const salesTx = filteredTx.filter(t => t.type === 'sale_invoice');
@@ -203,9 +205,9 @@ export default function ReportsPage() {
 
   const handleExportPDF = () => {
     let title = '';
-    let cols: any[] = [];
-    let rows: any[] = [];
-    let summary: any = {};
+    let cols: ExportColumn[] = [];
+    let rows: Record<string, unknown>[] = [];
+    let summary: Record<string, string | number> = {};
 
     if (activeTab === 'pnl') {
       title = 'Profit & Loss Statement';
@@ -278,7 +280,7 @@ export default function ReportsPage() {
 
   const handleExportCSV = () => {
     let title = '';
-    let rows: any[] = [];
+    let rows: Record<string, unknown>[] = [];
 
     if (activeTab === 'sales_party') {
       title = 'Sales_by_Retailer';
@@ -357,7 +359,7 @@ export default function ReportsPage() {
     );
   };
 
-  const paginate = (array: any[]) => array.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  const paginate = <T,>(array: T[]) => array.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
     <div className="space-y-6 max-w-[1400px] mx-auto pb-12 w-full pt-4">
@@ -395,37 +397,37 @@ export default function ReportsPage() {
         <div className="w-full lg:w-56 shrink-0 bg-[#0A0A0A] rounded-2xl border border-white/[0.04] p-3 shadow-sm flex flex-col gap-6 sticky top-6">
           <div className="space-y-1">
             <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-3 px-3">Financial</h4>
-            <button onClick={() => setActiveTab('pnl')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'pnl' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+            <button onClick={() => handleTabChange('pnl')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'pnl' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
               <TrendingUp className="h-4 w-4" /> Profit & Loss
             </button>
-            <button onClick={() => setActiveTab('gst')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'gst' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+            <button onClick={() => handleTabChange('gst')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'gst' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
               <FileText className="h-4 w-4" /> GST (GSTR-3B)
             </button>
           </div>
 
           <div className="space-y-1">
             <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-3 px-3">Sales</h4>
-            <button onClick={() => setActiveTab('sales_party')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'sales_party' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+            <button onClick={() => handleTabChange('sales_party')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'sales_party' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
               <Users className="h-4 w-4" /> Party Sales
             </button>
-            <button onClick={() => setActiveTab('sales_item')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'sales_item' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+            <button onClick={() => handleTabChange('sales_item')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'sales_item' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
               <Package className="h-4 w-4" /> Item Sales
             </button>
           </div>
 
           <div className="space-y-1">
             <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-3 px-3">Inventory</h4>
-            <button onClick={() => setActiveTab('stock')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'stock' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+            <button onClick={() => handleTabChange('stock')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'stock' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
               <PieChart className="h-4 w-4" /> Stock Summary
             </button>
-            <button onClick={() => setActiveTab('dead_stock')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'dead_stock' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+            <button onClick={() => handleTabChange('dead_stock')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'dead_stock' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
               <TrendingUp className="h-4 w-4" /> Dead Stock
             </button>
           </div>
 
           <div className="space-y-1">
             <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-3 px-3">Parties</h4>
-            <button onClick={() => setActiveTab('outstanding')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'outstanding' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
+            <button onClick={() => handleTabChange('outstanding')} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${activeTab === 'outstanding' ? 'bg-[#00FFA3]/10 text-[#00FFA3]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
               <FileText className="h-4 w-4" /> Outstanding
             </button>
           </div>

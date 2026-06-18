@@ -31,7 +31,9 @@ export default function EditBankAccountPage() {
       const account = accounts.find(a => a.id === accountId);
       if (account) {
         reset(account);
-        setInitLoading(false);
+        Promise.resolve().then(() => {
+          setInitLoading(false);
+        });
       } else {
         addNotification("Account not found", "error");
         router.push('/banking');

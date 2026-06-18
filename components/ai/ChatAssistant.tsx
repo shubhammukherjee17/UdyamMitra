@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
-import { Sparkles, X, Send, Loader2, MessageSquare } from 'lucide-react';
+import { Sparkles, X, Send, Loader2 } from 'lucide-react';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 
 interface ChatMessage {

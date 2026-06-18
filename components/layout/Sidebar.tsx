@@ -44,7 +44,7 @@ const navItems = [
 
 export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
   const pathname = usePathname();
-  const { user, profile, logout } = useAuth();
+  const { logout } = useAuth();
 
   // Close sidebar on route change on mobile
   useEffect(() => {

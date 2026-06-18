@@ -24,6 +24,7 @@ export function LandingNavAuth({ isMobile }: { isMobile?: boolean }) {
         <Link href="/dashboard" className={`flex items-center gap-2 text-sm font-semibold bg-[#111] border border-white/10 text-white px-3 py-1.5 rounded-full hover:bg-white/10 transition group ${isMobile ? 'w-full justify-center py-3' : ''}`}>
           <div className="w-7 h-7 rounded-full bg-slate-800 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
              {user?.photoURL ? (
+               // eslint-disable-next-line @next/next/no-img-element
                <img src={user.photoURL} alt="Profile" className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
              ) : (
                <span className="text-white font-bold text-xs uppercase">

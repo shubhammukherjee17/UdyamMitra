@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Calculator, Percent, Tag, ShoppingCart, IndianRupee, Lock } from 'lucide-react';
+import { Calculator, Percent, Tag, Lock } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import Link from 'next/link';
 import NumberFlow from '@number-flow/react';

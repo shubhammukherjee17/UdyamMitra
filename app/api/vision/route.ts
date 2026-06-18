@@ -64,9 +64,10 @@ export async function POST(req: Request) {
         await parser.destroy();
         const resultText = await extractFromText(pdfData.text, apiKey);
         return NextResponse.json({ result: resultText });
-      } catch (e: any) {
+      } catch (e: unknown) {
         console.error("PDF Parsing/Extraction Error:", e);
-        return NextResponse.json({ error: `PDF Processing Failed: ${e.message}` }, { status: 500 });
+        const errorMsg = e instanceof Error ? e.message : String(e);
+        return NextResponse.json({ error: `PDF Processing Failed: ${errorMsg}` }, { status: 500 });
       }
     }
 
@@ -76,9 +77,10 @@ export async function POST(req: Request) {
         const textContent = Buffer.from(base64Data, 'base64').toString('utf-8');
         const resultText = await extractFromText(textContent, apiKey);
         return NextResponse.json({ result: resultText });
-      } catch (e: any) {
+      } catch (e: unknown) {
         console.error("CSV/Text Extraction Error:", e);
-        return NextResponse.json({ error: `CSV Processing Failed: ${e.message}` }, { status: 500 });
+        const errorMsg = e instanceof Error ? e.message : String(e);
+        return NextResponse.json({ error: `CSV Processing Failed: ${errorMsg}` }, { status: 500 });
       }
     }
 

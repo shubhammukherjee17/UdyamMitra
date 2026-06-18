@@ -57,9 +57,9 @@ export default function ApiDocsPage() {
 
             <h2 className="text-2xl font-bold text-white mb-4">Authentication Example</h2>
             <div className="bg-black p-4 rounded-xl border border-white/10 mb-8 font-mono text-sm text-green-400 overflow-x-auto">
-              curl -X GET "https://api.gononax.com/v1/transactions" \<br />
-              -H "Authorization: Bearer YOUR_API_KEY" \<br />
-              -H "Content-Type: application/json"
+              curl -X GET &quot;https://api.gononax.com/v1/transactions&quot; \<br />
+              -H &quot;Authorization: Bearer YOUR_API_KEY&quot; \<br />
+              -H &quot;Content-Type: application/json&quot;
             </div>
 
             <p className="text-slate-400 leading-relaxed mb-6">

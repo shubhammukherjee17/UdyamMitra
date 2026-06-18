@@ -23,6 +23,13 @@ type InvoiceFormData = {
   status?: string;
 };
 
+interface ScannedItem {
+  name?: string;
+  quantity?: number;
+  rate?: number;
+  taxRate?: number;
+}
+
 export default function NewPurchasePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -155,9 +162,9 @@ export default function NewPurchasePage() {
             if (parsed.number) setValue('number', parsed.number);
             
             if (parsed.items && parsed.items.length > 0) {
-              replace(parsed.items.map((i: any) => ({
+              replace(parsed.items.map((i: ScannedItem) => ({
                 itemId: '',
-                name: i.name,
+                name: i.name || 'Unknown Item',
                 quantity: i.quantity || 1,
                 rate: i.rate || 0,
                 discount: 0,
@@ -169,15 +176,17 @@ export default function NewPurchasePage() {
             }
           }
           setIsScanning(false);
-        } catch (err: any) {
-          console.warn("Scan receipt error:", err?.message || err);
+        } catch (err: unknown) {
+          const errorMsg = err instanceof Error ? err.message : String(err);
+          console.warn("Scan receipt error:", errorMsg);
           useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
           setIsScanning(false);
         }
       };
       reader.readAsDataURL(file);
-    } catch (e: any) {
-      console.warn("Read file error:", e?.message || e);
+    } catch (e: unknown) {
+      const errorMsg = e instanceof Error ? e.message : String(e);
+      console.warn("Read file error:", errorMsg);
       useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
       setIsScanning(false);
     }

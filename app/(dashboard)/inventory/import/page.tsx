@@ -26,7 +26,7 @@ export default function ImportItemsPage() {
   
   const [file, setFile] = useState<File | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [previewData, setPreviewData] = useState<any[]>([]);
+  const [previewData, setPreviewData] = useState<Record<string, string>[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
 
   const handleDownloadTemplate = () => {
@@ -61,7 +61,7 @@ export default function ImportItemsPage() {
             if (missingHeaders.length > 0) {
               setErrors([`Invalid template. Missing columns: ${missingHeaders.join(', ')}`]);
             } else {
-              setPreviewData(results.data.slice(0, 5)); // Show max 5 preview rows
+              setPreviewData(results.data.slice(0, 5) as Record<string, string>[]); // Show max 5 preview rows
             }
           }
         },
@@ -114,9 +114,10 @@ export default function ImportItemsPage() {
               stockByGodown: [] // Initially empty, could be extended later
             });
             successCount++;
-          } catch (e: any) {
+          } catch (e: unknown) {
             failCount++;
-            newErrors.push(`Row ${i + 2}: Failed to import ${name}. ${e.message}`);
+            const errorMsg = e instanceof Error ? e.message : String(e);
+            newErrors.push(`Row ${i + 2}: Failed to import ${name}. ${errorMsg}`);
           }
         }
 

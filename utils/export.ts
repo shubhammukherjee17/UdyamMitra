@@ -11,7 +11,7 @@ export interface ExportColumn {
 export function downloadPDF(
   title: string,
   columns: ExportColumn[],
-  data: any[],
+  data: Record<string, unknown>[],
   summary: Record<string, string | number> = {}
 ) {
   const doc = new jsPDF();
@@ -51,7 +51,7 @@ export function downloadPDF(
   autoTable(doc, {
     startY: currentY,
     head: [columns.map(col => col.header)],
-    body: data.map(row => columns.map(col => row[col.dataKey])),
+    body: data.map(row => columns.map(col => row[col.dataKey] as string | number | boolean)),
     theme: 'grid',
     headStyles: { fillColor: [41, 128, 185], textColor: 255 },
     styles: { fontSize: 9 },
@@ -60,7 +60,7 @@ export function downloadPDF(
   doc.save(`${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_${Date.now()}.pdf`);
 }
 
-export function downloadCSV(title: string, data: any[]) {
+export function downloadCSV(title: string, data: Record<string, unknown>[]) {
   const csv = Papa.unparse(data);
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');

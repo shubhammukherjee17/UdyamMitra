@@ -6,15 +6,17 @@ export function useSystemNotifications() {
   const [permission, setPermission] = useState<NotificationPermission>('default');
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setPermission(Notification.permission);
-      
-      // Request permission on mount if we haven't asked yet
-      if (Notification.permission === 'default') {
-        Notification.requestPermission().then((status) => {
-          setPermission(status);
-        });
-      }
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+
+    if (Notification.permission === 'default') {
+      Notification.requestPermission().then((status) => {
+        setPermission(status);
+      });
+    } else {
+      // Defer state update to next microtask to prevent synchronous cascading render in effect
+      Promise.resolve().then(() => {
+        setPermission(Notification.permission);
+      });
     }
   }, []);
 

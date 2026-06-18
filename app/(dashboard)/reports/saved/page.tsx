@@ -78,7 +78,7 @@ export default function SavedReportsPage() {
           <div className="flex flex-col items-center justify-center h-[400px] text-zinc-500 p-8 text-center">
             <FileText className="w-12 h-12 mb-4 opacity-20" />
             <h3 className="text-lg font-bold text-white mb-2">No Saved Reports</h3>
-            <p className="max-w-sm mb-6">You haven't saved any report snapshots yet. Go to the Reports center to generate and save one.</p>
+            <p className="max-w-sm mb-6">You haven&apos;t saved any report snapshots yet. Go to the Reports center to generate and save one.</p>
             <Link href="/reports" className="bg-white/5 text-white px-6 py-2 rounded-xl font-semibold hover:bg-white/10 transition-colors">
               Go to Reports
             </Link>

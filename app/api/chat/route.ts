@@ -4,6 +4,11 @@ export const dynamic = 'force-dynamic';
 
 import { CHAT_ASSISTANT_PROMPT } from '@/lib/ai/prompts';
 
+interface ChatMessage {
+  role: 'model' | 'user' | string;
+  parts?: { text?: string }[];
+}
+
 export async function POST(req: Request) {
   try {
     const { message, context, history, businessId } = await req.json();
@@ -33,7 +38,7 @@ export async function POST(req: Request) {
     
     // Map Gemini-style history from frontend to OpenAI/NVIDIA style
     if (history && history.length > 0) {
-      history.forEach((msg: any) => {
+      history.forEach((msg: ChatMessage) => {
         messages.push({
           role: msg.role === 'model' ? 'assistant' : 'user',
           content: msg.parts?.[0]?.text || ''
@@ -75,7 +80,7 @@ export async function POST(req: Request) {
       try {
         const parsed = JSON.parse(errorText);
         if (parsed.error && parsed.error.message) errorMsg = parsed.error.message;
-      } catch (e) {}
+      } catch {}
 
       if (response.status === 403 || response.status === 401) {
         return NextResponse.json({ reply: `⚠️ API Error (${response.status}): ${errorMsg}\n\nPlease check your NVIDIA API key.` });
@@ -84,7 +89,7 @@ export async function POST(req: Request) {
     }
 
     const data = await response.json();
-    let replyText = data.choices?.[0]?.message?.content || "Sorry, I couldn't understand that.";
+    const replyText = data.choices?.[0]?.message?.content || "Sorry, I couldn't understand that.";
 
     return NextResponse.json({ reply: replyText });
   } catch (error) {

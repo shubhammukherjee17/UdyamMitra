@@ -174,9 +174,10 @@ export default function NewSalePage() {
         useNotificationStore.getState().addNotification('Invoice created successfully.', 'success');
       }
       router.push('/sales');
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error saving invoice:", error);
-      useNotificationStore.getState().addNotification(error.message || "Failed to save invoice.", 'error');
+      const errorMessage = error instanceof Error ? error.message : "Failed to save invoice.";
+      useNotificationStore.getState().addNotification(errorMessage, 'error');
       setIsSubmitting(false);
     }
   };

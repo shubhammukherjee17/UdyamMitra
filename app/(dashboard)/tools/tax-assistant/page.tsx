@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
-import { Landmark, Sparkles, Send, Loader2, ArrowRight, ShieldCheck, Calculator } from 'lucide-react';
+import { Landmark, Sparkles, Send, Loader2, ShieldCheck, Calculator } from 'lucide-react';
 import NumberFlow from '@number-flow/react';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 
@@ -31,8 +31,7 @@ function MetricCard({ title, val, subtext, icon, positive }: { title: string, va
 }
 
 export default function TaxAssistantPage() {
-  const { profile } = useAuth();
-  const { parties, items } = useMasterDataStore();
+  const { items } = useMasterDataStore();
   const { transactions, businessId } = useTransactionStore();
 
   const [input, setInput] = useState('');

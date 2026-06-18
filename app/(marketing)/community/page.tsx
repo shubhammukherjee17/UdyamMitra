@@ -29,7 +29,7 @@ export default function CommunityPage() {
             <Users className="w-8 h-8 text-[#00ea77]" />
           </div>
           <h1 className="text-4xl md:text-5xl font-extrabold mb-6">The GononaX Community</h1>
-          <p className="text-xl text-slate-400 mb-12 max-w-2xl mx-auto">Join India's fastest-growing ecosystem of wholesalers, distributors, and business owners who are scaling their businesses together.</p>
+          <p className="text-xl text-slate-400 mb-12 max-w-2xl mx-auto">Join India&apos;s fastest-growing ecosystem of wholesalers, distributors, and business owners who are scaling their businesses together.</p>
           
           <div className="grid md:grid-cols-3 gap-6 mb-12 text-left">
              <div className="bg-[#111] p-8 border border-white/10 rounded-3xl hover:border-[#00ea77]/30 transition">

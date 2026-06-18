@@ -9,6 +9,20 @@ import { useNotificationStore } from '@/store/useNotificationStore';
 import { ArrowLeft, UploadCloud, FileText, Zap, Camera, Loader2, Image as ImageIcon } from 'lucide-react';
 import Link from 'next/link';
 
+interface ScannedInvoiceItem {
+  name?: string;
+  quantity?: number;
+  rate?: number;
+  taxRate?: number;
+}
+
+interface ScannedInvoice {
+  vendorName?: string;
+  number?: string;
+  date?: string;
+  items?: ScannedInvoiceItem[];
+}
+
 export default function AIImportPurchasesPage() {
   const router = useRouter();
   const { businessId } = useAuth();
@@ -84,9 +98,10 @@ export default function AIImportPurchasesPage() {
       // Convert AI output to Draft Invoice
       await createDraftInvoice(parsedData);
 
-    } catch (error: any) {
-      console.warn("AI Import failed:", error?.message || error);
-      addNotification(error.message || "AI Analysis failed", "error");
+    } catch (error: unknown) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      console.warn("AI Import failed:", errorMsg);
+      addNotification(errorMsg || "AI Analysis failed", "error");
       setIsProcessing(false);
       setFilePreview(null);
       setFileType(null);
@@ -94,13 +109,13 @@ export default function AIImportPurchasesPage() {
     }
   };
 
-  const createDraftInvoice = async (aiData: any) => {
+  const createDraftInvoice = async (aiData: ScannedInvoice) => {
     try {
       // 1. Try to match vendor by name, otherwise default to a 'walk-in' / unknown
       const vendorName = aiData.vendorName || "Unknown Vendor";
       const matchedVendor = parties.find(p => p.type === 'vendor' && p.name.toLowerCase().includes(vendorName.toLowerCase()));
 
-      const draftItems = (aiData.items || []).map((item: any) => {
+      const draftItems = (aiData.items || []).map((item: ScannedInvoiceItem) => {
         const qty = item.quantity || 1;
         const rate = item.rate || 0;
         const taxRate = item.taxRate || 0;
@@ -120,8 +135,8 @@ export default function AIImportPurchasesPage() {
         };
       });
 
-      const subTotal = draftItems.reduce((sum: number, i: any) => sum + i.netAmount, 0);
-      const taxAmountTotal = draftItems.reduce((sum: number, i: any) => sum + i.taxAmount, 0);
+      const subTotal = draftItems.reduce((sum: number, i) => sum + i.netAmount, 0);
+      const taxAmountTotal = draftItems.reduce((sum: number, i) => sum + i.taxAmount, 0);
       const grandTotal = subTotal + taxAmountTotal;
 
       const draftInvoice = {
@@ -197,7 +212,7 @@ export default function AIImportPurchasesPage() {
             
             <h3 className="text-2xl font-bold text-white mb-2 font-heading">Drop your file here</h3>
             <p className="text-zinc-400 font-medium max-w-sm mb-8">
-              Supports PDF invoices, scanned receipts, or hand-written bills. We'll extract the details into a draft.
+              Supports PDF invoices, scanned receipts, or hand-written bills. We&apos;ll extract the details into a draft.
             </p>
 
             <button className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-6 py-3 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm">
@@ -235,7 +250,7 @@ export default function AIImportPurchasesPage() {
           <h4 className="text-brand-primary font-bold mb-1">How it works</h4>
           <p className="text-zinc-300 text-sm leading-relaxed">
             Our AI (powered by Gemini) reads the text from your uploaded document. It identifies the vendor name, invoice date, number, and breaks down the line items. 
-            <strong> The AI will create a 'Draft' invoice.</strong> It will not update your stock or accounting books until you manually review and save the draft.
+            <strong> The AI will create a &apos;Draft&apos; invoice.</strong> It will not update your stock or accounting books until you manually review and save the draft.
           </p>
         </div>
       </div>

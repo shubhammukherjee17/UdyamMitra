@@ -146,6 +146,20 @@ export interface Expense {
   lostQuantity?: number;
 }
 
+export interface ReportSnapshotData {
+  sales?: number;
+  cogs?: number;
+  grossProfit?: number;
+  operatingExpenses?: number;
+  totalExpenses?: number;
+  totalInventoryLoss?: number;
+  netProfit?: number;
+  totalReceivables?: number;
+  totalPayables?: number;
+  salesByParty?: { name: string; invoices: number; total: number }[];
+  salesByItem?: { name: string; quantity: number; revenue: number }[];
+}
+
 export interface ReportSnapshot {
   id: string;
   businessId: string;
@@ -153,7 +167,7 @@ export interface ReportSnapshot {
   name: string;
   dateRange: { start: string; end: string };
   filters: { partyId?: string; itemId?: string };
-  data: any; // The calculated totals and table rows at the time of saving
+  data: ReportSnapshotData; // The calculated totals and table rows at the time of saving
   createdAt: string;
   createdBy: string;
 }

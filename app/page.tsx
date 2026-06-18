@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Play, ArrowRight, Activity, ArrowUpRight, Check, CreditCard, PieChart, ShieldCheck, FileText, Blocks, Zap, QrCode, X as XIcon } from 'lucide-react';
+import { Play, ArrowRight, Activity, Check, CreditCard, ShieldCheck, FileText, Blocks, Zap, QrCode, X as XIcon } from 'lucide-react';
 import { LandingNavBar } from '@/components/layout/LandingNavBar';
 import Image from 'next/image';
 import logo from '@/app/icon.png';
@@ -37,8 +37,8 @@ export default function LandingPage() {
   }, []);
 
   useGSAP(() => {
-    const hiddenElements = gsap.utils.toArray('.gsap-reveal');
-    hiddenElements.forEach((el: any) => {
+    const hiddenElements = gsap.utils.toArray('.gsap-reveal') as Element[];
+    hiddenElements.forEach((el) => {
       gsap.fromTo(el,
         { y: 30, opacity: 0 },
         {
@@ -386,7 +386,13 @@ export default function LandingPage() {
   );
 }
 
-function FeatureCard({ feat }: { feat: any }) {
+interface Feature {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  desc: string;
+}
+
+function FeatureCard({ feat }: { feat: Feature }) {
   const x = useMotionValue(0);
   const y = useMotionValue(0);
 

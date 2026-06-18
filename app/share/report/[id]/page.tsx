@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { useReportStore } from '@/store/useReportStore';
 import { ReportSnapshot } from '@/types';
-import NumberFlow from '@number-flow/react';
 import { format } from 'date-fns';
 import { FileText, Calendar, Filter, PieChart, TrendingUp, Users, Package, Loader2 } from 'lucide-react';
 
@@ -37,7 +36,7 @@ export default function SharedReportPage({ params }: { params: { id: string } })
           <FileText className="w-8 h-8 text-red-500" />
         </div>
         <h2 className="text-2xl font-bold text-white mb-2">Report Not Found</h2>
-        <p className="max-w-md">This report snapshot doesn't exist or has been deleted by the owner.</p>
+        <p className="max-w-md">This report snapshot doesn&apos;t exist or has been deleted by the owner.</p>
       </div>
     );
   }
@@ -107,32 +106,32 @@ export default function SharedReportPage({ params }: { params: { id: string } })
                 <div className="space-y-4">
                   <div className="flex justify-between items-center py-2.5 border-b border-white/[0.04]">
                     <span className="text-zinc-400 font-medium text-sm">Total Sales Revenue</span>
-                    <span className="font-semibold text-white text-base">₹{Number(data.sales).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                    <span className="font-semibold text-white text-base">₹{Number(data.sales ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                   </div>
                   <div className="flex justify-between items-center py-2.5 border-b border-white/[0.04]">
                     <span className="text-zinc-400 font-medium text-sm">Cost of Goods Sold (COGS)</span>
-                    <span className="font-semibold text-white text-base">₹{Number(data.cogs).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                    <span className="font-semibold text-white text-base">₹{Number(data.cogs ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                   </div>
                   <div className="flex justify-between items-center py-5 border-b border-white/[0.08]">
                     <span className="font-semibold text-white text-sm tracking-wider uppercase font-mono">Gross Profit</span>
-                    <span className={`font-semibold text-xl ${data.grossProfit >= 0 ? 'text-brand-primary' : 'text-red-500'}`}>
-                      ₹{Number(data.grossProfit).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    <span className={`font-semibold text-xl ${(data.grossProfit ?? 0) >= 0 ? 'text-brand-primary' : 'text-red-500'}`}>
+                      ₹{Number(data.grossProfit ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                     </span>
                   </div>
                   <div className="flex justify-between items-center py-2.5 border-b border-white/[0.04]">
                     <span className="text-zinc-400 font-medium text-sm">Operating Expenses</span>
-                    <span className="font-semibold text-white text-base">₹{Number(data.operatingExpenses || data.totalExpenses).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                    <span className="font-semibold text-white text-base">₹{Number(data.operatingExpenses || data.totalExpenses || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                   </div>
                   {(data.totalInventoryLoss || 0) > 0 && (
                     <div className="flex justify-between items-center py-2.5 border-b border-white/[0.04]">
                       <span className="text-red-400/80 font-medium text-sm">Inventory Loss (Damaged/Expired)</span>
-                      <span className="font-semibold text-red-500 text-base">₹{Number(data.totalInventoryLoss).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                      <span className="font-semibold text-red-500 text-base">₹{Number(data.totalInventoryLoss ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                     </div>
                   )}
                   <div className="flex justify-between items-center py-5">
                     <span className="font-black text-white text-lg tracking-wider uppercase font-mono">Net Profit</span>
-                    <span className={`font-black text-3xl ${data.netProfit >= 0 ? 'text-[#00FFA3]' : 'text-red-500'}`}>
-                      ₹{Number(data.netProfit).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    <span className={`font-black text-3xl ${(data.netProfit ?? 0) >= 0 ? 'text-[#00FFA3]' : 'text-red-500'}`}>
+                      ₹{Number(data.netProfit ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>
@@ -145,11 +144,11 @@ export default function SharedReportPage({ params }: { params: { id: string } })
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="p-6 bg-blue-500/10 border border-blue-500/20 rounded-2xl">
                   <p className="text-[9px] text-blue-400 font-mono font-semibold tracking-[0.2em] uppercase">Total Receivables</p>
-                  <p className="text-2xl font-semibold text-blue-500 mt-2">₹{Number(data.totalReceivables).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
+                  <p className="text-2xl font-semibold text-blue-500 mt-2">₹{Number(data.totalReceivables ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
                 </div>
                 <div className="p-6 bg-orange-500/10 border border-orange-500/20 rounded-2xl">
                   <p className="text-[9px] text-orange-400 font-mono font-semibold tracking-[0.2em] uppercase">Total Payables</p>
-                  <p className="text-2xl font-semibold text-orange-500 mt-2">₹{Number(data.totalPayables).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
+                  <p className="text-2xl font-semibold text-orange-500 mt-2">₹{Number(data.totalPayables ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
                 </div>
               </div>
            </div>
@@ -170,7 +169,7 @@ export default function SharedReportPage({ params }: { params: { id: string } })
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.04]">
-                    {data.salesByParty.map((party: any, idx: number) => (
+                    {data.salesByParty.map((party, idx: number) => (
                       <tr key={idx} className="hover:bg-white/[0.02] transition-colors group">
                         <td className="px-6 py-4 font-semibold text-white text-sm">{party.name}</td>
                         <td className="px-6 py-4 text-center text-zinc-400 font-semibold text-sm">{party.invoices}</td>
@@ -198,7 +197,7 @@ export default function SharedReportPage({ params }: { params: { id: string } })
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.04]">
-                    {data.salesByItem.map((item: any, idx: number) => (
+                    {data.salesByItem.map((item, idx: number) => (
                       <tr key={idx} className="hover:bg-white/[0.02] transition-colors group">
                         <td className="px-6 py-4 font-semibold text-white text-sm">{item.name}</td>
                         <td className="px-6 py-4 text-center text-zinc-400 font-semibold text-sm">{item.quantity}</td>

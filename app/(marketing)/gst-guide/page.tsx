@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, FileText, AlertTriangle, HelpCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, FileText, AlertTriangle } from 'lucide-react';
 
 export const metadata = {
   title: 'GST Compliance Guide | GononaX',
@@ -38,7 +38,7 @@ export default function GSTGuidePage() {
             <ul className="space-y-4 text-slate-400 mb-8">
                <li className="flex gap-3">
                  <CheckCircle2 className="w-5 h-5 text-[#00ea77] shrink-0" />
-                 <span><strong>Intrastate Sales:</strong> If you're selling within the same state, GononaX automatically splits the applicable tax into CGST and SGST on your invoices.</span>
+                 <span><strong>Intrastate Sales:</strong> If you&apos;re selling within the same state, GononaX automatically splits the applicable tax into CGST and SGST on your invoices.</span>
                </li>
                <li className="flex gap-3">
                  <CheckCircle2 className="w-5 h-5 text-[#00ea77] shrink-0" />

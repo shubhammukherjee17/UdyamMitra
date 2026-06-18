@@ -396,7 +396,7 @@ export default function DashboardPage() {
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', color: '#fff', fontSize: '12px', fontWeight: 'bold' }}
                       itemStyle={{ color: '#fff' }}
-                      formatter={(value: any) => `₹${Number(value).toLocaleString('en-IN')}`}
+                      formatter={(value: number | string | undefined) => `₹${Number(value || 0).toLocaleString('en-IN')}`}
                     />
                     <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '12px', fontWeight: 'bold', color: '#a1a1aa' }}/>
                   </PieChart>
@@ -420,7 +420,7 @@ export default function DashboardPage() {
                     <Tooltip 
                       cursor={{ fill: '#27272a', opacity: 0.4 }}
                       contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', color: '#fff', fontSize: '12px', fontWeight: 'bold' }}
-                      formatter={(value: any) => [`₹${Number(value).toLocaleString('en-IN')}`, 'Volume']}
+                      formatter={(value: number | string | undefined) => [`₹${Number(value || 0).toLocaleString('en-IN')}`, 'Volume']}
                     />
                     <Bar dataKey="volume" fill="#00FFA3" radius={[0, 4, 4, 0]} barSize={20}>
                        {

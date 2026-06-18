@@ -18,15 +18,15 @@ interface TransactionState {
 }
 
 // Helper to recursively remove undefined properties before sending to Firestore
-const cleanUndefined = (obj: any): any => {
+const cleanUndefined = <T>(obj: T): T => {
   if (obj === null || typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) return obj.map(cleanUndefined);
+  if (Array.isArray(obj)) return obj.map(cleanUndefined) as unknown as T;
   return Object.entries(obj).reduce((acc, [key, val]) => {
     if (val !== undefined) {
-      acc[key] = cleanUndefined(val);
+      (acc as Record<string, unknown>)[key] = cleanUndefined(val);
     }
     return acc;
-  }, {} as any);
+  }, {} as Record<string, unknown>) as unknown as T;
 };
 
 export const useTransactionStore = create<TransactionState>((set, get) => ({

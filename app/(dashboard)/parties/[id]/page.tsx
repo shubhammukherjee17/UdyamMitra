@@ -37,7 +37,9 @@ export default function EditPartyPage() {
       const party = parties.find(p => p.id === partyId);
       if (party) {
         reset(party);
-        setInitLoading(false);
+        Promise.resolve().then(() => {
+          setInitLoading(false);
+        });
       } else {
         addNotification("Party not found", "error");
         router.push('/parties');

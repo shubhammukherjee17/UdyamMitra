@@ -11,6 +11,9 @@ type PaymentFormData = {
   amount: number;
 };
 
+const generatePaymentNumber = () => `PAY-${Date.now().toString().slice(-6)}`;
+const getCurrentIsoString = () => new Date().toISOString();
+
 export default function RecordPaymentPage() {
   const router = useRouter();
   const params = useParams();
@@ -37,7 +40,9 @@ export default function RecordPaymentPage() {
         router.push(`/sales/${invoiceId}`);
       } else {
         reset({ amount: balanceDue });
-        setInitLoading(false);
+        Promise.resolve().then(() => {
+          setInitLoading(false);
+        });
       }
     }
   }, [isLoading, invoice, balanceDue, reset, router, invoiceId, addNotification]);
@@ -69,8 +74,8 @@ export default function RecordPaymentPage() {
       const { addTransaction } = useTransactionStore.getState();
       await addTransaction({
         type: 'payment_in',
-        number: `PAY-${Date.now().toString().slice(-6)}`,
-        date: new Date().toISOString(), // today!
+        number: generatePaymentNumber(),
+        date: getCurrentIsoString(), // today!
         partyId: invoice.partyId,
         partyName: invoice.partyName,
         customerPhone: invoice.customerPhone || undefined,

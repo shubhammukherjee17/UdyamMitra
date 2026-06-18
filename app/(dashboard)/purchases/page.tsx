@@ -30,10 +30,7 @@ export default function PurchasesPage() {
 
     const vendorsOwed: Record<string, number> = {};
 
-    const filtered = purchaseInvoices.filter(t => {
-      const matchSearch = t.partyName.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          t.number.toLowerCase().includes(searchTerm.toLowerCase());
-      
+    for (const t of purchaseInvoices) {
       const txDate = new Date(t.date);
       if (isWithinInterval(txDate, { start, end })) {
         expensesMonth += t.grandTotal;
@@ -47,8 +44,11 @@ export default function PurchasesPage() {
 
       // Simplified ITC calculation: assuming all tax paid on purchases is eligible ITC for now
       itc += (t.taxAmountTotal || 0);
+    }
 
-      return matchSearch;
+    const filtered = purchaseInvoices.filter(t => {
+      return t.partyName.toLowerCase().includes(searchTerm.toLowerCase()) || 
+             t.number.toLowerCase().includes(searchTerm.toLowerCase());
     });
 
     const upcoming = Object.entries(vendorsOwed)

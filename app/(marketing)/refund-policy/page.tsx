@@ -34,7 +34,7 @@ export default function RefundPolicyPage() {
               <RefreshCw className="w-6 h-6 text-[#00ea77] shrink-0 mt-1" />
               <div>
                 <h3 className="text-xl font-bold text-white mb-2">1. 14-Day Money-Back Guarantee</h3>
-                <p>GononaX provides a 14-day refund window for all new <strong>Yearly</strong> subscriptions. If our platform doesn't meet your business needs, simply cancel within the first 14 days for a full refund, no questions asked.</p>
+                <p>GononaX provides a 14-day refund window for all new <strong>Yearly</strong> subscriptions. If our platform doesn&apos;t meet your business needs, simply cancel within the first 14 days for a full refund, no questions asked.</p>
               </div>
             </div>
 
@@ -50,7 +50,7 @@ export default function RefundPolicyPage() {
               <p className="text-white font-bold mb-2">How to Cancel Your Subscription:</p>
               <ul className="list-disc pl-5 space-y-2 text-sm text-slate-400">
                  <li>Go to Settings &gt; Billing.</li>
-                 <li>Click on 'Cancel Subscription'.</li>
+                 <li>Click on &apos;Cancel Subscription&apos;.</li>
                  <li>If you are eligible for a refund under our 14-day yearly guarantee, the amount will be credited back to your original payment method within 5-7 business days.</li>
               </ul>
             </div>
