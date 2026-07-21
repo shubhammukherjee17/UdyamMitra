@@ -13,6 +13,7 @@ import { format } from 'date-fns';
 import { QRCodeSVG } from 'qrcode.react';
 import { Business } from '@/types';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { numberToWords } from '@/utils/numberToWords';
 
 export default function InvoiceViewPage() {
   const params = useParams();
@@ -156,166 +157,249 @@ export default function InvoiceViewPage() {
         
         {/* Left: Invoice Preview Document */}
         <div className="lg:col-span-2 bg-white rounded-xl shadow-xl border border-slate-200 overflow-hidden print:shadow-none print:border-none">
-          <div className="p-8 md:p-12 text-slate-900 bg-white">
+          <div className="p-8 md:p-12 text-slate-900 bg-white relative">
             
             {/* Document Header */}
             <div className="flex justify-between items-start border-b border-slate-200 pb-8 mb-8">
-              <div>
-                <h2 className="text-3xl font-black tracking-tight text-slate-900 mb-2">
-                  {business?.name || 'My Business'}
-                </h2>
-                {business?.gstin && <p className="text-slate-500 text-sm font-medium">GSTIN: {business.gstin}</p>}
-                {business?.address && <p className="text-slate-500 text-sm font-medium">{business.address}</p>}
-                {(business?.phone || business?.email) && (
-                  <p className="text-slate-400 text-xs mt-1 font-semibold">
-                    {business.phone && `Ph: ${business.phone}`}
-                    {business.phone && business.email && ' | '}
-                    {business.email && `Email: ${business.email}`}
-                  </p>
+              <div className="flex items-center gap-4">
+                {business?.logoBase64 ? (
+                  <img src={business.logoBase64} alt={business.name} className="w-16 h-16 object-contain" />
+                ) : (
+                  <svg className="w-16 h-16 flex-shrink-0" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    {/* Red Hexagon */}
+                    <polygon points="50,5 90,28 90,72 50,95 10,72 10,28" fill="#DE3B3B" />
+                    {/* White Cursor Arrow */}
+                    <path d="M42,30 L65,53 L54,55 L65,70 L58,73 L47,58 L42,67 Z" fill="#FFFFFF" />
+                  </svg>
                 )}
-              </div>
-              <div className="text-right">
-                <h1 className="text-4xl font-black text-[#4F46E5] tracking-tighter uppercase mb-4">Invoice</h1>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-right">
-                  <span className="font-bold text-slate-400 uppercase tracking-wider text-[10px]">Invoice No</span>
-                  <span className="font-bold">{invoice.number}</span>
-                  <span className="font-bold text-slate-400 uppercase tracking-wider text-[10px]">Date</span>
-                  <span className="font-medium">{format(new Date(invoice.date), 'dd MMM yyyy')}</span>
-                  {invoice.dueDate && (
-                    <>
-                       <span className="font-bold text-slate-400 uppercase tracking-wider text-[10px]">Due Date</span>
-                       <span className="font-medium">{format(new Date(invoice.dueDate), 'dd MMM yyyy')}</span>
-                    </>
-                  )}
+                <div>
+                  <h2 className="text-3xl font-black tracking-tight text-slate-900 uppercase leading-none">
+                    {(() => {
+                      const name = business?.name || profile?.name || 'MY BUSINESS';
+                      const words = name.split(' ');
+                      if (words.length > 1) {
+                        return (
+                          <>
+                            <span className="text-slate-950 font-black">{words[0]}</span>
+                            <span className="text-[#DE3B3B] font-black ml-1">{words.slice(1).join(' ')}</span>
+                          </>
+                        );
+                      }
+                      return <span className="text-slate-950 font-black">{name}</span>;
+                    })()}
+                  </h2>
+                  <p className="text-[10px] font-bold text-slate-400 tracking-[0.25em] uppercase mt-1">
+                    {business?.gstin ? `GSTIN: ${business.gstin}` : 'TAGLINE SPACE'}
+                  </p>
                 </div>
+              </div>
+              
+              <div className="bg-[#F3F4F6] text-slate-950 font-black text-lg px-6 py-2.5 rounded-lg border border-slate-200 uppercase tracking-wider shadow-sm flex items-center justify-center min-w-[150px] text-center">
+                {invoice.type === 'sale_invoice' ? 'Invoice/Bill' : invoice.type === 'purchase_invoice' ? 'Purchase Bill' : 'Invoice'}
               </div>
             </div>
 
-            {/* Bill To */}
-            <div className="mb-10">
-              <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] font-mono mb-3">Bill To</h3>
-              <p className="text-lg font-bold text-slate-900">{invoice.partyName}</p>
-              {party ? (
-                <div className="text-slate-500 text-sm space-y-0.5 mt-1 font-medium">
-                  {party.gstin && <p>GSTIN: <span className="text-slate-800 font-semibold">{party.gstin}</span></p>}
-                  {party.phone && <p>Phone: {party.phone}</p>}
-                  {party.email && <p>Email: {party.email}</p>}
-                  {party.billingAddress && <p>Address: {party.billingAddress}</p>}
+            {/* Metadata Fields Row */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 border-b border-slate-100 pb-8 mb-8 text-xs">
+              {/* Left Column */}
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <span className="text-slate-400 w-32 font-bold uppercase tracking-wider">Sales Order no.</span>
+                  <span className="text-slate-700 font-bold">: SO-LBHO-{invoice.number}</span>
                 </div>
-              ) : (
-                <div className="text-slate-500 text-sm space-y-0.5 mt-1 font-medium">
-                  {invoice.customerPhone && <p>Phone: {invoice.customerPhone}</p>}
-                  {invoice.customerAddress && <p>Address: {invoice.customerAddress}</p>}
+                <div className="flex gap-2">
+                  <span className="text-slate-400 w-32 font-bold uppercase tracking-wider">Invoice No.</span>
+                  <span className="text-slate-700 font-bold">: {invoice.number}</span>
                 </div>
-              )}
+                <div className="flex gap-2 items-start">
+                  <span className="text-slate-400 w-32 font-bold uppercase tracking-wider">Buyer Name</span>
+                  <span className="text-slate-800 font-extrabold">: {invoice.partyName}</span>
+                </div>
+                <div className="flex gap-2 items-start">
+                  <span className="text-slate-400 w-32 font-bold uppercase tracking-wider">Buyer Address</span>
+                  <span className="text-slate-600 font-medium max-w-[280px]">: {party?.billingAddress || invoice.customerAddress || 'N/A'}</span>
+                </div>
+              </div>
+              
+              {/* Right Column */}
+              <div className="space-y-2 md:text-right">
+                <div className="flex md:justify-end gap-2">
+                  <span className="text-slate-400 w-32 md:w-auto font-bold uppercase tracking-wider">Invoice Date</span>
+                  <span className="text-slate-700 font-bold">: {format(new Date(invoice.date), 'dd MMM yyyy')}</span>
+                </div>
+                <div className="flex md:justify-end gap-2">
+                  <span className="text-slate-400 w-32 md:w-auto font-bold uppercase tracking-wider">Issue Date</span>
+                  <span className="text-slate-700 font-bold">: {format(new Date(invoice.date), 'dd MMM yyyy')}</span>
+                </div>
+                <div className="flex md:justify-end gap-2">
+                  <span className="text-slate-400 w-32 md:w-auto font-bold uppercase tracking-wider">Account No.</span>
+                  <span className="text-slate-700 font-bold">: {business?.upiId || '123456789'}</span>
+                </div>
+              </div>
             </div>
 
             {/* Items Table */}
-            <div className="mb-10 border border-slate-200 rounded-lg overflow-hidden">
+            <div className="mb-8 border border-slate-300 rounded-lg overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm min-w-[600px]">
-                  <thead className="bg-slate-50 border-b border-slate-200">
+                <table className="w-full text-left text-xs border-collapse min-w-[650px]">
+                  <thead className="bg-[#000000] text-white">
                     <tr>
-                      <th className="px-4 py-3 font-bold text-slate-700">Item Description</th>
-                      <th className="px-4 py-3 font-bold text-slate-700 text-center">Qty</th>
-                      <th className="px-4 py-3 font-bold text-slate-700 text-right">Rate</th>
-                      <th className="px-4 py-3 font-bold text-slate-700 text-right">Discount</th>
-                      <th className="px-4 py-3 font-bold text-slate-700 text-center">GST %</th>
-                      <th className="px-4 py-3 font-bold text-slate-700 text-right">GST Amt</th>
-                      <th className="px-4 py-3 font-bold text-slate-700 text-right">Total</th>
+                      <th className="border border-slate-800 px-4 py-3.5 text-center font-black tracking-wider w-16">NO.</th>
+                      <th className="border border-slate-800 px-4 py-3.5 font-black tracking-wider">PRODUCT DESCRIPTION</th>
+                      <th className="border border-slate-800 px-4 py-3.5 text-center font-black tracking-wider w-28">QUANTITY</th>
+                      <th className="border border-slate-800 px-4 py-3.5 text-right font-black tracking-wider w-36">UNIT PRICE</th>
+                      <th className="border border-slate-800 px-4 py-3.5 text-right font-black tracking-wider w-36">TOTAL</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {invoice.items.map((item, idx) => {
-                      const lineTotalBeforeTax = (item.quantity * item.rate) - (item.discount || 0);
-                      const taxAmt = (lineTotalBeforeTax * (item.taxRate || 0)) / 100;
                       return (
-                        <tr key={idx}>
-                          <td className="px-4 py-3 font-medium text-slate-900">{item.name}</td>
-                          <td className="px-4 py-3 font-medium text-slate-600 text-center">{item.quantity}</td>
-                          <td className="px-4 py-3 font-medium text-slate-600 text-right">₹{item.rate.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
-                          <td className="px-4 py-3 font-medium text-slate-600 text-right">{item.discount ? `₹${item.discount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : '-'}</td>
-                          <td className="px-4 py-3 font-medium text-slate-600 text-center">{item.taxRate || 0}%</td>
-                          <td className="px-4 py-3 font-medium text-slate-600 text-right">₹{taxAmt.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
-                          <td className="px-4 py-3 font-bold text-slate-900 text-right">₹{item.totalAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
+                        <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                          <td className="border border-slate-200 px-4 py-3 text-center text-slate-400 font-bold">
+                            {String(idx + 1).padStart(2, '0')}
+                          </td>
+                          <td className="border border-slate-200 px-4 py-3 font-extrabold text-slate-800 uppercase">
+                            {item.name}
+                          </td>
+                          <td className="border border-slate-200 px-4 py-3 text-center text-slate-700 font-bold uppercase">
+                            {item.quantity} PCS
+                          </td>
+                          <td className="border border-slate-200 px-4 py-3 text-right text-slate-500 font-bold">
+                            ₹{item.rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="border border-slate-200 px-4 py-3 text-right text-slate-500 font-bold">
+                            ₹{item.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
                         </tr>
                       );
                     })}
+                    
+                    {/* Bottom Summary Row inside table border */}
+                    <tr className="bg-slate-50/50">
+                      <td colSpan={2} className="border border-slate-200 px-4 py-3 text-[10px] font-black uppercase text-slate-700">
+                        IN WORD : {numberToWords(invoice.grandTotal)}
+                      </td>
+                      <td colSpan={2} className="border border-slate-200 px-4 py-3 text-right text-[10px] font-black uppercase text-slate-700">
+                        TOTAL AMOUNT
+                      </td>
+                      <td className="border border-slate-200 px-4 py-3 text-right text-xs font-black text-slate-800">
+                        ₹{invoice.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
             </div>
 
-            {/* Totals & QR Code Section */}
-            <div className="flex flex-col sm:flex-row justify-between items-start gap-8 mb-12">
-              {/* QR Code on the left */}
-              {balanceDue > 0 ? (
-                <div className="flex flex-col items-center sm:items-start">
-                  <div className="bg-white p-2 border border-slate-200 rounded-xl shadow-sm inline-block">
-                    <QRCodeSVG 
-                      value={`upi://pay?pa=${business?.upiId || 'udyammitra@upi'}&pn=${encodeURIComponent(business?.name || 'My Business')}&am=${Number(balanceDue.toFixed(2))}&cu=INR&tn=${encodeURIComponent(`Invoice ${invoice.number}`)}`} 
-                      size={100} 
-                      level="H"
-                      includeMargin={false}
-                    />
+            {/* Totals & Signature Details */}
+            <div className="flex flex-col md:flex-row justify-between items-start gap-8 mb-10 text-xs">
+              
+              {/* Left Column: Totals & Signature */}
+              <div className="w-full md:w-1/2 space-y-8">
+                <div className="max-w-xs space-y-2 text-slate-500 font-bold">
+                  <div className="flex justify-between">
+                    <span>Sub-Total</span>
+                    <span className="text-slate-800">₹{invoice.subTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </div>
-                  <p className="text-xs font-bold text-slate-800 mt-2">Scan to pay</p>
-                  <p className="text-[10px] text-slate-500 font-mono mt-0.5">
-                    {business?.upiId ? `UPI ID: ${business.upiId}` : 'Demo UPI (Set in Settings)'}
+                  {invoice.taxAmountTotal > 0 && (
+                    <div className="flex justify-between">
+                      <span>Tax: GST</span>
+                      <span className="text-slate-800">₹{invoice.taxAmountTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    </div>
+                  )}
+                  {invoice.discountTotal > 0 && (
+                    <div className="flex justify-between text-red-500">
+                      <span>Discount</span>
+                      <span>-₹{invoice.discountTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-slate-900 bg-slate-100 px-3 py-2.5 rounded border border-slate-200 font-black">
+                    <span>Grand Total</span>
+                    <span>₹{invoice.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                </div>
+
+                {/* Signature Line */}
+                <div className="pt-4">
+                  <div className="w-48 text-center">
+                    <div className="h-14 flex items-end justify-center mb-1 pb-1">
+                      {business?.signatureBase64 ? (
+                        <img src={business.signatureBase64} alt="Signature" className="max-h-12 object-contain" />
+                      ) : (
+                        <span className="font-serif italic text-xl text-slate-800 font-semibold tracking-wider opacity-60">
+                          {business?.name ? business.name.split(' ')[0] : profile?.name ? profile.name.split(' ')[0] : 'Manager'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="border-t border-slate-400"></div>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-1.5">Manager Signature</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: Total Due & Terms */}
+              <div className="w-full md:w-1/2 flex flex-col items-start md:items-end text-left md:text-right">
+                <div className="mb-4">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Due:</p>
+                  <h1 className="text-3xl font-black text-slate-950 mt-1 tracking-tight">
+                    ₹{(invoice.grandTotal - invoice.amountPaid).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </h1>
+                </div>
+                
+                <div className="max-w-sm mt-6 text-left border-l-2 border-slate-200 pl-4 md:border-l-0 md:pl-0">
+                  <p className="text-[10px] font-black text-slate-850 uppercase tracking-wider">
+                    Developed By: {business?.name || 'UdyamMitra'} {business?.phone ? ` - ${business.phone}` : ''}
+                  </p>
+                  <p className="text-[9px] text-slate-400 mt-1.5 leading-relaxed font-medium">
+                    Thank you for your business. Please ensure payment is processed via the UPI code or account details listed above. All checks should be made payable to the business name above.
                   </p>
                 </div>
-              ) : (
-                <div />
-              )}
-
-              <div className="w-full max-w-xs space-y-3">
-                <div className="flex justify-between text-sm font-medium text-slate-600">
-                  <span>Subtotal</span>
-                  <span>₹{invoice.subTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                </div>
-                {invoice.discountTotal > 0 && (
-                   <div className="flex justify-between text-sm font-medium text-slate-600">
-                    <span>Discount</span>
-                    <span className="text-red-500">-₹{invoice.discountTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-sm font-medium text-slate-600 pb-3 border-b border-slate-200">
-                  <span>Total Tax (GST)</span>
-                  <span>₹{invoice.taxAmountTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex justify-between text-base font-bold text-slate-900 pt-1">
-                  <span>Grand Total</span>
-                  <span>₹{invoice.grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex justify-between text-sm font-medium text-slate-600">
-                  <span>Amount Paid</span>
-                  <span>₹{invoice.amountPaid.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex justify-between text-lg font-black text-red-600 pt-1 border-t border-slate-100">
-                  <span>Balance Due</span>
-                  <span>₹{balanceDue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                </div>
               </div>
             </div>
 
-            {/* Signature Section */}
-            <div className="flex justify-between items-end pt-8 border-t border-slate-200">
-              <div className="text-xs text-slate-400 font-medium">
-                Thank you for your business!
-              </div>
-              {business?.signatureBase64 ? (
-                <div className="flex flex-col items-center">
-                  <img src={business.signatureBase64} alt="Owner Signature" className="max-h-12 max-w-[150px] object-contain p-1 bg-white border border-slate-100 rounded animate-in fade-in zoom-in duration-300" />
-                  <div className="w-32 border-t border-slate-300 mt-1"></div>
-                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-1 text-center">Authorized Signatory</p>
-                </div>
-              ) : (
-                <div className="text-slate-400 text-xs font-medium">
-                  This is a computer-generated document and requires no signature.
-                </div>
-              )}
+            {/* Address Footer */}
+            <div className="text-center py-4 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+              <svg className="w-3.5 h-3.5 text-[#DE3B3B]" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+              </svg>
+              <span>{business?.address || 'Your Street Address Here, Brand Bridge-12345'}</span>
             </div>
-            
+
+            {/* Wave Graphic */}
+            <div className="relative h-12 w-full overflow-hidden bg-white select-none -mx-8 md:-mx-12 w-[calc(100%+4rem)] md:w-[calc(100%+6rem)]">
+              <svg viewBox="0 0 800 64" preserveAspectRatio="none" className="absolute bottom-0 left-0 w-full h-full">
+                <path d="M 450 64 Q 650 -16 800 24 L 800 64 Z" fill="black" />
+              </svg>
+            </div>
+
+            {/* Bottom Black Contact Bar */}
+            <div className="bg-black text-white py-4 px-6 md:px-12 flex flex-col sm:flex-row justify-between items-center gap-3 text-[9px] font-bold uppercase tracking-wider -mx-8 md:-mx-12 w-[calc(100%+4rem)] md:w-[calc(100%+6rem)] relative z-10 select-none">
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-[#DE3B3B] flex items-center justify-center">
+                  <svg className="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6.62 10.79a15.15 15.15 0 0 0 6.57 6.57l2.2-2.2c.27-.27.67-.36 1.01-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z" />
+                  </svg>
+                </span>
+                <span>{business?.phone || '000 0000 00000'}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-[#DE3B3B] flex items-center justify-center">
+                  <svg className="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z" />
+                  </svg>
+                </span>
+                <span className="lowercase">{business?.email || 'yourname@email.com'}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-[#DE3B3B] flex items-center justify-center">
+                  <svg className="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
+                  </svg>
+                </span>
+                <span>{business?.upiId || 'yourwebsitename.com'}</span>
+              </div>
+            </div>
+
           </div>
         </div>
 
