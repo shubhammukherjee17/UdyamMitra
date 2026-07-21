@@ -185,7 +185,7 @@ export async function generateInvoicePDF(
     doc.line(14, dividingLineY, pageWidth - 14, dividingLineY);
 
     // --- ITEMS TABLE ---
-    const tableHead = [['NO.', 'PRODUCT DESCRIPTION', 'QUANTITY', 'UNIT PRICE', 'TOTAL']];
+    const tableHead = [['NO.', 'PRODUCT DESCRIPTION', 'QUANTITY', 'UNIT PRICE', 'DISCOUNT', 'TOTAL']];
     
     // Build rows and add the bottom word-summary row
     const tableBody = invoice.items.map((item, idx) => [
@@ -193,12 +193,13 @@ export async function generateInvoicePDF(
         item.name.toUpperCase(),
         `${item.quantity} PCS`,
         `Rs. ${item.rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        item.discount && item.discount > 0 ? `Rs. ${item.discount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '-',
         `Rs. ${item.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     ]);
 
     // Bottom Word Summary & Totals row
     tableBody.push([
-        { content: `IN WORD : ${numberToWords(invoice.grandTotal)}`, colSpan: 2, styles: { fontStyle: 'bold', fontSize: 7, textColor: [70, 70, 70] } },
+        { content: `IN WORD : ${numberToWords(invoice.grandTotal)}`, colSpan: 3, styles: { fontStyle: 'bold', fontSize: 7, textColor: [70, 70, 70] } },
         { content: 'TOTAL AMOUNT', colSpan: 2, styles: { halign: 'right', fontStyle: 'bold', fontSize: 7, textColor: [70, 70, 70] } },
         { content: `Rs. ${invoice.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, styles: { halign: 'right', fontStyle: 'bold', fontSize: 7.5, textColor: [30, 30, 30] } }
     ] as any);
@@ -226,17 +227,18 @@ export async function generateInvoicePDF(
             textColor: [50, 50, 50]
         },
         columnStyles: {
-            0: { halign: 'center', cellWidth: 12, textColor: [150, 150, 150], fontStyle: 'bold' }, // NO.
+            0: { halign: 'center', cellWidth: 10, textColor: [150, 150, 150], fontStyle: 'bold' }, // NO.
             1: { halign: 'left', fontStyle: 'bold', textColor: [40, 40, 40] }, // PRODUCT DESCRIPTION
-            2: { halign: 'center', cellWidth: 26, fontStyle: 'bold' }, // QUANTITY
-            3: { halign: 'right', cellWidth: 34, fontStyle: 'bold' }, // UNIT PRICE
-            4: { halign: 'right', cellWidth: 34, fontStyle: 'bold' } // TOTAL
+            2: { halign: 'center', cellWidth: 24, fontStyle: 'bold' }, // QUANTITY
+            3: { halign: 'right', cellWidth: 28, fontStyle: 'bold' }, // UNIT PRICE
+            4: { halign: 'right', cellWidth: 28, fontStyle: 'bold' }, // DISCOUNT
+            5: { halign: 'right', cellWidth: 28, fontStyle: 'bold' } // TOTAL
         },
         didParseCell: function(data) {
             if (data.section === 'head') {
                 if (data.column.index === 0 || data.column.index === 2) {
                     data.cell.styles.halign = 'center';
-                } else if (data.column.index === 3 || data.column.index === 4) {
+                } else if (data.column.index === 3 || data.column.index === 4 || data.column.index === 5) {
                     data.cell.styles.halign = 'right';
                 }
             }

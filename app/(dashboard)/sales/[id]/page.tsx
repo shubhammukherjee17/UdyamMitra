@@ -248,6 +248,7 @@ export default function InvoiceViewPage() {
                       <th className="border border-slate-800 px-4 py-3.5 font-black tracking-wider">PRODUCT DESCRIPTION</th>
                       <th className="border border-slate-800 px-4 py-3.5 text-center font-black tracking-wider w-28">QUANTITY</th>
                       <th className="border border-slate-800 px-4 py-3.5 text-right font-black tracking-wider w-36">UNIT PRICE</th>
+                      <th className="border border-slate-800 px-4 py-3.5 text-right font-black tracking-wider w-36">DISCOUNT</th>
                       <th className="border border-slate-800 px-4 py-3.5 text-right font-black tracking-wider w-36">TOTAL</th>
                     </tr>
                   </thead>
@@ -268,6 +269,13 @@ export default function InvoiceViewPage() {
                             ₹{item.rate.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                           <td className="border border-slate-200 px-4 py-3 text-right text-slate-500 font-bold">
+                            {item.discount && item.discount > 0 ? (
+                              `₹${item.discount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="border border-slate-200 px-4 py-3 text-right text-slate-500 font-bold">
                             ₹{item.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                         </tr>
@@ -276,7 +284,7 @@ export default function InvoiceViewPage() {
                     
                     {/* Bottom Summary Row inside table border */}
                     <tr className="bg-slate-50/50">
-                      <td colSpan={2} className="border border-slate-200 px-4 py-3 text-[10px] font-black uppercase text-slate-700">
+                      <td colSpan={3} className="border border-slate-200 px-4 py-3 text-[10px] font-black uppercase text-slate-700">
                         IN WORD : {numberToWords(invoice.grandTotal)}
                       </td>
                       <td colSpan={2} className="border border-slate-200 px-4 py-3 text-right text-[10px] font-black uppercase text-slate-700">
