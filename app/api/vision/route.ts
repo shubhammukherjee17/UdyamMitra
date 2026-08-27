@@ -1,16 +1,26 @@
 import { NextResponse } from 'next/server';
 import { PDFParse } from 'pdf-parse';
+import Tesseract from 'tesseract.js';
 
 export const dynamic = 'force-dynamic';
 
-async function extractFromText(text: string, apiKey: string): Promise<string> {
-  const payload = {
-    model: "nvidia/nemotron-3.5-lightning-30b-a3b",
-    messages: [
-      {
-        role: "system",
-        content: `You are an intelligent document scanner for Indian business invoices, PDF bills, and receipts.
-Extract key details from the document text and respond strictly with a valid JSON object matching this schema:
+async function extractFromText(text: string, apiKey: string, mode: string = 'document'): Promise<string> {
+  const isItemMode = mode === 'item';
+  const systemPrompt = isItemMode
+    ? `You are an intelligent OCR product scanner for shop items, product boxes, price tags, and packaging labels.
+Extract item details from the text and respond strictly with a valid JSON object matching this schema:
+{
+  "name": "Product Name",
+  "description": "Brand, model, or size details",
+  "unit": "PCS", // PCS, KG, LTR, BOX, MTR, or HRS
+  "salePrice": 100.0,
+  "purchasePrice": 80.0,
+  "taxRate": 18, // 0, 5, 12, 18, or 28
+  "openingStock": 1
+}
+Do NOT include markdown code fences or extra text.`
+    : `You are an intelligent OCR document parser for Indian shop bills, invoices, and receipts.
+Parse the text extracted via OCR and respond strictly with a valid JSON object matching this schema:
 {
   "vendorName": "Name of Vendor/Supplier",
   "date": "YYYY-MM-DD",
@@ -24,12 +34,13 @@ Extract key details from the document text and respond strictly with a valid JSO
     }
   ]
 }
-Do NOT include markdown formatting, backticks, or any explanation before or after the JSON.`
-      },
-      {
-        role: "user",
-        content: `Extract details from this invoice document text:\n\n${text}`
-      }
+Do NOT include markdown wrapping, code blocks, or extra text.`;
+
+  const payload = {
+    model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: `Extract details from this OCR text:\n\n${text}` }
     ],
     max_tokens: 2048,
     temperature: 0.1
@@ -52,53 +63,45 @@ Do NOT include markdown formatting, backticks, or any explanation before or afte
 
   const data = await response.json();
   let resultText = data.choices?.[0]?.message?.content || "{}";
-  
-  // Clean markdown code fence wrapping if present
   resultText = resultText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
   return resultText;
 }
 
 export async function POST(req: Request) {
   try {
-    const { fileBase64, imageBase64 } = await req.json();
+    const { fileBase64, imageBase64, mode } = await req.json();
     const dataUrl = fileBase64 || imageBase64;
+    const scanMode = mode || 'document'; // 'document' or 'item'
     
     const apiKey = process.env.NVIDIA_API_KEY;
-    if (!apiKey) return NextResponse.json({ error: 'API Key missing' }, { status: 500 });
-    if (!dataUrl) return NextResponse.json({ error: 'File data missing' }, { status: 400 });
+    if (!apiKey) return NextResponse.json({ error: 'NVIDIA_API_KEY is missing in your environment configuration.' }, { status: 500 });
+    if (!dataUrl) return NextResponse.json({ error: 'No image or document file data provided.' }, { status: 400 });
 
     const base64Data = dataUrl.split(',')[1] || dataUrl;
     const mimeType = dataUrl.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)?.[0] || 'image/jpeg';
+    const imageBuffer = Buffer.from(base64Data, 'base64');
 
-    // 1. Intelligent PDF Handler
+    // 1. PDF Document Handler
     if (mimeType === 'application/pdf' || dataUrl.startsWith('data:application/pdf')) {
       try {
-        const pdfBuffer = Buffer.from(base64Data, 'base64');
-        const parser = new PDFParse({ data: pdfBuffer });
+        const parser = new PDFParse({ data: imageBuffer });
         const pdfData = await parser.getText();
         await parser.destroy();
 
         if (pdfData && pdfData.text && pdfData.text.trim().length > 10) {
-          const resultText = await extractFromText(pdfData.text, apiKey);
+          const resultText = await extractFromText(pdfData.text, apiKey, scanMode);
           return NextResponse.json({ result: resultText });
-        } else {
-          // Scanned PDF with image text fallback notice
-          return NextResponse.json({ 
-            error: "Scanned PDF image detected. Please upload image format (JPG/PNG) for image-based receipts." 
-          }, { status: 400 });
         }
       } catch (e: unknown) {
-        console.error("PDF Parsing/Extraction Error:", e);
-        const errorMsg = e instanceof Error ? e.message : String(e);
-        return NextResponse.json({ error: `PDF Intelligent Extraction Failed: ${errorMsg}` }, { status: 500 });
+        console.warn("PDF text parsing warning, falling back to OCR engine:", e);
       }
     }
 
     // 2. CSV / Plain Text Handler
     if (mimeType === 'text/csv' || mimeType.includes('csv') || mimeType === 'application/vnd.ms-excel' || mimeType.startsWith('text/')) {
       try {
-        const textContent = Buffer.from(base64Data, 'base64').toString('utf-8');
-        const resultText = await extractFromText(textContent, apiKey);
+        const textContent = imageBuffer.toString('utf-8');
+        const resultText = await extractFromText(textContent, apiKey, scanMode);
         return NextResponse.json({ result: resultText });
       } catch (e: unknown) {
         console.error("CSV/Text Extraction Error:", e);
@@ -107,57 +110,72 @@ export async function POST(req: Request) {
       }
     }
 
-    // 3. Image / Photo Scanner Handler (Vision API)
-    const payload = {
-      model: "meta/llama-3.2-11b-vision-instruct",
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: "Extract receipt and invoice details. Respond strictly in valid JSON matching this schema: {\"vendorName\":\"name\",\"date\":\"YYYY-MM-DD\",\"number\":\"invoice_num\",\"items\":[{\"name\":\"item\",\"quantity\":1,\"rate\":1.0,\"taxRate\":1.0}]}. Do not add extra comments or markdown."
-            },
-            {
-              type: "image_url",
-              image_url: {
-                url: `data:${mimeType};base64,${base64Data}`
+    // 3. Primary Method: NVIDIA Vision Multimodal API
+    try {
+      const isItemMode = scanMode === 'item';
+      const promptText = isItemMode
+        ? "Extract product item details from the packaging/label image. Respond strictly in valid JSON matching this schema: {\"name\":\"Product Name\",\"description\":\"Brand/model/size\",\"unit\":\"PCS\",\"salePrice\":100.0,\"purchasePrice\":80.0,\"taxRate\":18,\"openingStock\":1}. Do not add extra text."
+        : "Extract receipt and invoice details. Respond strictly in valid JSON matching this schema: {\"vendorName\":\"name\",\"date\":\"YYYY-MM-DD\",\"number\":\"invoice_num\",\"items\":[{\"name\":\"item\",\"quantity\":1,\"rate\":1.0,\"taxRate\":1.0}]}. Do not add extra comments or markdown.";
+
+      const payload = {
+        model: "meta/llama-3.2-11b-vision-instruct",
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: promptText },
+              {
+                type: "image_url",
+                image_url: {
+                  url: `data:${mimeType};base64,${base64Data}`
+                }
               }
-            }
-          ]
+            ]
+          }
+        ],
+        max_tokens: 2048,
+        temperature: 0.1
+      };
+
+      const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        let resultText = data.choices?.[0]?.message?.content || "{}";
+        resultText = resultText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+
+        if (resultText && resultText.length > 5 && resultText.includes('{')) {
+          return NextResponse.json({ result: resultText });
         }
-      ],
-      max_tokens: 2048,
-      temperature: 0.1
-    };
-
-    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify(payload)
-    });
-
-    if (!response.ok) {
-      const e = await response.text();
-      console.error("NVIDIA Vision API Failed:", e);
-      if (response.status === 403 || response.status === 401) {
-        return NextResponse.json({ error: 'PERMISSION_DENIED' }, { status: 403 });
+      } else {
+        console.warn("NVIDIA Vision API status:", response.status, "Initiating Tesseract OCR fallback...");
       }
-      return NextResponse.json({ error: 'Vision API Failed' }, { status: 500 });
+    } catch (visionErr) {
+      console.warn("NVIDIA Vision API exception, initiating OCR fallback:", visionErr);
     }
 
-    const data = await response.json();
-    let resultText = data.choices?.[0]?.message?.content || "{}";
-    
-    // Clean up markdown code fence wrapping if present
-    resultText = resultText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+    // 4. Fallback Method: Tesseract OCR + NVIDIA Nemotron Structuring
+    try {
+      const { data: { text: ocrText } } = await Tesseract.recognize(imageBuffer, 'eng');
+      if (ocrText && ocrText.trim().length > 5) {
+        const resultText = await extractFromText(ocrText, apiKey, scanMode);
+        return NextResponse.json({ result: resultText });
+      }
+    } catch (ocrErr) {
+      console.error("Tesseract OCR fallback failed:", ocrErr);
+    }
 
-    return NextResponse.json({ result: resultText });
+    return NextResponse.json({ error: 'Could not extract legible text from image/label. Please upload a clear photo.' }, { status: 422 });
+
   } catch (error) {
-    console.error("Vision Error:", error);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    console.error("Vision API Route Error:", error);
+    return NextResponse.json({ error: 'Internal Server Error while scanning document' }, { status: 500 });
   }
 }

@@ -88,11 +88,12 @@ export default function AIImportPurchasesPage() {
       const data = await res.json();
       let parsedData;
       try {
-        const cleanJson = data.result.replace(/```json/g, '').replace(/```/g, '');
-        parsedData = JSON.parse(cleanJson);
+        const rawText = data.result || '{}';
+        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+        parsedData = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
       } catch (e) {
-        console.error("Parse error:", data.result);
-        throw new Error("Failed to parse AI response");
+        console.error("Parse error:", data.result, e);
+        throw new Error("Failed to parse AI response into structured invoice format");
       }
 
       // Convert AI output to Draft Invoice

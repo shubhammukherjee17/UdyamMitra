@@ -1,18 +1,21 @@
 'use client';
 
+import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Item } from '@/types';
-import { ArrowLeft, Save } from 'lucide-react';
+import { ArrowLeft, Save, Sparkles, Loader2, Camera } from 'lucide-react';
 
 export default function NewInventoryItemPage() {
   const router = useRouter();
   const { addItem } = useMasterDataStore();
   const { addNotification } = useNotificationStore();
+  const [isScanning, setIsScanning] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { register, handleSubmit, watch, formState: { isSubmitting } } = useForm<Omit<Item, 'id' | 'currentStock'>>({
+  const { register, handleSubmit, watch, setValue, formState: { isSubmitting } } = useForm<Omit<Item, 'id' | 'currentStock'>>({
     defaultValues: {
       type: 'product',
       name: '',
@@ -28,10 +31,69 @@ export default function NewInventoryItemPage() {
 
   const itemType = watch('type', 'product');
 
+  const handleItemScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsScanning(true);
+    addNotification("Scanning product label / photo with OCR...", "info");
+
+    try {
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        try {
+          const base64 = event.target?.result as string;
+          const res = await fetch('/api/vision', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'item', imageBase64: base64 })
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            addNotification(data.error || "Failed to scan item intelligently.", 'error');
+            setIsScanning(false);
+            return;
+          }
+
+          if (data.result) {
+            let parsed: Record<string, any> = {};
+            try {
+              const rawText = data.result;
+              const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+              parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+            } catch (err) {
+              console.error("Parse error:", err);
+            }
+
+            if (parsed.name) setValue('name', parsed.name);
+            if (parsed.description) setValue('description', parsed.description);
+            if (parsed.unit) setValue('unit', parsed.unit);
+            if (parsed.salePrice) setValue('salePrice', Number(parsed.salePrice));
+            if (parsed.purchasePrice) setValue('purchasePrice', Number(parsed.purchasePrice));
+            if (parsed.taxRate !== undefined) setValue('taxRate', Number(parsed.taxRate));
+            if (parsed.openingStock) setValue('openingStock', Number(parsed.openingStock));
+
+            addNotification("✨ Product details scanned and auto-filled!", "success");
+          }
+          setIsScanning(false);
+        } catch (err) {
+          console.error(err);
+          addNotification("Failed to scan product label.", "error");
+          setIsScanning(false);
+        }
+      };
+      reader.readAsDataURL(file);
+    } catch (err) {
+      console.error(err);
+      setIsScanning(false);
+    }
+  };
+
   const onSubmit = async (data: Omit<Item, 'id' | 'currentStock'>) => {
     try {
       await addItem(data);
-      addNotification('Item created successfully', 'success');
+      addNotification('Item saved successfully to inventory', 'success');
       router.push('/inventory');
     } catch (error) {
       console.error("Error saving item:", error);
@@ -41,15 +103,48 @@ export default function NewInventoryItemPage() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-24">
-      <div className="flex items-center gap-4">
-        <button
-          onClick={() => router.back()}
-          className="p-2 border border-white/5 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-xl transition-colors"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </button>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => router.back()}
+            className="p-2 border border-white/5 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white rounded-xl transition-colors"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-white">Add New Item</h1>
+            <p className="text-xs text-slate-400">Fill in product details or scan tag/packaging with AI OCR</p>
+          </div>
+        </div>
+
+        {/* OCR Scan Button */}
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Add New Item</h1>
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleItemScan}
+            accept="image/*,application/pdf"
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={isScanning}
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-emerald-500/20 to-teal-500/20 hover:from-emerald-500/30 hover:to-teal-500/30 border border-emerald-500/30 text-emerald-400 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-[0_0_15px_rgba(16,185,129,0.15)] cursor-pointer"
+          >
+            {isScanning ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Scanning Item OCR...
+              </>
+            ) : (
+              <>
+                <Camera className="h-4 w-4" />
+                <Sparkles className="h-4 w-4 text-emerald-300" />
+                Scan Product Tag / Box (OCR)
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -86,6 +181,7 @@ export default function NewInventoryItemPage() {
               <textarea
                 {...register("description")}
                 rows={2}
+                placeholder="Brand, size, or spec details..."
                 className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 resize-none shadow-inner"
               />
             </div>

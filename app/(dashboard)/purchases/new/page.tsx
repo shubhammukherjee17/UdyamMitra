@@ -145,15 +145,23 @@ export default function NewPurchasePage() {
             return;
           }
 
+          const data = await res.json();
           if (!res.ok) {
-            useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
+            useNotificationStore.getState().addNotification(data.error || "Failed to scan receipt intelligently.", 'error');
             setIsScanning(false);
             return;
           }
-          const data = await res.json();
           
           if (data.result) {
-            const parsed = JSON.parse(data.result);
+            let parsed: Record<string, any> = {};
+            try {
+              const rawText = data.result;
+              const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+              parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+            } catch (e) {
+              console.error("JSON parsing error:", e);
+            }
+
             if (parsed.vendorName) {
               setValue('partyId', 'walk-in');
               setValue('vendorName', parsed.vendorName);
@@ -161,7 +169,7 @@ export default function NewPurchasePage() {
             if (parsed.date) setValue('date', parsed.date);
             if (parsed.number) setValue('number', parsed.number);
             
-            if (parsed.items && parsed.items.length > 0) {
+            if (parsed.items && Array.isArray(parsed.items) && parsed.items.length > 0) {
               replace(parsed.items.map((i: ScannedItem) => ({
                 itemId: '',
                 name: i.name || 'Unknown Item',
@@ -174,11 +182,12 @@ export default function NewPurchasePage() {
                 netAmount: 0
               })));
             }
+            useNotificationStore.getState().addNotification("Receipt scanned intelligently!", "success");
           }
           setIsScanning(false);
         } catch (err: unknown) {
           const errorMsg = err instanceof Error ? err.message : String(err);
-          console.warn("Scan receipt error:", errorMsg);
+          console.error(errorMsg);
           useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
           setIsScanning(false);
         }
