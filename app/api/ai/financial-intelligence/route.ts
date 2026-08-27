@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     }
 
     const payload = {
-      model: "minimaxai/minimax-m2.7",
+      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
       messages: [
         { role: 'system', content: FINANCIAL_INTELLIGENCE_PROMPT },
         { role: 'user', content: "Here are the transactions:\n" + JSON.stringify(transactions) }

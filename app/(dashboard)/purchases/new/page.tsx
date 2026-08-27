@@ -140,7 +140,7 @@ export default function NewPurchasePage() {
           });
           
           if (res.status === 403) {
-            useNotificationStore.getState().addNotification("⚠️ API Permissions Denied! Your Firebase key cannot process AI features. Please get a free key from Google AI Studio, add 'GEMINI_API_KEY=your_key' to your .env file, and restart the server.", 'error');
+            useNotificationStore.getState().addNotification("⚠️ API Error! Please ensure 'NVIDIA_API_KEY' is configured in your .env file and restart the server.", 'error');
             setIsScanning(false);
             return;
           }

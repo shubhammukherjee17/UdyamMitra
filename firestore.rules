@@ -1,0 +1,62 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // User Profile Rules
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Business Root & Sub-collections
+    match /businesses/{businessId} {
+      // Allow logged-in users to access business documents
+      allow read, write: if request.auth != null;
+
+      // 1. Transactions (All Invoices: Sales, Purchases, AI Drafts, Orders, Estimates)
+      match /transactions/{transactionId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // 2. Master Data - Customers & Suppliers (Parties)
+      match /parties/{partyId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // 3. Master Data - Inventory Items
+      match /items/{itemId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // 4. Master Data - Godowns / Warehouses
+      match /godowns/{godownId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // 5. Stock Transfers & Adjustments
+      match /stock_transfers/{transferId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+      match /stock_adjustments/{adjId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // 6. Expenses & Categories
+      match /expenses/{expenseId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+      match /expenseCategories/{catId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // 7. Bank & Cash Accounts
+      match /bank_accounts/{accountId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+    }
+    
+    // Fallback Rule for all other subcollections
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

@@ -249,7 +249,7 @@ export default function AIImportPurchasesPage() {
         <div>
           <h4 className="text-brand-primary font-bold mb-1">How it works</h4>
           <p className="text-zinc-300 text-sm leading-relaxed">
-            Our AI (powered by Gemini) reads the text from your uploaded document. It identifies the vendor name, invoice date, number, and breaks down the line items. 
+            Our AI (powered by NVIDIA AI) reads the text from your uploaded document. It identifies the vendor name, invoice date, number, and breaks down the line items. 
             <strong> The AI will create a &apos;Draft&apos; invoice.</strong> It will not update your stock or accounting books until you manually review and save the draft.
           </p>
         </div>

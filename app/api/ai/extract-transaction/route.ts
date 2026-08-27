@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     }
 
     const payload = {
-      model: "meta/llama-3.2-90b-vision-instruct",
+      model: "meta/llama-3.2-11b-vision-instruct",
       messages: [
         {
           role: 'system',

@@ -53,16 +53,13 @@ export async function POST(req: Request) {
     });
 
     const payload = {
-      model: "minimaxai/minimax-m2.7",
+      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
       messages: messages,
       max_tokens: 1024,
       temperature: 0.1,
       top_p: 0.95,
       stream: false
     };
-    
-    // Use the model explicitly requested by the user
-    payload.model = "minimaxai/minimax-m2.7";
 
     const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',

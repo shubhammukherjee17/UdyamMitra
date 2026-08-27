@@ -79,7 +79,7 @@ export async function POST(req: Request) {
     });
 
     const payload = {
-      model: "minimaxai/minimax-m2.7",
+      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
       messages: messages,
       max_tokens: 1024,
       temperature: 0.1,
