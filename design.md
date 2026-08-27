@@ -255,12 +255,79 @@ Use standard **M3 components** with the tonal/shape/motion treatments above. Key
 
 ---
 
-## 10. Layout & Grid
+## 10. Layout & Grid — all screen sizes
 
-- **Mobile:** 4-column grid, 16dp margins, 8dp gutters.
-- **Tablet:** 8-column grid, 24dp margins.
-- **Desktop:** 12-column grid, 24dp margins, max content width 1280px, dashboard cards in responsive 3–4 column arrangement.
-- Base spacing unit: **4dp**; use the 4/8/12/16/24/32/48/64 scale throughout.
+M3 defines responsiveness via **window size classes** (a breakpoint system based on available width, not device type — the same phone can be "compact" in portrait and "medium" in landscape, and a folded/unfolded device moves between classes live). Design and build against these classes, not against named devices.
+
+### 10.1 Window size classes
+
+| Class | Width range | Typical devices | Columns | Margins | Gutters | Max content width |
+|---|---|---|---|---|---|---|
+| **Compact** | 0–599dp | Phones (portrait) | 4 | 16dp | 8dp | Full width |
+| **Medium** | 600–839dp | Phones (landscape), small tablets (portrait), foldables (unfolded, portrait) | 8 | 24dp | 12dp | Full width |
+| **Expanded** | 840–1199dp | Tablets (landscape), foldables (unfolded, landscape), small laptops | 12 | 24dp | 16dp | Full width, content may cap at ~960px in single-pane views |
+| **Large** | 1200–1599dp | Laptops, standard desktop monitors | 12 | 24–32dp | 24dp | 1280px |
+| **Extra-large** | 1600dp+ | Large/ultra-wide monitors, TVs, wall displays | 12 (content), extra columns as margin | 32dp+ | 24dp | 1440–1600px content, remainder becomes generous side margin — never stretch cards/tables full-bleed on ultra-wide |
+
+Base spacing unit stays **4dp** at every class; only margins/gutters/column count scale — use the 4/8/12/16/24/32/48/64 spacing scale throughout.
+
+### 10.2 Navigation pattern per class
+
+Navigation is the component most affected by screen size — apply this mapping everywhere (not just the drawer redesigned in §12):
+
+| Class | Navigation component | Notes |
+|---|---|---|
+| Compact | **Bottom Navigation Bar** (3–5 destinations) | Primary nav for phones; deeper items (Reports, AI Insights, Margin Calculator, Tax Assistant) move into a "More" sheet or the Home screen's own entry points rather than crowding the bar |
+| Medium | **Navigation Rail** (collapsed, icon + optional label) | Docked left edge; frees vertical space in landscape/small-tablet portrait |
+| Expanded | **Navigation Rail** (can show labels) or **Navigation Drawer** (standard, docked) | Enough width to show the full drawer from §12 permanently docked, or a rail if content needs more horizontal room |
+| Large | **Navigation Drawer** (standard, always visible) | The full drawer mockup in §12 is designed for this class — persistent, non-modal |
+| Extra-large | **Navigation Drawer** (standard) + secondary content pane | Enough room for drawer + list + detail (e.g. transaction list and transaction detail side-by-side) — use a two-pane / list-detail layout instead of stretching a single pane |
+
+### 10.3 Layout pattern per class
+
+- **Compact:** single-column, full-width cards, stacked content, bottom sheet for secondary actions/forms.
+- **Medium:** still largely single-column but with room for 2-up card grids (e.g. two summary metric cards side by side) and a persistent nav rail.
+- **Expanded:** list-detail pattern becomes viable (e.g. Parties list + selected party detail pane); dashboard cards in a 2–3 column grid.
+- **Large:** full list-detail and multi-pane dashboards; 3–4 column card grids; data tables get full column sets instead of collapsing columns.
+- **Extra-large:** don't just add more columns of the same cards — add a secondary pane (filters, detail, insights) or cap content width and increase margins. A ledger table should top out at a comfortable reading/scanning width even on a 32" monitor.
+
+### 10.4 Practical CSS breakpoints
+
+```css
+/* Compact — default, mobile-first */
+.grid { grid-template-columns: repeat(4, 1fr); gap: 8px; padding-inline: 16px; }
+
+/* Medium */
+@media (min-width: 600px) {
+  .grid { grid-template-columns: repeat(8, 1fr); gap: 12px; padding-inline: 24px; }
+}
+
+/* Expanded */
+@media (min-width: 840px) {
+  .grid { grid-template-columns: repeat(12, 1fr); gap: 16px; padding-inline: 24px; }
+}
+
+/* Large */
+@media (min-width: 1200px) {
+  .grid { gap: 24px; padding-inline: 32px; max-width: 1280px; margin-inline: auto; }
+}
+
+/* Extra-large */
+@media (min-width: 1600px) {
+  .grid { max-width: 1440px; }
+}
+```
+
+### 10.5 Orientation & foldables
+
+- Treat orientation change as a **live reclassification** between size classes, not a special case — a compact phone in landscape is simply "medium" and should pick up the medium column/nav rules automatically via the same breakpoints above.
+- For foldable devices, respect the hardware fold/hinge as a safe-area inset (avoid placing critical actions, the FAB, or table columns directly under the hinge) where the platform exposes that information (e.g. `env()` posture APIs on web, `WindowLayoutInfo` on Android).
+
+### 10.6 Density, input, and platform notes
+
+- **Touch vs. pointer:** compact/medium classes assume touch-first (48dp minimum targets, bottom sheets over hover menus). Large/extra-large classes should also support mouse/trackpad conventions — hover states on rows, right-click context menus where useful — without shrinking targets below 40px, since laptop touchscreens and tablets in that class still exist.
+- **Density toggle:** offer a "Comfortable / Compact" density setting at Large and Extra-large classes only (accountants/power users on desktop monitors often want denser tables); keep Compact/Medium at comfortable density by default since MSME owners frequently use lower-end phones with smaller screens.
+- **Print/export:** financial documents (invoices, GST reports) generated from any screen size should render from a fixed print-optimized layout (A4/Letter), not a scaled-down version of the on-screen responsive grid.
 
 ---
 

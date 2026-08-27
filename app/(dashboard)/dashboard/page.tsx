@@ -445,7 +445,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Row 2: 3 KPI Metrics (Dynamic Income, Daily Rev, Expenses) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
 
         {/* Filtered Income Card (Monthly / Month-by-Month / All Time) */}
         <div className="bg-[#111310] rounded-2xl p-6 border border-[#33D17A]/20 bg-gradient-to-br from-[#33D17A]/5 to-transparent flex items-center gap-5 shadow-sm">

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
+import { BottomNav } from './BottomNav';
 import { Loader2 } from 'lucide-react';
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -20,23 +21,28 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-slate-50">
-        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+      <div className="flex h-screen w-full items-center justify-center bg-[#111310]">
+        <Loader2 className="h-8 w-8 animate-spin text-[#54D68C]" />
       </div>
     );
   }
 
-  if (!user) return null; // Wait for redirect
+  if (!user) return null;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#0a0a0a] text-white font-sans">
+    <div className="flex h-screen overflow-hidden bg-[#111310] text-[#EAEAE6] font-sans">
       <Sidebar isOpen={isMobileMenuOpen} setIsOpen={setIsMobileMenuOpen} />
+      
       <div className="flex flex-1 flex-col justify-start w-full relative overflow-y-auto overflow-x-hidden">
         <TopNav onMenuClick={() => setIsMobileMenuOpen(true)} />
-        <main className="flex-1 bg-[#0a0a0a] p-4 sm:p-6 lg:p-8 overflow-x-hidden">
+        
+        <main className="flex-1 bg-[#111310] p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 overflow-x-hidden max-w-[1536px] w-full mx-auto">
           {children}
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar (<600px) */}
+      <BottomNav onMenuClick={() => setIsMobileMenuOpen(true)} />
     </div>
   );
 }
