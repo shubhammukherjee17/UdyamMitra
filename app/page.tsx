@@ -367,18 +367,18 @@ export default function LandingPage() {
       </main>
 
       {/* FOOTER */}
-      <footer className="bg-brand-neutral pt-16 pb-8 border-t border-white/[0.05] px-6">
-        <div className="max-w-5xl mx-auto flex flex-col md:flex-row justify-between items-center gap-6">
-          <div className="flex items-center gap-2">
-            <Image src={logo} alt="UdyamMitra Logo" width={24} height={24} className="rounded object-contain" />
-            <span className="font-heading font-bold text-white text-lg">UdyamMitra</span>
+      <footer className="bg-[#111310] py-8 border-t border-white/[0.08] px-6">
+        <div className="max-w-5xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4 text-center md:text-left">
+          <div className="flex items-center gap-2.5">
+            <Image src={logo} alt="UdyamMitra Logo" width={26} height={26} className="rounded-lg object-contain" />
+            <span className="font-heading font-bold text-white text-base">UdyamMitra</span>
           </div>
 
-          <div className="flex gap-6 font-mono text-sm text-zinc-500">
-            <Link href="/terms-of-service" className="hover:text-white transition">Terms</Link>
-            <Link href="/privacy-policy" className="hover:text-white transition">Privacy</Link>
-            <Link href="/security" className="hover:text-white transition">Security</Link>
-            <span>© 2026 UdyamMitra</span>
+          <div className="flex flex-wrap justify-center items-center gap-4 sm:gap-6 font-mono text-xs sm:text-sm text-[#9A9C97]">
+            <Link href="/terms-of-service" className="hover:text-white transition-colors">Terms</Link>
+            <Link href="/privacy-policy" className="hover:text-white transition-colors">Privacy</Link>
+            <Link href="/security" className="hover:text-white transition-colors">Security</Link>
+            <span className="text-[#9A9C97]/80">© 2026 UdyamMitra</span>
           </div>
         </div>
       </footer>
