@@ -5,21 +5,40 @@ import Tesseract from 'tesseract.js';
 export const dynamic = 'force-dynamic';
 
 async function extractFromText(text: string, apiKey: string, mode: string = 'document'): Promise<string> {
-  const isItemMode = mode === 'item';
-  const systemPrompt = isItemMode
-    ? `You are an intelligent OCR product scanner for shop items, product boxes, price tags, and packaging labels.
+  let systemPrompt = '';
+  if (mode === 'bulk_items') {
+    systemPrompt = `You are an intelligent product catalog parser.
+Extract all product/inventory items listed in the document/text and respond strictly with a valid JSON object matching this schema:
+{
+  "items": [
+    {
+      "name": "Product Name",
+      "type": "product",
+      "salePrice": 100.0,
+      "purchasePrice": 80.0,
+      "taxRate": 18,
+      "openingStock": 10,
+      "lowStockAlertLimit": 5,
+      "unit": "PCS"
+    }
+  ]
+}
+Do NOT include markdown wrapping or extra text.`;
+  } else if (mode === 'item') {
+    systemPrompt = `You are an intelligent OCR product scanner for shop items, product boxes, price tags, and packaging labels.
 Extract item details from the text and respond strictly with a valid JSON object matching this schema:
 {
   "name": "Product Name",
   "description": "Brand, model, or size details",
-  "unit": "PCS", // PCS, KG, LTR, BOX, MTR, or HRS
+  "unit": "PCS",
   "salePrice": 100.0,
   "purchasePrice": 80.0,
-  "taxRate": 18, // 0, 5, 12, 18, or 28
+  "taxRate": 18,
   "openingStock": 1
 }
-Do NOT include markdown code fences or extra text.`
-    : `You are an intelligent OCR document parser for Indian shop bills, invoices, and receipts.
+Do NOT include markdown code fences or extra text.`;
+  } else {
+    systemPrompt = `You are an intelligent OCR document parser for Indian shop bills, invoices, and receipts.
 Parse the text extracted via OCR and respond strictly with a valid JSON object matching this schema:
 {
   "vendorName": "Name of Vendor/Supplier",
@@ -35,12 +54,13 @@ Parse the text extracted via OCR and respond strictly with a valid JSON object m
   ]
 }
 Do NOT include markdown wrapping, code blocks, or extra text.`;
+  }
 
   const payload = {
     model: "nvidia/nemotron-3.5-lightning-30b-a3b",
     messages: [
       { role: "system", content: systemPrompt },
-      { role: "user", content: `Extract details from this OCR text:\n\n${text}` }
+      { role: "user", content: `Extract details from this text:\n\n${text}` }
     ],
     max_tokens: 2048,
     temperature: 0.1
@@ -71,7 +91,7 @@ export async function POST(req: Request) {
   try {
     const { fileBase64, imageBase64, mode } = await req.json();
     const dataUrl = fileBase64 || imageBase64;
-    const scanMode = mode || 'document'; // 'document' or 'item'
+    const scanMode = mode || 'document'; // 'document', 'item', or 'bulk_items'
     
     const apiKey = process.env.NVIDIA_API_KEY;
     if (!apiKey) return NextResponse.json({ error: 'NVIDIA_API_KEY is missing in your environment configuration.' }, { status: 500 });
@@ -112,10 +132,12 @@ export async function POST(req: Request) {
 
     // 3. Primary Method: NVIDIA Vision Multimodal API
     try {
-      const isItemMode = scanMode === 'item';
-      const promptText = isItemMode
-        ? "Extract product item details from the packaging/label image. Respond strictly in valid JSON matching this schema: {\"name\":\"Product Name\",\"description\":\"Brand/model/size\",\"unit\":\"PCS\",\"salePrice\":100.0,\"purchasePrice\":80.0,\"taxRate\":18,\"openingStock\":1}. Do not add extra text."
-        : "Extract receipt and invoice details. Respond strictly in valid JSON matching this schema: {\"vendorName\":\"name\",\"date\":\"YYYY-MM-DD\",\"number\":\"invoice_num\",\"items\":[{\"name\":\"item\",\"quantity\":1,\"rate\":1.0,\"taxRate\":1.0}]}. Do not add extra comments or markdown.";
+      let promptText = "Extract receipt and invoice details. Respond strictly in valid JSON matching schema.";
+      if (scanMode === 'bulk_items') {
+        promptText = "Extract all product items listed in this document/image. Respond strictly in valid JSON matching this schema: {\"items\":[{\"name\":\"Product Name\",\"type\":\"product\",\"salePrice\":100.0,\"purchasePrice\":80.0,\"taxRate\":18,\"openingStock\":10,\"lowStockAlertLimit\":5,\"unit\":\"PCS\"}]}. Do not add extra comments or markdown.";
+      } else if (scanMode === 'item') {
+        promptText = "Extract product item details from the packaging/label image. Respond strictly in valid JSON matching this schema: {\"name\":\"Product Name\",\"description\":\"Brand/model/size\",\"unit\":\"PCS\",\"salePrice\":100.0,\"purchasePrice\":80.0,\"taxRate\":18,\"openingStock\":1}. Do not add extra text.";
+      }
 
       const payload = {
         model: "meta/llama-3.2-11b-vision-instruct",
@@ -172,7 +194,7 @@ export async function POST(req: Request) {
       console.error("Tesseract OCR fallback failed:", ocrErr);
     }
 
-    return NextResponse.json({ error: 'Could not extract legible text from image/label. Please upload a clear photo.' }, { status: 422 });
+    return NextResponse.json({ error: 'Could not extract legible text from image/label. Please upload a clear document/photo.' }, { status: 422 });
 
   } catch (error) {
     console.error("Vision API Route Error:", error);

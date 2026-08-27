@@ -1,12 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import Papa from 'papaparse';
-import { ArrowLeft, Download, Upload, AlertCircle, FileText } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { ArrowLeft, Download, Upload, AlertCircle, FileText, Sparkles, Image as ImageIcon, FileSpreadsheet, Loader2, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
+import { parseSafeJSON } from '@/lib/utils';
+import { Item } from '@/types';
 
 const TEMPLATE_HEADERS = [
   'Item Name (Required)',
@@ -19,14 +22,28 @@ const TEMPLATE_HEADERS = [
   'Unit (e.g. pcs, kg)'
 ];
 
+interface ImportRow {
+  name: string;
+  type: 'product' | 'service';
+  salePrice: number;
+  purchasePrice: number;
+  taxRate: number;
+  openingStock: number;
+  lowStockAlertLimit: number;
+  unit: string;
+}
+
 export default function ImportItemsPage() {
   const router = useRouter();
   const { addItem } = useMasterDataStore();
   const { addNotification } = useNotificationStore();
-  
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const [file, setFile] = useState<File | null>(null);
+  const [fileType, setFileType] = useState<'csv' | 'excel' | 'pdf' | 'image' | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [previewData, setPreviewData] = useState<Record<string, string>[]>([]);
+  const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
+  const [importRows, setImportRows] = useState<ImportRow[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
 
   const handleDownloadTemplate = () => {
@@ -40,105 +57,199 @@ export default function ImportItemsPage() {
     document.body.removeChild(link);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const selectedFile = e.target.files[0];
-      setFile(selectedFile);
-      setErrors([]);
-      setPreviewData([]);
-      
-      Papa.parse(selectedFile, {
-        header: true,
-        skipEmptyLines: true,
-        complete: (results) => {
-          if (results.errors.length > 0) {
-            setErrors(results.errors.map(err => err.message));
-          } else {
-            // Validate headers
-            const headers = results.meta.fields || [];
-            const missingHeaders = TEMPLATE_HEADERS.filter(h => !headers.includes(h));
-            
-            if (missingHeaders.length > 0) {
-              setErrors([`Invalid template. Missing columns: ${missingHeaders.join(', ')}`]);
-            } else {
-              setPreviewData(results.data.slice(0, 5) as Record<string, string>[]); // Show max 5 preview rows
-            }
-          }
-        },
-        error: (error) => {
-          setErrors([error.message]);
-        }
-      });
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || !e.target.files[0]) return;
+    const selectedFile = e.target.files[0];
+    setFile(selectedFile);
+    setErrors([]);
+    setImportRows([]);
+
+    const name = selectedFile.name.toLowerCase();
+    if (name.endsWith('.csv')) {
+      setFileType('csv');
+      parseCSV(selectedFile);
+    } else if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
+      setFileType('excel');
+      parseExcel(selectedFile);
+    } else if (name.endsWith('.pdf')) {
+      setFileType('pdf');
+      parseWithAI(selectedFile);
+    } else if (name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.webp')) {
+      setFileType('image');
+      parseWithAI(selectedFile);
+    } else {
+      setErrors(['Unsupported file format. Please upload CSV, Excel (.xlsx/.xls), PDF, or Image (.jpg/.png/.webp).']);
     }
   };
 
+  const parseCSV = (file: File) => {
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: (results) => {
+        if (results.errors.length > 0) {
+          setErrors(results.errors.map(err => err.message));
+          return;
+        }
+        const parsedRows: ImportRow[] = (results.data as Record<string, string>[]).map((row, i) => {
+          const name = row['Item Name (Required)'] || row['Item Name'] || row['Name'] || row['name'] || `Item ${i + 1}`;
+          const typeStr = (row['Type (product/service)'] || row['Type'] || row['type'] || 'product').toLowerCase();
+          return {
+            name: name.trim(),
+            type: typeStr.includes('service') ? 'service' : 'product',
+            salePrice: parseFloat(row['Sale Price (₹)'] || row['Sale Price'] || row['salePrice'] || '0') || 0,
+            purchasePrice: parseFloat(row['Purchase Price (₹)'] || row['Purchase Price'] || row['purchasePrice'] || '0') || 0,
+            taxRate: parseFloat(row['Tax Rate (%)'] || row['Tax Rate'] || row['taxRate'] || '0') || 0,
+            openingStock: parseFloat(row['Opening Stock'] || row['openingStock'] || '0') || 0,
+            lowStockAlertLimit: parseFloat(row['Low Stock Alert Limit'] || row['lowStockAlertLimit'] || '5') || 5,
+            unit: (row['Unit (e.g. pcs, kg)'] || row['Unit'] || row['unit'] || 'pcs').trim()
+          };
+        });
+
+        setImportRows(parsedRows);
+        addNotification(`Parsed ${parsedRows.length} items from CSV file`, 'info');
+      },
+      error: (error) => setErrors([error.message])
+    });
+  };
+
+  const parseExcel = async (file: File) => {
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[firstSheetName];
+      const jsonData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet);
+
+      const parsedRows: ImportRow[] = jsonData.map((row, i) => {
+        const name = row['Item Name (Required)'] || row['Item Name'] || row['Name'] || row['name'] || row['Title'] || `Item ${i + 1}`;
+        const typeStr = String(row['Type (product/service)'] || row['Type'] || row['type'] || 'product').toLowerCase();
+        return {
+          name: String(name).trim(),
+          type: typeStr.includes('service') ? 'service' : 'product',
+          salePrice: parseFloat(row['Sale Price (₹)'] || row['Sale Price'] || row['salePrice'] || row['MRP'] || '0') || 0,
+          purchasePrice: parseFloat(row['Purchase Price (₹)'] || row['Purchase Price'] || row['purchasePrice'] || row['Cost'] || '0') || 0,
+          taxRate: parseFloat(row['Tax Rate (%)'] || row['Tax Rate'] || row['taxRate'] || row['GST'] || '0') || 0,
+          openingStock: parseFloat(row['Opening Stock'] || row['openingStock'] || row['Qty'] || '0') || 0,
+          lowStockAlertLimit: parseFloat(row['Low Stock Alert Limit'] || row['lowStockAlertLimit'] || '5') || 5,
+          unit: String(row['Unit (e.g. pcs, kg)'] || row['Unit'] || row['unit'] || 'pcs').trim()
+        };
+      });
+
+      setImportRows(parsedRows);
+      addNotification(`Parsed ${parsedRows.length} items from Excel sheet`, 'info');
+    } catch (e: unknown) {
+      console.error("Excel parse error:", e);
+      setErrors(['Failed to read Excel file. Please ensure it is a valid .xlsx or .xls file.']);
+    }
+  };
+
+  const parseWithAI = (file: File) => {
+    setIsAnalyzingAI(true);
+    addNotification("Analyzing document/photo with AI OCR...", "info");
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const base64Str = event.target?.result as string;
+        const res = await fetch('/api/vision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'bulk_items', fileBase64: base64Str })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          setErrors([data.error || 'Failed to extract items with AI']);
+          setIsAnalyzingAI(false);
+          return;
+        }
+
+        const parsed = parseSafeJSON<{ items?: ImportRow[] }>(data.result);
+        const extractedItems = parsed.items || [];
+
+        if (extractedItems.length === 0) {
+          setErrors(['No product items found in document/image. Please upload a clear catalog or invoice photo.']);
+        } else {
+          const formattedItems: ImportRow[] = extractedItems.map((item, i) => ({
+            name: item.name || `Scanned Item ${i + 1}`,
+            type: item.type === 'service' ? 'service' : 'product',
+            salePrice: Number(item.salePrice) || 0,
+            purchasePrice: Number(item.purchasePrice) || 0,
+            taxRate: Number(item.taxRate) || 0,
+            openingStock: Number(item.openingStock) || 0,
+            lowStockAlertLimit: Number(item.lowStockAlertLimit) || 5,
+            unit: item.unit || 'pcs'
+          }));
+
+          setImportRows(formattedItems);
+          addNotification(`✨ AI extracted ${formattedItems.length} products from ${file.name}!`, 'success');
+        }
+      } catch (err: unknown) {
+        console.error(err);
+        setErrors(['AI document analysis failed. Please try a clearer PDF/Image or upload CSV.']);
+      } finally {
+        setIsAnalyzingAI(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleImport = async () => {
-    if (!file) return;
+    if (importRows.length === 0) return;
 
     setIsProcessing(true);
     setErrors([]);
 
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: async (results) => {
-        const rows = results.data as Record<string, string>[];
-        let successCount = 0;
-        let failCount = 0;
-        const newErrors: string[] = [];
+    let successCount = 0;
+    let failCount = 0;
+    const newErrors: string[] = [];
 
-        for (let i = 0; i < rows.length; i++) {
-          const row = rows[i];
-          const name = row['Item Name (Required)']?.trim();
-          
-          if (!name) {
-            failCount++;
-            newErrors.push(`Row ${i + 2}: Item Name is required.`);
-            continue;
-          }
-
-          const typeStr = row['Type (product/service)']?.trim().toLowerCase();
-          const type = (typeStr === 'service') ? 'service' : 'product';
-          
-          try {
-            await addItem({
-              name,
-              type,
-              description: '',
-              salePrice: parseFloat(row['Sale Price (₹)'] || '0'),
-              purchasePrice: parseFloat(row['Purchase Price (₹)'] || '0'),
-              taxRate: parseFloat(row['Tax Rate (%)'] || '0'),
-              openingStock: parseFloat(row['Opening Stock'] || '0'),
-              lowStockAlertLimit: parseFloat(row['Low Stock Alert Limit'] || '0'),
-              unit: row['Unit (e.g. pcs, kg)']?.trim() || 'pcs',
-              stockByGodown: [] // Initially empty, could be extended later
-            });
-            successCount++;
-          } catch (e: unknown) {
-            failCount++;
-            const errorMsg = e instanceof Error ? e.message : String(e);
-            newErrors.push(`Row ${i + 2}: Failed to import ${name}. ${errorMsg}`);
-          }
-        }
-
-        if (successCount > 0) {
-          addNotification(`Successfully imported ${successCount} items.`, 'success');
-        }
-        if (failCount > 0) {
-          setErrors(newErrors);
-          addNotification(`Failed to import ${failCount} items. Check errors below.`, 'warning');
-        }
-
-        if (failCount === 0) {
-          router.push('/inventory');
-        }
-        setIsProcessing(false);
+    for (let i = 0; i < importRows.length; i++) {
+      const row = importRows[i];
+      if (!row.name) {
+        failCount++;
+        newErrors.push(`Row ${i + 1}: Item Name is required.`);
+        continue;
       }
-    });
+
+      try {
+        await addItem({
+          name: row.name,
+          type: row.type,
+          description: 'Imported Item',
+          salePrice: row.salePrice,
+          purchasePrice: row.purchasePrice,
+          taxRate: row.taxRate,
+          openingStock: row.openingStock,
+          lowStockAlertLimit: row.lowStockAlertLimit,
+          unit: row.unit,
+          stockByGodown: []
+        });
+        successCount++;
+      } catch (e: unknown) {
+        failCount++;
+        const errorMsg = e instanceof Error ? e.message : String(e);
+        newErrors.push(`Row ${i + 1}: Failed to import ${row.name}. ${errorMsg}`);
+      }
+    }
+
+    if (successCount > 0) {
+      addNotification(`Successfully imported ${successCount} items to inventory!`, 'success');
+    }
+    if (failCount > 0) {
+      setErrors(newErrors);
+      addNotification(`Failed to import ${failCount} items. Check errors below.`, 'warning');
+    }
+
+    if (failCount === 0) {
+      router.push('/inventory');
+    }
+    setIsProcessing(false);
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-24">
+    <div className="max-w-5xl mx-auto space-y-6 pb-24 pt-4">
       <div className="flex items-center gap-4">
         <Link
           href="/inventory"
@@ -151,42 +262,109 @@ export default function ImportItemsPage() {
             <span className="w-8 h-8 rounded-lg bg-[#00FFA3]/10 flex items-center justify-center">
               <Upload className="w-4 h-4 text-[#00FFA3]" />
             </span>
-            Import Items via CSV
+            Import Items (CSV, Excel, PDF & Images)
           </h1>
+          <p className="text-xs text-slate-400 mt-0.5">Import bulk products using Excel/CSV spreadsheets or AI document scanning</p>
+        </div>
+      </div>
+
+      {/* Support Format Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="bg-[#111] p-4 rounded-xl border border-white/5 flex items-center gap-3">
+          <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-lg">
+            <FileSpreadsheet className="w-5 h-5" />
+          </div>
+          <div>
+            <h4 className="text-xs font-bold text-white uppercase">Excel (.xlsx/.xls)</h4>
+            <p className="text-[11px] text-slate-400">Spreadsheet table</p>
+          </div>
+        </div>
+
+        <div className="bg-[#111] p-4 rounded-xl border border-white/5 flex items-center gap-3">
+          <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg">
+            <FileText className="w-5 h-5" />
+          </div>
+          <div>
+            <h4 className="text-xs font-bold text-white uppercase">CSV Format</h4>
+            <p className="text-[11px] text-slate-400">Standard CSV file</p>
+          </div>
+        </div>
+
+        <div className="bg-[#111] p-4 rounded-xl border border-white/5 flex items-center gap-3">
+          <div className="p-2 bg-purple-500/10 text-purple-400 rounded-lg">
+            <FileText className="w-5 h-5" />
+          </div>
+          <div>
+            <h4 className="text-xs font-bold text-white uppercase">PDF Catalogs</h4>
+            <p className="text-[11px] text-slate-400">AI text extraction</p>
+          </div>
+        </div>
+
+        <div className="bg-[#111] p-4 rounded-xl border border-white/5 flex items-center gap-3">
+          <div className="p-2 bg-amber-500/10 text-amber-400 rounded-lg">
+            <ImageIcon className="w-5 h-5" />
+          </div>
+          <div>
+            <h4 className="text-xs font-bold text-white uppercase">Bill / Product Image</h4>
+            <p className="text-[11px] text-slate-400">AI Vision OCR scan</p>
+          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Step 1 */}
-        <div className="bg-[#111] p-6 rounded-2xl shadow-sm border border-white/10 flex flex-col items-center justify-center text-center space-y-4">
-          <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-500">
-            <FileText className="w-6 h-6" />
+        {/* Download Template */}
+        <div className="bg-[#111] p-6 rounded-2xl shadow-sm border border-white/10 flex flex-col justify-between space-y-4">
+          <div className="space-y-2">
+            <h3 className="font-bold text-white text-base flex items-center gap-2">
+              <Download className="w-4 h-4 text-blue-400" /> Option A: Download Template
+            </h3>
+            <p className="text-slate-400 text-xs leading-relaxed">
+              Download our ready-to-use CSV template for bulk editing in Microsoft Excel or Google Sheets.
+            </p>
           </div>
-          <div>
-            <h3 className="font-bold text-white text-lg">Step 1: Download Template</h3>
-            <p className="text-slate-400 text-sm mt-1 mb-4">Download the strict CSV template format. Do not change the column headers.</p>
-            <button 
-              onClick={handleDownloadTemplate}
-              className="px-6 py-2.5 bg-white/5 border border-white/10 hover:bg-white/10 text-white rounded-lg font-semibold text-sm transition-colors flex items-center gap-2 mx-auto"
-            >
-              <Download className="w-4 h-4" /> Download Template
-            </button>
-          </div>
+          <button 
+            onClick={handleDownloadTemplate}
+            className="w-full py-2.5 bg-white/5 border border-white/10 hover:bg-white/10 text-white rounded-xl font-semibold text-xs transition-colors flex items-center justify-center gap-2"
+          >
+            <Download className="w-4 h-4" /> Download Sample CSV Template
+          </button>
         </div>
 
-        {/* Step 2 */}
-        <div className="bg-[#111] p-6 rounded-2xl shadow-sm border border-white/10 flex flex-col items-center justify-center text-center space-y-4">
-          <div className="w-12 h-12 rounded-full bg-[#00FFA3]/10 flex items-center justify-center text-[#00FFA3]">
-            <Upload className="w-6 h-6" />
+        {/* Upload File */}
+        <div className="bg-[#111] p-6 rounded-2xl shadow-sm border border-white/10 flex flex-col justify-between space-y-4">
+          <div className="space-y-2">
+            <h3 className="font-bold text-white text-base flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#00FFA3]" /> Option B: Upload Document / File
+            </h3>
+            <p className="text-slate-400 text-xs leading-relaxed">
+              Select any Excel (`.xlsx`), CSV (`.csv`), PDF (`.pdf`), or Image (`.jpg`/`.png`) to auto-parse products.
+            </p>
           </div>
-          <div className="w-full">
-            <h3 className="font-bold text-white text-lg">Step 2: Upload CSV</h3>
-            <p className="text-slate-400 text-sm mt-1 mb-4">Upload the filled CSV file to import items.</p>
-            
-            <label className="cursor-pointer px-6 py-2.5 bg-[#00FFA3] hover:bg-[#00ffa3]/90 text-black rounded-lg font-semibold text-sm transition-colors flex items-center gap-2 mx-auto w-fit">
-              <Upload className="w-4 h-4" /> {file ? file.name : 'Select CSV File'}
-              <input type="file" accept=".csv" className="hidden" onChange={handleFileChange} />
-            </label>
+          <div>
+            <input 
+              type="file" 
+              ref={fileInputRef}
+              accept=".csv,.xlsx,.xls,.pdf,image/*" 
+              className="hidden" 
+              onChange={handleFileSelect} 
+            />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isAnalyzingAI}
+              className="w-full py-2.5 bg-[#00FFA3] hover:bg-[#00ffa3]/90 text-black font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(0,234,119,0.2)] disabled:opacity-50 cursor-pointer"
+            >
+              {isAnalyzingAI ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Analyzing File with AI OCR...
+                </>
+              ) : (
+                <>
+                  <Upload className="w-4 h-4" />
+                  {file ? `Change File (${file.name})` : 'Choose File (Excel, CSV, PDF, Image)'}
+                </>
+              )}
+            </button>
           </div>
         </div>
       </div>
@@ -194,56 +372,73 @@ export default function ImportItemsPage() {
       {/* Errors */}
       {errors.length > 0 && (
         <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4">
-          <h4 className="flex items-center gap-2 text-red-500 font-bold mb-2">
+          <h4 className="flex items-center gap-2 text-red-500 font-bold mb-2 text-sm">
             <AlertCircle className="w-4 h-4" /> Import Errors
           </h4>
-          <ul className="list-disc list-inside text-sm text-red-400 space-y-1">
-            {errors.slice(0, 10).map((err, idx) => (
+          <ul className="list-disc list-inside text-xs text-red-400 space-y-1">
+            {errors.map((err, idx) => (
               <li key={idx}>{err}</li>
             ))}
-            {errors.length > 10 && <li>...and {errors.length - 10} more errors.</li>}
           </ul>
         </div>
       )}
 
-      {/* Preview */}
-      {previewData.length > 0 && errors.length === 0 && (
+      {/* Interactive Preview Table */}
+      {importRows.length > 0 && (
         <div className="bg-[#111] rounded-2xl shadow-sm border border-white/10 overflow-hidden">
-          <div className="p-4 border-b border-white/10 bg-[#0a0a0a] flex justify-between items-center">
-            <h3 className="font-bold text-white text-sm">Data Preview (First 5 Rows)</h3>
+          <div className="p-4 border-b border-white/10 bg-[#0a0a0a] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-white text-sm flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Parsed Items Ready for Import ({importRows.length})
+              </h3>
+              <p className="text-[11px] text-slate-400">Review products extracted from your file before saving to database</p>
+            </div>
+            <button
+              onClick={handleImport}
+              disabled={isProcessing}
+              className="px-5 py-2 bg-[#00FFA3] hover:bg-[#00ffa3]/90 text-black font-bold text-xs rounded-xl transition-all flex items-center gap-2 disabled:opacity-50 shadow-[0_0_15px_rgba(0,234,119,0.2)]"
+            >
+              {isProcessing ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Importing to Database...
+                </>
+              ) : (
+                <>
+                  Confirm Import ({importRows.length} Items)
+                </>
+              )}
+            </button>
           </div>
-          <div className="overflow-x-auto p-4">
-            <table className="w-full text-left text-sm text-slate-300">
-              <thead className="text-xs uppercase text-slate-500 border-b border-white/10">
+          <div className="overflow-x-auto p-4 max-h-[350px]">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="text-[11px] uppercase text-slate-500 border-b border-white/10 sticky top-0 bg-[#111]">
                 <tr>
+                  <th className="pb-2 pr-4">#</th>
                   <th className="pb-2 pr-4">Item Name</th>
                   <th className="pb-2 pr-4">Type</th>
-                  <th className="pb-2 pr-4">Sale P.</th>
-                  <th className="pb-2 pr-4">Purc P.</th>
-                  <th className="pb-2 pr-4">Tax %</th>
+                  <th className="pb-2 pr-4">Sale Price</th>
+                  <th className="pb-2 pr-4">Purchase Price</th>
+                  <th className="pb-2 pr-4">GST %</th>
+                  <th className="pb-2 pr-4">Stock</th>
+                  <th className="pb-2 pr-4">Unit</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/5">
-                {previewData.map((row, idx) => (
-                  <tr key={idx}>
-                    <td className="py-2 pr-4">{row['Item Name (Required)']}</td>
-                    <td className="py-2 pr-4">{row['Type (product/service)']}</td>
-                    <td className="py-2 pr-4">₹{row['Sale Price (₹)']}</td>
-                    <td className="py-2 pr-4">₹{row['Purchase Price (₹)']}</td>
-                    <td className="py-2 pr-4">{row['Tax Rate (%)']}%</td>
+              <tbody className="divide-y divide-white/5 font-medium">
+                {importRows.map((row, idx) => (
+                  <tr key={idx} className="hover:bg-white/[0.02]">
+                    <td className="py-2.5 pr-4 text-slate-500">{idx + 1}</td>
+                    <td className="py-2.5 pr-4 text-white font-bold">{row.name}</td>
+                    <td className="py-2.5 pr-4 capitalize">{row.type}</td>
+                    <td className="py-2.5 pr-4 text-emerald-400 font-semibold">₹{row.salePrice}</td>
+                    <td className="py-2.5 pr-4">₹{row.purchasePrice}</td>
+                    <td className="py-2.5 pr-4">{row.taxRate}%</td>
+                    <td className="py-2.5 pr-4">{row.openingStock}</td>
+                    <td className="py-2.5 pr-4 uppercase">{row.unit}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
-          <div className="p-4 border-t border-white/10 bg-[#0a0a0a] flex justify-end">
-             <button
-               onClick={handleImport}
-               disabled={isProcessing}
-               className="px-6 py-2.5 bg-[#00FFA3] hover:bg-[#00ffa3]/90 text-black font-bold rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50"
-             >
-               {isProcessing ? 'Importing...' : 'Confirm Import'}
-             </button>
           </div>
         </div>
       )}
