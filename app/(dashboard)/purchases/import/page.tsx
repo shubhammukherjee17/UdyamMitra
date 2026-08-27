@@ -8,6 +8,7 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { ArrowLeft, UploadCloud, FileText, Zap, Camera, Loader2, Image as ImageIcon } from 'lucide-react';
 import Link from 'next/link';
+import { parseSafeJSON } from '@/lib/utils';
 
 interface ScannedInvoiceItem {
   name?: string;
@@ -86,15 +87,7 @@ export default function AIImportPurchasesPage() {
       }
 
       const data = await res.json();
-      let parsedData;
-      try {
-        const rawText = data.result || '{}';
-        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-        parsedData = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
-      } catch (e) {
-        console.error("Parse error:", data.result, e);
-        throw new Error("Failed to parse AI response into structured invoice format");
-      }
+      const parsedData = parseSafeJSON<ScannedInvoice>(data.result);
 
       // Convert AI output to Draft Invoice
       await createDraftInvoice(parsedData);

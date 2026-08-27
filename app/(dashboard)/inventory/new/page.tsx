@@ -7,6 +7,7 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Item } from '@/types';
 import { ArrowLeft, Save, Sparkles, Loader2, Camera } from 'lucide-react';
+import { parseSafeJSON } from '@/lib/utils';
 
 export default function NewInventoryItemPage() {
   const router = useRouter();
@@ -57,14 +58,7 @@ export default function NewInventoryItemPage() {
           }
 
           if (data.result) {
-            let parsed: Record<string, any> = {};
-            try {
-              const rawText = data.result;
-              const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-              parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
-            } catch (err) {
-              console.error("Parse error:", err);
-            }
+            const parsed = parseSafeJSON<Record<string, any>>(data.result);
 
             if (parsed.name) setValue('name', parsed.name);
             if (parsed.description) setValue('description', parsed.description);

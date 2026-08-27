@@ -10,6 +10,7 @@ import { ArrowLeft, Plus, Trash2, Save, Sparkles, Loader2, ImagePlus } from 'luc
 import { format } from 'date-fns';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { parseSafeJSON } from '@/lib/utils';
 
 type InvoiceFormData = {
   partyId: string;
@@ -153,14 +154,7 @@ export default function NewPurchasePage() {
           }
           
           if (data.result) {
-            let parsed: Record<string, any> = {};
-            try {
-              const rawText = data.result;
-              const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-              parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
-            } catch (e) {
-              console.error("JSON parsing error:", e);
-            }
+            const parsed = parseSafeJSON<Record<string, any>>(data.result);
 
             if (parsed.vendorName) {
               setValue('partyId', 'walk-in');
