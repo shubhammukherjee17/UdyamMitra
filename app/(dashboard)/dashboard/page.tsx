@@ -370,11 +370,11 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         {/* Net Liquidity Card (Span 2) */}
-        <div className="lg:col-span-2 bg-[#111310] rounded-2xl p-8 border border-white/[0.08] shadow-lg relative overflow-hidden group">
+        <div className="lg:col-span-2 bg-[#111310] rounded-2xl p-5 sm:p-8 border border-white/[0.08] shadow-lg relative overflow-hidden group">
           <div className="flex justify-between items-start">
-            <div className="space-y-1 z-10">
+            <div className="space-y-1 z-10 max-w-full overflow-hidden">
               <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-[#9A9C97]">Net Liquidity</p>
-              <h2 className="text-5xl font-semibold tracking-tight text-white flex items-center tabular-nums">
+              <h2 className="text-2xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white flex items-center tabular-nums overflow-hidden max-w-full truncate">
                 <span>₹</span><NumberFlow value={totalLiquidity} format={{ notation: 'standard', maximumFractionDigits: 2 }} />
               </h2>
             </div>
@@ -410,7 +410,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Predictive Analysis Card */}
-        <div className="col-span-1 bg-[#111310] rounded-2xl p-8 border border-white/[0.08] shadow-lg flex flex-col relative overflow-hidden">
+        <div className="col-span-1 bg-[#111310] rounded-2xl p-5 sm:p-8 border border-white/[0.08] shadow-lg flex flex-col relative overflow-hidden">
           <div className="flex items-center gap-2 mb-6">
             <Sparkles className="w-5 h-5 text-[#33D17A]" />
             <h3 className="text-base font-heading font-bold text-white">Predictive Analysis</h3>
@@ -444,7 +444,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <p className="text-[10px] uppercase font-semibold font-mono text-[#54D68C] tracking-[0.15em]">{periodIncomeLabel}</p>
-            <p className="text-2xl font-bold text-white mt-1 flex items-center tabular-nums">
+            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
               <span>₹</span><NumberFlow value={periodIncome} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
@@ -457,7 +457,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Daily Revenue (Today)</p>
-            <p className="text-2xl font-bold text-white mt-1 flex items-center tabular-nums">
+            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
               <span>₹</span><NumberFlow value={todayRevenue} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
@@ -470,7 +470,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Expenses ({timeframe === 'all_time' ? 'All Time' : 'Period'})</p>
-            <p className="text-2xl font-bold text-white mt-1 flex items-center tabular-nums">
+            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
               <span>₹</span><NumberFlow value={totalExpenseMonth} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
