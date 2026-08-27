@@ -312,16 +312,6 @@ export default function DashboardPage() {
                 </span>
               )}
             </div>
-
-            {/* Logout Button */}
-            <button
-              onClick={logout}
-              className="flex items-center gap-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-[0.98]"
-              title="Logout from dashboard"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Logout</span>
-            </button>
           </div>
         </div>
       </div>
