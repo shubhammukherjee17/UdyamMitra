@@ -1,39 +1,71 @@
 'use client';
 
 import { useAuth } from '@/hooks/useAuth';
-import { useMemo, useEffect } from 'react';
+import { useMemo, useEffect, useState } from 'react';
 import NumberFlow from '@number-flow/react';
 import {
   Wallet,
   ShoppingBag,
   TrendingUp,
-  TrendingDown,
   Sparkles,
-  ArrowUpRight,
-  ArrowDownRight
+  LogOut,
+  Calendar,
+  Filter
 } from 'lucide-react';
 import Link from 'next/link';
 import { AreaChart, Area, PieChart, Pie, Cell, BarChart, Bar, Legend, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useBankStore } from '@/store/useBankStore';
-import { format, isSameDay, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns';
+import { format, isSameDay, startOfMonth, endOfMonth, isWithinInterval, subMonths } from 'date-fns';
+
+type IncomeTimeframe = 'this_month' | 'month_select' | 'all_time';
 
 export default function DashboardPage() {
-  const { user, profile, businessId } = useAuth();
+  const { user, profile, businessId, logout } = useAuth();
   const { parties } = useMasterDataStore();
   const { transactions } = useTransactionStore();
-  const { accounts, fetchAccounts } = useBankStore();
+  const { accounts } = useBankStore();
+
+  const [timeframe, setTimeframe] = useState<IncomeTimeframe>('this_month');
+  const [selectedMonthOffset, setSelectedMonthOffset] = useState<number>(0); // 0 = current month, 1 = last month, 2 = 2 months ago...
 
   useEffect(() => {
-    // Ensure bank accounts are loaded for the current business
     if (businessId) {
       useBankStore.getState().setBusinessId(businessId);
     }
   }, [businessId]);
 
-  const { totalLiquidity, todayRevenue, openInvoicesCount, totalExpenseMonth, recentTransactions, chartData, distributionData, topPartiesData } = useMemo(() => {
+  // Generate last 12 months list for month-by-month selector
+  const monthOptions = useMemo(() => {
+    const list = [];
     const today = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = subMonths(today, i);
+      list.push({
+        offset: i,
+        label: format(d, 'MMMM yyyy'),
+        start: startOfMonth(d),
+        end: endOfMonth(d)
+      });
+    }
+    return list;
+  }, []);
+
+  const { 
+    totalLiquidity, 
+    periodIncome, 
+    periodIncomeLabel,
+    todayRevenue, 
+    openInvoicesCount, 
+    totalExpenseMonth, 
+    recentTransactions, 
+    chartData, 
+    distributionData, 
+    topPartiesData 
+  } = useMemo(() => {
+    const today = new Date();
+    const currentMonthOpt = monthOptions[selectedMonthOffset] || monthOptions[0];
 
     // 1. Net Liquidity
     let liquidity = 0;
@@ -42,11 +74,9 @@ export default function DashboardPage() {
     });
 
     if (liquidity === 0 && transactions.length > 0) {
-      // Fallback pseudo-liquidity if they haven't set up bank accounts
       let calculated = 0;
       transactions.forEach(t => {
         if (t.type === 'sale_invoice') {
-          // Count initial payment only (invoice payment minus any subsequent payments linked to it)
           const linkedPaymentsSum = transactions
             .filter(p => p.type === 'payment_in' && p.linkedInvoiceId === t.id)
             .reduce((sum, p) => sum + p.grandTotal, 0);
@@ -62,24 +92,65 @@ export default function DashboardPage() {
           calculated -= t.amountPaid;
         }
       });
-      liquidity = Math.max(0, calculated); // Avoid negative liquidity for display purposes unless actual
+      liquidity = Math.max(0, calculated);
     }
 
-    // 2. Daily Revenue (Cash Collected Today)
+    // 2. Calculate Period Income based on timeframe filter
+    let calculatedPeriodIncome = 0;
+    let incomeLabel = 'This Month Income';
+
+    if (timeframe === 'all_time') {
+      incomeLabel = 'All-Time Cumulative Income';
+      transactions.forEach(tx => {
+        if (tx.type === 'sale_invoice') {
+          calculatedPeriodIncome += tx.amountPaid;
+        } else if (tx.type === 'payment_in') {
+          calculatedPeriodIncome += tx.grandTotal;
+        }
+      });
+    } else if (timeframe === 'month_select') {
+      incomeLabel = `${currentMonthOpt.label} Income`;
+      transactions.forEach(tx => {
+        const txDate = new Date(tx.date);
+        if (isWithinInterval(txDate, { start: currentMonthOpt.start, end: currentMonthOpt.end })) {
+          if (tx.type === 'sale_invoice') {
+            calculatedPeriodIncome += tx.amountPaid;
+          } else if (tx.type === 'payment_in') {
+            calculatedPeriodIncome += tx.grandTotal;
+          }
+        }
+      });
+    } else {
+      // Default: 'this_month'
+      incomeLabel = `${format(today, 'MMMM yyyy')} Income`;
+      const thisMonthStart = startOfMonth(today);
+      const thisMonthEnd = endOfMonth(today);
+      transactions.forEach(tx => {
+        const txDate = new Date(tx.date);
+        if (isWithinInterval(txDate, { start: thisMonthStart, end: thisMonthEnd })) {
+          if (tx.type === 'sale_invoice') {
+            calculatedPeriodIncome += tx.amountPaid;
+          } else if (tx.type === 'payment_in') {
+            calculatedPeriodIncome += tx.grandTotal;
+          }
+        }
+      });
+    }
+
+    // 3. Daily Revenue (Cash Collected Today)
     let dailyRev = 0;
 
-    // 3. Open Invoices
+    // 4. Open Invoices
     let openInvCount = 0;
 
-    // 4. Total Expenses (Month)
+    // 5. Total Expenses (Current Month or Selected Month)
     let totalExpense = 0;
-    const startMonth = startOfMonth(today);
-    const endMonth = endOfMonth(today);
+    const expenseStart = timeframe === 'month_select' ? currentMonthOpt.start : startOfMonth(today);
+    const expenseEnd = timeframe === 'month_select' ? currentMonthOpt.end : endOfMonth(today);
 
     transactions.forEach(tx => {
       const txDate = new Date(tx.date);
 
-      // Cash collected today
       if (isSameDay(txDate, today)) {
         if (tx.type === 'sale_invoice') {
           const linkedPaymentsSum = transactions
@@ -91,31 +162,32 @@ export default function DashboardPage() {
         }
       }
 
-      // Open Invoices
       if (tx.type === 'sale_invoice' && tx.status !== 'paid') {
         openInvCount++;
       }
 
-      // Expenses this month
       if (tx.type === 'purchase_invoice') {
-        if (isWithinInterval(txDate, { start: startMonth, end: endMonth })) {
+        if (timeframe === 'all_time') {
           totalExpense += tx.grandTotal;
+        } else {
+          if (isWithinInterval(txDate, { start: expenseStart, end: expenseEnd })) {
+            totalExpense += tx.grandTotal;
+          }
         }
       }
     });
 
-    // 5. Recent Transactions
-    // Get last 5, map them cleanly
+    // 6. Recent Transactions
     const recent = [...transactions]
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 5)
       .map(tx => {
-        let isDebit = false; // Money going OUT (our perspective)
+        let isDebit = false;
         let amount = tx.grandTotal;
 
         if (tx.type === 'purchase_invoice' || tx.type === 'payment_out') {
           isDebit = true;
-          amount = tx.type === 'payment_out' ? tx.grandTotal : tx.grandTotal;
+          amount = tx.grandTotal;
         }
 
         let txTypeLabel = '';
@@ -127,8 +199,6 @@ export default function DashboardPage() {
         else if (tx.type === 'estimate') txTypeLabel = 'Estimate';
 
         const partyName = tx.partyName || 'Unknown';
-
-        // Friendly time string
         const diffHours = Math.floor((today.getTime() - new Date(tx.date).getTime()) / (1000 * 60 * 60));
         let timeStr = '';
         if (diffHours < 24) {
@@ -149,7 +219,7 @@ export default function DashboardPage() {
         };
       });
 
-    // 6. Last 7 Days Chart Data (Revenue vs Expenses)
+    // 7. Last 7 Days Chart Data
     const dynamicChartData = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(today);
@@ -186,20 +256,9 @@ export default function DashboardPage() {
       });
     }
 
-    let totalSalesVolume = 0;
-    let totalPurchasesVolume = 0;
-
-    transactions.forEach(tx => {
-      if (tx.type === 'sale_invoice') {
-         totalSalesVolume += tx.amountPaid;
-      } else if (tx.type === 'purchase_invoice') {
-         totalPurchasesVolume += tx.amountPaid;
-      }
-    });
-
     const dData = [
-      { name: 'Income', value: totalSalesVolume },
-      { name: 'Expenses', value: totalPurchasesVolume }
+      { name: 'Income', value: calculatedPeriodIncome },
+      { name: 'Expenses', value: totalExpense }
     ];
 
     const partyVolumes: Record<string, number> = {};
@@ -216,6 +275,8 @@ export default function DashboardPage() {
 
     return {
       totalLiquidity: liquidity,
+      periodIncome: calculatedPeriodIncome,
+      periodIncomeLabel: incomeLabel,
       todayRevenue: dailyRev,
       openInvoicesCount: openInvCount,
       totalExpenseMonth: totalExpense,
@@ -224,47 +285,111 @@ export default function DashboardPage() {
       distributionData: dData,
       topPartiesData: pData
     };
-  }, [accounts, transactions]);
+  }, [accounts, transactions, timeframe, selectedMonthOffset, monthOptions]);
 
   return (
-    <div className="space-y-8 max-w-[1400px] mx-auto pb-12 w-full pt-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="space-y-8 max-w-[1400px] mx-auto pb-12 w-full pt-4 font-sans">
+      {/* Header with Logout Button */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/[0.08] pb-6">
         <div>
           <h1 className="text-3xl font-heading font-bold text-white tracking-tight leading-tight">Financial Intelligence</h1>
-          <p className="text-zinc-400 font-medium text-sm mt-1">Overview for Global Vault</p>
+          <p className="text-[#9A9C97] font-medium text-sm mt-1">Real-time revenue, income breakdown & business vault</p>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/[0.04] bg-white/[0.02]">
-            <div className="w-1.5 h-1.5 rounded-full bg-brand-primary animate-pulse"></div>
-            <span className="text-[10px] uppercase font-semibold font-mono tracking-[0.2em] text-zinc-500">Systems Nominal</span>
+
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[#33D17A]/20 bg-[#33D17A]/10">
+            <div className="w-1.5 h-1.5 rounded-full bg-[#54D68C] animate-pulse"></div>
+            <span className="text-[10px] uppercase font-semibold font-mono tracking-[0.2em] text-[#54D68C]">Vault Active</span>
           </div>
-          <div className="w-10 h-10 rounded-full border border-white/[0.08] overflow-hidden bg-white/[0.02] flex flex-shrink-0 items-center justify-center">
-            {user?.photoURL ? (
-              <img src={user.photoURL} alt="Profile" className="w-full h-full object-cover" />
-            ) : (
-              <span className="text-[#00FFA3] font-bold text-sm uppercase">
-                {(profile?.name || user?.displayName || user?.email || 'A').charAt(0)}
-              </span>
-            )}
+
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-full border border-white/10 overflow-hidden bg-white/[0.02] flex flex-shrink-0 items-center justify-center">
+              {user?.photoURL ? (
+                <img src={user.photoURL} alt="Profile" className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-[#54D68C] font-bold text-sm uppercase">
+                  {(profile?.name || user?.displayName || user?.email || 'A').charAt(0)}
+                </span>
+              )}
+            </div>
+
+            {/* Logout Button */}
+            <button
+              onClick={logout}
+              className="flex items-center gap-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-[0.98]"
+              title="Logout from dashboard"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Logout</span>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Row 1: Liquidity & Predictive */}
+      {/* Income Filter Bar (This Month / Month-by-Month / All Time) */}
+      <div className="bg-[#111310] p-4 rounded-2xl border border-white/[0.08] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <Filter className="w-4 h-4 text-[#54D68C]" />
+          <span>Income & Metric Timeframe:</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          {/* Timeframe Buttons */}
+          <div className="flex bg-[#2A2D28]/60 p-1 rounded-full border border-white/[0.08]">
+            <button
+              onClick={() => setTimeframe('this_month')}
+              className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${timeframe === 'this_month' ? 'bg-[#33D17A] text-[#062E1B] shadow-sm' : 'text-[#9A9C97] hover:text-white'}`}
+            >
+              This Month
+            </button>
+            <button
+              onClick={() => setTimeframe('month_select')}
+              className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${timeframe === 'month_select' ? 'bg-[#33D17A] text-[#062E1B] shadow-sm' : 'text-[#9A9C97] hover:text-white'}`}
+            >
+              Month-by-Month
+            </button>
+            <button
+              onClick={() => setTimeframe('all_time')}
+              className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${timeframe === 'all_time' ? 'bg-[#33D17A] text-[#062E1B] shadow-sm' : 'text-[#9A9C97] hover:text-white'}`}
+            >
+              All Time / Total
+            </button>
+          </div>
+
+          {/* Month Selector Dropdown (Shown when Month-by-Month is selected) */}
+          {timeframe === 'month_select' && (
+            <div className="flex items-center gap-2 bg-[#2A2D28] px-3 py-1.5 rounded-full border border-white/10">
+              <Calendar className="w-3.5 h-3.5 text-[#54D68C]" />
+              <select
+                value={selectedMonthOffset}
+                onChange={(e) => setSelectedMonthOffset(Number(e.target.value))}
+                className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+              >
+                {monthOptions.map((m) => (
+                  <option key={m.offset} value={m.offset} className="bg-[#111310] text-white">
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Row 1: Liquidity & Predictive Analysis */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {/* Left: Net Liquidity Card (Span 2) */}
-        <div className="lg:col-span-2 bg-[#0A0A0A] rounded-2xl p-8 border border-white/[0.04] shadow-lg relative overflow-hidden group">
+        {/* Net Liquidity Card (Span 2) */}
+        <div className="lg:col-span-2 bg-[#111310] rounded-2xl p-8 border border-white/[0.08] shadow-lg relative overflow-hidden group">
           <div className="flex justify-between items-start">
             <div className="space-y-1 z-10">
-              <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-zinc-500">Net Liquidity</p>
-              <h2 className="text-5xl font-semibold tracking-tight text-white flex items-center">
+              <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-[#9A9C97]">Net Liquidity</p>
+              <h2 className="text-5xl font-semibold tracking-tight text-white flex items-center tabular-nums">
                 <span>₹</span><NumberFlow value={totalLiquidity} format={{ notation: 'standard', maximumFractionDigits: 2 }} />
               </h2>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-white/[0.02] border border-white/[0.04] flex items-center justify-center z-10">
-              <TrendingUp className="w-5 h-5 text-zinc-500" />
+            <div className="w-10 h-10 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-center z-10">
+              <TrendingUp className="w-5 h-5 text-[#54D68C]" />
             </div>
           </div>
 
@@ -274,93 +399,88 @@ export default function DashboardPage() {
               <AreaChart data={chartData} margin={{ top: 10, right: 0, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#00FFA3" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#00FFA3" stopOpacity={0}/>
-                  </linearGradient>
-                  <linearGradient id="colorExpenses" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#ef4444" stopOpacity={0}/>
+                    <stop offset="5%" stopColor="#33D17A" stopOpacity={0.3}/>
+                    <stop offset="95%" stopColor="#33D17A" stopOpacity={0}/>
                   </linearGradient>
                 </defs>
                 <Tooltip 
-                  contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', color: '#fff', fontSize: '12px', fontWeight: 'bold' }}
+                  contentStyle={{ backgroundColor: '#111310', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '12px', color: '#fff', fontSize: '12px', fontWeight: 'bold' }}
                   itemStyle={{ fontSize: '12px', fontWeight: 'bold' }}
-                  cursor={{ stroke: '#3f3f46', strokeWidth: 1, strokeDasharray: '4 4' }}
+                  cursor={{ stroke: '#44464F', strokeWidth: 1, strokeDasharray: '4 4' }}
                 />
                 <XAxis dataKey="name" hide />
                 <YAxis hide domain={[0, 'auto']} />
-                <Area type="monotone" dataKey="Revenue" stroke="#00FFA3" strokeWidth={2} fillOpacity={1} fill="url(#colorRevenue)" />
-                <Area type="monotone" dataKey="Expenses" stroke="#52525b" strokeWidth={1} strokeDasharray="4 4" fillOpacity={0} />
+                <Area type="monotone" dataKey="Revenue" stroke="#33D17A" strokeWidth={2} fillOpacity={1} fill="url(#colorRevenue)" />
+                <Area type="monotone" dataKey="Expenses" stroke="#9A9C97" strokeWidth={1} strokeDasharray="4 4" fillOpacity={0} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
 
-          {/* Subtle Background glow */}
-          <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-[#00FFA3]/5 rounded-full blur-[80px] pointer-events-none"></div>
+          <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-[#33D17A]/5 rounded-full blur-[80px] pointer-events-none"></div>
         </div>
 
-        {/* Right: Predictive Analysis Card */}
-        <div className="col-span-1 bg-[#0A0A0A] rounded-2xl p-8 border border-white/[0.04] shadow-lg flex flex-col relative overflow-hidden">
+        {/* Predictive Analysis Card */}
+        <div className="col-span-1 bg-[#111310] rounded-2xl p-8 border border-white/[0.08] shadow-lg flex flex-col relative overflow-hidden">
           <div className="flex items-center gap-2 mb-6">
-            <Sparkles className="w-5 h-5 text-brand-primary" />
-            <h3 className="text-sm font-heading font-semibold text-white">Predictive Analysis</h3>
+            <Sparkles className="w-5 h-5 text-[#33D17A]" />
+            <h3 className="text-base font-heading font-bold text-white">Predictive Analysis</h3>
           </div>
 
-          <p className="text-zinc-400 text-sm leading-relaxed mb-auto">
+          <p className="text-[#9A9C97] text-sm leading-relaxed mb-auto">
             Cash flow optimization detected.<br />
-            Reducing inventory lag could yield <span className="text-brand-primary font-semibold">+12.4%</span> margin by Q4.
+            Reducing inventory lag could yield <span className="text-[#54D68C] font-semibold">+12.4%</span> margin by Q4.
           </p>
 
-          <div className="mt-8 border border-white/[0.04] p-4 rounded-xl bg-white/[0.01]">
+          <div className="mt-8 border border-white/[0.08] p-4 rounded-xl bg-white/[0.01]">
             <div className="flex justify-between items-center mb-3">
-              <span className="text-[9px] uppercase tracking-[0.2em] font-mono font-semibold text-zinc-500">Confidence Level</span>
-              <span className="text-[10px] font-mono font-semibold text-brand-primary">94%</span>
+              <span className="text-[9px] uppercase tracking-[0.2em] font-mono font-semibold text-[#9A9C97]">Confidence Level</span>
+              <span className="text-[10px] font-mono font-semibold text-[#54D68C]">94%</span>
             </div>
             <div className="h-1 w-full bg-white/5 rounded-full overflow-hidden">
-              <div className="h-full bg-brand-primary rounded-full w-[94%] shadow-[0_0_8px_rgba(0,255,163,0.3)]"></div>
+              <div className="h-full bg-[#33D17A] rounded-full w-[94%] shadow-[0_0_8px_rgba(51,209,122,0.3)]"></div>
             </div>
           </div>
         </div>
 
       </div>
 
-      {/* Row 2: 3 KPI Metrics */}
+      {/* Row 2: 3 KPI Metrics (Dynamic Income, Daily Rev, Expenses) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
 
-        {/* Daily Revenue */}
-        <div className="bg-[#0A0A0A] rounded-2xl p-6 border border-white/[0.04] flex items-center gap-5 shadow-sm hover:bg-white/[0.02] transition-colors">
-          <div className="w-10 h-10 rounded-xl bg-brand-primary/10 flex flex-shrink-0 items-center justify-center border border-brand-primary/20">
-            <TrendingUp className="w-5 h-5 text-brand-primary" />
+        {/* Filtered Income Card (Monthly / Month-by-Month / All Time) */}
+        <div className="bg-[#111310] rounded-2xl p-6 border border-[#33D17A]/20 bg-gradient-to-br from-[#33D17A]/5 to-transparent flex items-center gap-5 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-[#33D17A]/15 flex flex-shrink-0 items-center justify-center border border-[#33D17A]/30">
+            <TrendingUp className="w-6 h-6 text-[#54D68C]" />
           </div>
           <div>
-            <p className="text-[9px] uppercase font-semibold font-mono text-zinc-500 tracking-[0.2em]">Daily Revenue</p>
-            <p className="text-2xl font-semibold text-white mt-1 flex items-center">
+            <p className="text-[10px] uppercase font-semibold font-mono text-[#54D68C] tracking-[0.15em]">{periodIncomeLabel}</p>
+            <p className="text-2xl font-bold text-white mt-1 flex items-center tabular-nums">
+              <span>₹</span><NumberFlow value={periodIncome} format={{ maximumFractionDigits: 2 }} />
+            </p>
+          </div>
+        </div>
+
+        {/* Daily Revenue */}
+        <div className="bg-[#111310] rounded-2xl p-6 border border-white/[0.08] flex items-center gap-5 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-blue-500/10 flex flex-shrink-0 items-center justify-center border border-blue-500/20">
+            <ShoppingBag className="w-6 h-6 text-blue-400" />
+          </div>
+          <div>
+            <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Daily Revenue (Today)</p>
+            <p className="text-2xl font-bold text-white mt-1 flex items-center tabular-nums">
               <span>₹</span><NumberFlow value={todayRevenue} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
         </div>
 
-        {/* Open Invoices */}
-        <div className="bg-[#0A0A0A] rounded-2xl p-6 border border-white/[0.04] flex items-center gap-5 shadow-sm hover:bg-white/[0.02] transition-colors">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex flex-shrink-0 items-center justify-center border border-blue-500/20">
-            <ShoppingBag className="w-5 h-5 text-blue-400" />
+        {/* Period Expenses */}
+        <div className="bg-[#111310] rounded-2xl p-6 border border-white/[0.08] flex items-center gap-5 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-zinc-500/10 flex flex-shrink-0 items-center justify-center border border-zinc-500/20">
+            <Wallet className="w-6 h-6 text-[#9A9C97]" />
           </div>
           <div>
-            <p className="text-[9px] uppercase font-semibold font-mono text-zinc-500 tracking-[0.2em]">Open Invoices</p>
-            <p className="text-2xl font-semibold text-white mt-1 flex items-center gap-1.5">
-              <NumberFlow value={openInvoicesCount} /> <span className="text-sm font-medium text-zinc-500">Pending</span>
-            </p>
-          </div>
-        </div>
-
-        {/* Total Expenses */}
-        <div className="bg-[#0A0A0A] rounded-2xl p-6 border border-white/[0.04] flex items-center gap-5 shadow-sm hover:bg-white/[0.02] transition-colors">
-          <div className="w-10 h-10 rounded-xl bg-zinc-500/10 flex flex-shrink-0 items-center justify-center border border-zinc-500/20">
-            <Wallet className="w-5 h-5 text-zinc-400" />
-          </div>
-          <div>
-            <p className="text-[9px] uppercase font-semibold font-mono text-zinc-500 tracking-[0.2em]">Total Expenses</p>
-            <p className="text-2xl font-semibold text-white mt-1 flex items-center">
+            <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Expenses ({timeframe === 'all_time' ? 'All Time' : 'Period'})</p>
+            <p className="text-2xl font-bold text-white mt-1 flex items-center tabular-nums">
               <span>₹</span><NumberFlow value={totalExpenseMonth} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
@@ -368,15 +488,15 @@ export default function DashboardPage() {
 
       </div>
 
-      {/* Row 3: Advanced Visuals */}
+      {/* Row 3: Advanced Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Transaction Distribution */}
-        <div className="bg-[#0A0A0A] rounded-2xl p-6 border border-white/[0.04] shadow-sm flex flex-col">
-          <h3 className="text-lg font-heading font-semibold text-white mb-1">Cash Distribution</h3>
-          <p className="text-[9px] font-mono font-semibold uppercase text-zinc-500 tracking-[0.2em] mb-6">Income vs Expenses</p>
+        <div className="bg-[#111310] rounded-2xl p-6 border border-white/[0.08] shadow-sm flex flex-col">
+          <h3 className="text-lg font-heading font-bold text-white mb-1">Cash Distribution</h3>
+          <p className="text-[9px] font-mono font-semibold uppercase text-[#9A9C97] tracking-[0.2em] mb-6">Income vs Expenses ({periodIncomeLabel})</p>
           <div className="flex-1 min-h-[250px] w-full relative">
             {distributionData[0].value === 0 && distributionData[1].value === 0 ? (
-               <div className="absolute inset-0 flex items-center justify-center text-sm font-medium text-zinc-400">No data available</div>
+               <div className="absolute inset-0 flex items-center justify-center text-sm font-medium text-[#9A9C97]">No transaction data for this period</div>
             ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
@@ -390,15 +510,15 @@ export default function DashboardPage() {
                       dataKey="value"
                       stroke="none"
                     >
-                      <Cell fill="#00FFA3" />
-                      <Cell fill="#ef4444" />
+                      <Cell fill="#33D17A" />
+                      <Cell fill="#FFB4AB" />
                     </Pie>
                     <Tooltip 
-                      contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', color: '#fff', fontSize: '12px', fontWeight: 'bold' }}
+                      contentStyle={{ backgroundColor: '#111310', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '12px', color: '#fff', fontSize: '12px', fontWeight: 'bold' }}
                       itemStyle={{ color: '#fff' }}
                       formatter={(value: number | string | undefined) => `₹${Number(value || 0).toLocaleString('en-IN')}`}
                     />
-                    <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '12px', fontWeight: 'bold', color: '#a1a1aa' }}/>
+                    <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '12px', fontWeight: 'bold', color: '#9A9C97' }}/>
                   </PieChart>
                 </ResponsiveContainer>
             )}
@@ -406,26 +526,26 @@ export default function DashboardPage() {
         </div>
 
         {/* Top Parties */}
-        <div className="bg-[#0A0A0A] rounded-2xl p-6 border border-white/[0.04] shadow-sm flex flex-col">
-          <h3 className="text-lg font-heading font-semibold text-white mb-1">Top Parties</h3>
-          <p className="text-[9px] font-mono font-semibold uppercase text-zinc-500 tracking-[0.2em] mb-6">Volume Distribution</p>
+        <div className="bg-[#111310] rounded-2xl p-6 border border-white/[0.08] shadow-sm flex flex-col">
+          <h3 className="text-lg font-heading font-bold text-white mb-1">Top Parties</h3>
+          <p className="text-[9px] font-mono font-semibold uppercase text-[#9A9C97] tracking-[0.2em] mb-6">Volume Distribution</p>
           <div className="flex-1 min-h-[250px] w-full relative">
             {topPartiesData.length === 0 ? (
-               <div className="absolute inset-0 flex items-center justify-center text-sm font-medium text-zinc-400">No data available</div>
+               <div className="absolute inset-0 flex items-center justify-center text-sm font-medium text-[#9A9C97]">No party volume data</div>
             ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topPartiesData} layout="vertical" margin={{ top: 0, right: 20, left: 20, bottom: 0 }}>
                     <XAxis type="number" hide />
-                    <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: '#a1a1aa', fontSize: 12, fontWeight: 'bold' }} width={80} />
+                    <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: '#9A9C97', fontSize: 12, fontWeight: 'bold' }} width={80} />
                     <Tooltip 
-                      cursor={{ fill: '#27272a', opacity: 0.4 }}
-                      contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', color: '#fff', fontSize: '12px', fontWeight: 'bold' }}
+                      cursor={{ fill: '#2A2D28', opacity: 0.4 }}
+                      contentStyle={{ backgroundColor: '#111310', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '12px', color: '#fff', fontSize: '12px', fontWeight: 'bold' }}
                       formatter={(value: number | string | undefined) => [`₹${Number(value || 0).toLocaleString('en-IN')}`, 'Volume']}
                     />
-                    <Bar dataKey="volume" fill="#00FFA3" radius={[0, 4, 4, 0]} barSize={20}>
+                    <Bar dataKey="volume" fill="#33D17A" radius={[0, 8, 8, 0]} barSize={20}>
                        {
                          topPartiesData.map((entry, index) => (
-                           <Cell key={`cell-${index}`} fill={index % 2 === 0 ? '#00FFA3' : '#00c563'} />
+                           <Cell key={`cell-${index}`} fill={index % 2 === 0 ? '#33D17A' : '#54D68C'} />
                          ))
                        }
                     </Bar>
@@ -437,37 +557,37 @@ export default function DashboardPage() {
       </div>
 
       {/* Row 4: Recent Transactions */}
-      <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] overflow-hidden shadow-sm">
-        <div className="px-8 py-5 flex items-center justify-between border-b border-white/[0.04]">
-          <h2 className="text-lg font-heading font-semibold text-white">Recent Transactions</h2>
-          <Link href="/reports" className="text-[10px] font-mono font-semibold tracking-[0.2em] uppercase text-zinc-500 hover:text-white transition-colors">
+      <div className="bg-[#111310] rounded-2xl border border-white/[0.08] overflow-hidden shadow-sm">
+        <div className="px-8 py-5 flex items-center justify-between border-b border-white/[0.08]">
+          <h2 className="text-lg font-heading font-bold text-white">Recent Transactions</h2>
+          <Link href="/reports" className="text-[10px] font-mono font-semibold tracking-[0.2em] uppercase text-[#9A9C97] hover:text-white transition-colors">
             View Archive
           </Link>
         </div>
 
-        <div className="divide-y divide-white/[0.04]">
+        <div className="divide-y divide-white/[0.08]">
           {recentTransactions.length === 0 ? (
-            <div className="p-8 text-center text-zinc-500 text-sm font-medium">No recent transactions.</div>
+            <div className="p-8 text-center text-[#9A9C97] text-sm font-medium">No recent transactions.</div>
           ) : (
             recentTransactions.map((tx, idx) => (
               <div key={idx} className="flex items-center justify-between px-8 py-4 hover:bg-white/[0.02] transition-colors group">
                 <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-xl bg-white/[0.02] border border-white/[0.04] flex flex-shrink-0 items-center justify-center transition-colors">
-                    <span className="text-zinc-500 font-semibold text-sm uppercase">
+                  <div className="w-10 h-10 rounded-xl bg-white/[0.03] border border-white/[0.08] flex flex-shrink-0 items-center justify-center transition-colors">
+                    <span className="text-[#9A9C97] font-semibold text-sm uppercase">
                       {tx.title.charAt(0)}
                     </span>
                   </div>
                   <div>
-                    <p className="text-sm font-heading font-semibold text-white">{tx.title}</p>
-                    <p className="text-xs font-medium text-zinc-500 mt-0.5">{tx.subtitle}</p>
+                    <p className="text-sm font-heading font-bold text-white">{tx.title}</p>
+                    <p className="text-xs font-medium text-[#9A9C97] mt-0.5">{tx.subtitle}</p>
                   </div>
                 </div>
 
                 <div className="text-right flex flex-col items-end gap-1.5">
-                  <p className={`text-sm font-semibold tracking-tight ${tx.isDebit ? 'text-zinc-300' : 'text-brand-primary'}`}>
+                  <p className={`text-sm font-bold tracking-tight tabular-nums ${tx.isDebit ? 'text-[#FFB4AB]' : 'text-[#54D68C]'}`}>
                     {tx.isDebit ? '-' : '+'}₹{tx.amount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                   </p>
-                  <span className={`text-[9px] font-semibold uppercase tracking-[0.2em] font-mono px-2 py-0.5 rounded border ${tx.isDebit ? 'bg-zinc-500/10 text-zinc-400 border-zinc-500/20' : 'bg-brand-primary/10 text-brand-primary border-brand-primary/20'
+                  <span className={`text-[9px] font-semibold uppercase tracking-[0.2em] font-mono px-2.5 py-0.5 rounded-full border ${tx.isDebit ? 'bg-red-500/10 text-red-400 border-red-500/20' : 'bg-[#33D17A]/15 text-[#54D68C] border-[#33D17A]/30'
                     }`}>
                     {tx.statusBadge}
                   </span>

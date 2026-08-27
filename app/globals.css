@@ -1,27 +1,140 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Material 3 Expressive - UdyamMitra Design Tokens (Light Scheme) */
+  --md-sys-color-primary: #146C43;
+  --md-sys-color-on-primary: #FFFFFF;
+  --md-sys-color-primary-container: #B7F3CC;
+  --md-sys-color-on-primary-container: #00210E;
+
+  --md-sys-color-secondary: #0B5FFF;
+  --md-sys-color-on-secondary: #FFFFFF;
+  --md-sys-color-secondary-container: #D9E5FF;
+  --md-sys-color-on-secondary-container: #001A43;
+
+  --md-sys-color-tertiary: #FF8A34;
+  --md-sys-color-on-tertiary: #3A1E00;
+  --md-sys-color-tertiary-container: #FFDCB8;
+  --md-sys-color-on-tertiary-container: #301700;
+
+  --md-sys-color-error: #BA1A1A;
+  --md-sys-color-on-error: #FFFFFF;
+  --md-sys-color-error-container: #FFDAD6;
+  --md-sys-color-on-error-container: #410002;
+
+  --md-sys-color-surface: #FBFAFF;
+  --md-sys-color-on-surface: #1A1B21;
+  --md-sys-color-surface-variant: #E1E2EC;
+  --md-sys-color-on-surface-variant: #44464F;
+  --md-sys-color-outline: #75777F;
+  --md-sys-color-outline-variant: #C5C6D0;
+
+  /* Semantic Finance Tokens */
+  --finance-positive: #00A389;
+  --finance-negative: #BA1A1A;
+  --finance-pending: #8F5F00;
+  --finance-pending-bg: #FFE29A;
+
+  /* Expressive Shape Tokens */
+  --md-shape-none: 0px;
+  --md-shape-extra-small: 4px;
+  --md-shape-small: 8px;
+  --md-shape-medium: 16px;
+  --md-shape-large: 24px;
+  --md-shape-extra-large: 28px;
+  --md-shape-full: 9999px;
+
+  /* Typography Variables per text.md */
+  --font-ui: 'Google Sans Flex', 'Google Sans Text', 'Roboto Flex', 'Roboto', 'Noto Sans', 'Noto Sans Devanagari', sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, monospace;
+
+  --background: #FBFAFF;
+  --foreground: #1A1B21;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Material 3 Expressive - UdyamMitra Design Tokens (Dark Scheme) */
+    --md-sys-color-primary: #54D68C;
+    --md-sys-color-on-primary: #062E1B;
+    --md-sys-color-primary-container: rgba(84, 214, 140, 0.16);
+    --md-sys-color-on-primary-container: #EAF6EF;
+
+    --md-sys-color-secondary: #AEC6FF;
+    --md-sys-color-on-secondary: #00306E;
+    --md-sys-color-secondary-container: #00468D;
+    --md-sys-color-on-secondary-container: #D9E5FF;
+
+    --md-sys-color-tertiary: #FFB871;
+    --md-sys-color-on-tertiary: #502400;
+    --md-sys-color-tertiary-container: #723600;
+    --md-sys-color-on-tertiary-container: #FFDCB8;
+
+    --md-sys-color-error: #FFB4AB;
+    --md-sys-color-on-error: #690005;
+    --md-sys-color-error-container: #93000A;
+    --md-sys-color-on-error-container: #FFDAD6;
+
+    --md-sys-color-surface: #111310;
+    --md-sys-color-on-surface: #EAEAE6;
+    --md-sys-color-surface-variant: #2A2D28;
+    --md-sys-color-on-surface-variant: #9A9C97;
+    --md-sys-color-outline: rgba(255, 255, 255, 0.08);
+
+    --finance-positive: #5FDBBF;
+    --finance-negative: #FFB4AB;
+    --finance-pending: #FFDF8F;
+    --finance-pending-bg: #5C4200;
+
+    --background: #111310;
+    --foreground: #EAEAE6;
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-heading: var(--font-manrope), var(--font-inter), sans-serif;
-  --font-mono: var(--font-space-grotesk), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  --color-brand-primary: #00FFA3;
-  --color-brand-secondary: #3B82F6;
-  --color-brand-tertiary: #FFDD67;
-  --color-brand-neutral: #0A0A0A;
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* M3 Roles */
+  --color-primary: var(--md-sys-color-primary);
+  --color-on-primary: var(--md-sys-color-on-primary);
+  --color-primary-container: var(--md-sys-color-primary-container);
+  --color-on-primary-container: var(--md-sys-color-on-primary-container);
+
+  --color-secondary: var(--md-sys-color-secondary);
+  --color-on-secondary: var(--md-sys-color-on-secondary);
+  --color-secondary-container: var(--md-sys-color-secondary-container);
+  --color-on-secondary-container: var(--md-sys-color-on-secondary-container);
+
+  --color-tertiary: var(--md-sys-color-tertiary);
+  --color-on-tertiary: var(--md-sys-color-on-tertiary);
+  --color-tertiary-container: var(--md-sys-color-tertiary-container);
+  --color-on-tertiary-container: var(--md-sys-color-on-tertiary-container);
+
+  --color-error: var(--md-sys-color-error);
+  --color-on-error: var(--md-sys-color-on-error);
+  --color-error-container: var(--md-sys-color-error-container);
+  --color-on-error-container: var(--md-sys-color-on-error-container);
+
+  --color-surface: var(--md-sys-color-surface);
+  --color-on-surface: var(--md-sys-color-on-surface);
+  --color-surface-variant: var(--md-sys-color-surface-variant);
+  --color-on-surface-variant: var(--md-sys-color-on-surface-variant);
+  --color-outline: var(--md-sys-color-outline);
+
+  --color-finance-positive: var(--finance-positive);
+  --color-finance-negative: var(--finance-negative);
+  --color-finance-pending: var(--finance-pending);
+
+  --font-sans: var(--font-ui);
+  --font-heading: 'Google Sans Flex', 'Google Sans Text', var(--font-ui);
+  --font-mono: var(--font-mono);
+
+  /* Brand Compatibility Tokens */
+  --color-brand-primary: #33D17A;
+  --color-brand-secondary: #0B5FFF;
+  --color-brand-tertiary: #FF8A34;
+  --color-brand-neutral: #111310;
 }
 
 html {
@@ -32,7 +145,43 @@ html {
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-ui);
+  font-feature-settings: 'tnum' 0;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Google Sans Flex', 'Google Sans Text', var(--font-ui);
+}
+
+button, input, select, textarea {
+  font-family: 'Google Sans Flex', 'Google Sans Text', var(--font-ui);
+}
+
+/* Expressive Type Scale Classes per text.md Section 3 */
+.display-large { font-size: 57px; line-height: 64px; font-weight: 400; font-variation-settings: 'wght' 400, 'opsz' 57; }
+.display-medium { font-size: 45px; line-height: 52px; font-weight: 450; font-variation-settings: 'wght' 450, 'opsz' 45; }
+.display-small { font-size: 36px; line-height: 44px; font-weight: 450; font-variation-settings: 'wght' 450, 'opsz' 36; }
+.headline-large { font-size: 32px; line-height: 40px; font-weight: 400; font-variation-settings: 'wght' 400, 'opsz' 32; }
+.headline-medium { font-size: 28px; line-height: 36px; font-weight: 400; font-variation-settings: 'wght' 400, 'opsz' 28; }
+.headline-small { font-size: 24px; line-height: 32px; font-weight: 400; font-variation-settings: 'wght' 400, 'opsz' 24; }
+.title-large { font-size: 22px; line-height: 28px; font-weight: 500; font-variation-settings: 'wght' 500, 'opsz' 22; }
+.title-medium { font-size: 16px; line-height: 24px; font-weight: 500; font-variation-settings: 'wght' 500, 'opsz' 16; }
+.title-small { font-size: 14px; line-height: 20px; font-weight: 500; font-variation-settings: 'wght' 500, 'opsz' 14; }
+.label-large-emphasized { font-size: 14px; line-height: 20px; font-weight: 700; font-variation-settings: 'wght' 700, 'opsz' 14; }
+
+.tabular, .tabular-nums {
+  font-family: 'Google Sans Flex', 'Google Sans Text', var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* Expressive Typographic Squeeze on Buttons per text.md Section 5 */
+.btn-label {
+  font-variation-settings: 'wght' 700;
+  transition: font-variation-settings 100ms cubic-bezier(0.2, 0, 0, 1);
+}
+.btn-label:active {
+  font-variation-settings: 'wght' 900;
 }
 
 /* Hide number input spinners globally */
@@ -56,30 +205,29 @@ input[type=number] {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1a231f; 
+  background: rgba(154, 156, 151, 0.3); 
   border-radius: 10px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #00ea77; 
+  background: #33D17A; 
 }
 
-/* For Firefox */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #1a231f transparent;
+  scrollbar-color: rgba(154, 156, 151, 0.3) transparent;
 }
 
-/* Premium landing page utilities */
+/* Glass & Mesh Utilities per M3 Expressive */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(255, 255, 255, 0.03);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .text-gradient {
-  background: linear-gradient(135deg, #00FFA3 0%, #3B82F6 100%);
+  background: linear-gradient(135deg, #33D17A 0%, #0B5FFF 50%, #FF8A34 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -87,10 +235,10 @@ input[type=number] {
 }
 
 .bg-mesh {
-  background-color: #0A0A0A;
+  background-color: var(--md-sys-color-surface);
   background-image: 
-    radial-gradient(at 0% 0%, rgba(0, 255, 163, 0.1) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(59, 130, 246, 0.1) 0px, transparent 50%),
-    radial-gradient(at 100% 100%, rgba(0, 255, 163, 0.1) 0px, transparent 50%),
-    radial-gradient(at 0% 100%, rgba(59, 130, 246, 0.1) 0px, transparent 50%);
+    radial-gradient(at 0% 0%, rgba(51, 209, 122, 0.08) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(11, 95, 255, 0.08) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(255, 138, 52, 0.06) 0px, transparent 50%),
+    radial-gradient(at 0% 100%, rgba(51, 209, 122, 0.08) 0px, transparent 50%);
 }

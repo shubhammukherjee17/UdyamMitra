@@ -44,12 +44,13 @@ const navItems = [
 
 export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
   const pathname = usePathname();
-  const { logout } = useAuth();
+  const { logout, profile } = useAuth();
 
-  // Close sidebar on route change on mobile
   useEffect(() => {
     setIsOpen(false);
   }, [pathname, setIsOpen]);
+
+  const userInitial = profile?.name ? profile.name.charAt(0).toUpperCase() : 'U';
 
   return (
     <>
@@ -61,24 +62,27 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
         />
       )}
 
+      {/* M3 Expressive Navigation Drawer */}
       <div className={cn(
-        "fixed inset-y-0 left-0 z-50 flex h-full w-64 flex-col bg-[#0a0a0a] text-slate-300 border-r border-white/5 shadow-2xl transition-transform duration-300 ease-in-out lg:static lg:translate-x-0",
+        "fixed inset-y-0 left-0 z-50 flex h-full w-64 flex-col bg-[#111310] text-[#EAEAE6] border-r border-white/[0.08] shadow-2xl transition-transform duration-300 ease-in-out lg:static lg:translate-x-0",
         isOpen ? "translate-x-0" : "-translate-x-full"
       )}>
-        <div className="flex h-24 items-center px-6 mt-2">
+        {/* Header */}
+        <div className="flex h-20 items-center px-6 mt-1">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-[8px] flex items-center justify-center shadow-[0_0_20px_rgba(0,255,163,0.1)] overflow-hidden">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center shadow-[0_0_20px_rgba(51,209,122,0.15)] overflow-hidden bg-[#33D17A]/10 border border-[#33D17A]/20">
                <Image src={logo} alt="UdyamMitra" width={32} height={32} className="object-cover" />
             </div>
             <div className="flex flex-col">
-              <span className="font-heading font-bold text-xl tracking-tight text-white leading-tight">UdyamMitra Pro</span>
-              <span className="font-mono text-[9px] uppercase tracking-widest text-[#00FFA3] font-bold mt-0.5">Enterprise Vault</span>
+              <span className="font-heading font-bold text-lg tracking-tight text-white leading-tight">UdyamMitra</span>
+              <span className="font-mono text-[9px] uppercase tracking-widest text-[#54D68C] font-bold mt-0.5">MSME Enterprise</span>
             </div>
           </div>
         </div>
 
+        {/* Navigation Items (M3 Expressive Pill-shaped active state & 48dp touch targets) */}
         <div className="flex-1 overflow-y-auto py-2 layout-scrollbar">
-          <nav className="space-y-1.5 px-3">
+          <nav className="space-y-1 px-3">
             {navItems.map((item) => {
               const exactMatch = pathname === item.href || (pathname === '/' && item.name === 'Home');
               const partialMatch = pathname.startsWith(item.href + '/') && item.name !== 'Home';
@@ -90,44 +94,61 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
                   key={item.name}
                   href={item.href}
                   className={cn(
-                    "group relative flex items-center gap-3 rounded-lg px-4 py-2.5 text-[13px] font-heading font-semibold transition-all duration-200 overflow-hidden",
+                    "flex items-center gap-3.5 rounded-full px-4 py-3 min-h-[48px] text-[14px] font-heading transition-all duration-200",
                     isActive
-                      ? "bg-[#111] text-white"
-                      : "text-zinc-500 hover:text-white"
+                      ? "bg-[#33D17A]/15 text-[#54D68C] font-bold shadow-sm"
+                      : "text-[#9A9C97] font-medium hover:text-[#EAEAE6] hover:bg-white/[0.05]"
                   )}
                 >
-                  {isActive && (
-                    <div className="absolute left-0 top-[20%] bottom-[20%] w-[3px] bg-brand-primary rounded-r-md shadow-[0_0_8px_rgba(0,255,163,0.8)]"></div>
-                  )}
                   <item.icon className={cn(
-                    "h-[18px] w-[18px] flex-shrink-0 transition-colors",
-                    isActive ? "text-brand-primary" : "text-zinc-500 group-hover:text-zinc-400"
+                    "h-5 w-5 flex-shrink-0 transition-colors",
+                    isActive ? "text-[#54D68C]" : "text-[#9A9C97] group-hover:text-[#EAEAE6]"
                   )} strokeWidth={isActive ? 2.5 : 2} />
-                  {item.name}
+                  <span>{item.name}</span>
                 </Link>
               )
             })}
           </nav>
         </div>
 
-        <div className="p-4 space-y-6">
+        {/* Action & Utility Group */}
+        <div className="p-4 space-y-4">
+          {/* M3 Expressive Filled Primary Action Button */}
           <Link
             href="/sales/new"
-            className="flex w-full items-center justify-center gap-2 bg-white/[0.04] text-white font-heading font-medium px-4 py-2.5 rounded-xl border border-white/[0.08] hover:bg-white/[0.08] transition-all active:scale-[0.98] mt-2 group"
+            className="flex w-full items-center justify-center gap-2 bg-[#33D17A] text-[#062E1B] font-heading font-bold text-sm px-4 py-3 rounded-full hover:bg-[#33D17A]/90 transition-all active:scale-[0.98] shadow-md group min-h-[48px]"
           >
-            <Plus className="h-4 w-4 text-brand-primary group-hover:scale-110 transition-transform" strokeWidth={3} /> New Transaction
+            <Plus className="h-4 w-4 stroke-[3] group-hover:scale-110 transition-transform" />
+            <span>New Transaction</span>
           </Link>
 
-          <div className="flex flex-col gap-3 px-4 pb-4">
-            <Link href="/settings" className="flex items-center gap-3 text-[13px] font-medium text-zinc-500 hover:text-white transition-colors">
-              <Settings className="w-4 h-4 text-zinc-600" /> Settings
+          {/* M3 Hairline Divider & Utility Group */}
+          <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-2 px-2">
+            <Link href="/settings" className="flex items-center gap-3 py-2 px-3 rounded-full text-[13px] font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05] transition-colors">
+              <Settings className="w-4 h-4 text-[#9A9C97]" />
+              <span>Settings</span>
             </Link>
-            <Link href="/support" className="flex items-center gap-3 text-[13px] font-medium text-zinc-500 hover:text-white transition-colors">
-              <HelpCircle className="w-4 h-4 text-zinc-600" /> Support
+            <Link href="/support" className="flex items-center gap-3 py-2 px-3 rounded-full text-[13px] font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05] transition-colors">
+              <HelpCircle className="w-4 h-4 text-[#9A9C97]" />
+              <span>Support</span>
             </Link>
-            <button onClick={logout} className="flex items-center gap-3 text-[13px] font-medium text-zinc-500 hover:text-red-500 group transition-colors mt-1 w-full text-left">
-              <LogOut className="w-4 h-4 text-zinc-600 group-hover:text-red-500 transition-colors" /> Logout
-            </button>
+
+            {/* Logout Row with Avatar Tint Circle per Section 12 */}
+            <div className="flex items-center justify-between pt-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-full bg-[#723600]/40 text-[#FFB871] border border-[#FF8A34]/30 flex items-center justify-center text-xs font-bold">
+                  {userInitial}
+                </div>
+                <span className="text-xs font-medium text-[#9A9C97] truncate max-w-[100px]">{profile?.name || 'User'}</span>
+              </div>
+              <button 
+                onClick={logout} 
+                className="p-2 text-[#9A9C97] hover:text-red-400 hover:bg-red-500/10 rounded-full transition-colors"
+                title="Logout"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
