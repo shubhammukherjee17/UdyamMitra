@@ -23,7 +23,7 @@ type ExpenseFormData = {
 
 export default function ExpensesPage() {
   const { businessId } = useAuth();
-  const { expenses, categories, isLoading, setBusinessId, addExpense, deleteExpense } = useExpenseStore();
+  const { expenses, categories, isLoading, setBusinessId, addExpense, deleteExpense, clearAllExpenses } = useExpenseStore();
   const { items, setBusinessId: setMasterBusinessId } = useMasterDataStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [isSlideOverOpen, setIsSlideOverOpen] = useState(false);
@@ -123,6 +123,22 @@ export default function ExpensesPage() {
     }
   };
 
+  const handleClearAll = async () => {
+    if (expenses.length === 0) return;
+    if (confirm("Are you sure you want to remove ALL expenses? This action cannot be undone.")) {
+      setIsSubmitting(true);
+      try {
+        await clearAllExpenses();
+        useNotificationStore.getState().addNotification('All expenses removed successfully', 'success');
+      } catch (error) {
+        console.error(error);
+        useNotificationStore.getState().addNotification('Failed to remove all expenses', 'error');
+      } finally {
+        setIsSubmitting(false);
+      }
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-[1400px] mx-auto pb-12 w-full pt-4">
       {/* Header */}
@@ -131,12 +147,23 @@ export default function ExpensesPage() {
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Expenses</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Track business expenses for Profit & Loss calculation.</p>
         </div>
-        <button
-          onClick={() => setIsSlideOverOpen(true)}
-          className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
-        >
-          <Plus className="h-4 w-4 stroke-[2.5]" /> Add Expense
-        </button>
+        <div className="flex items-center gap-3">
+          {expenses.length > 0 && (
+            <button
+              onClick={handleClearAll}
+              disabled={isSubmitting}
+              className="flex items-center gap-2 bg-red-500/10 text-red-400 border border-red-500/20 font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-red-500/20 transition-all active:scale-[0.98] shadow-sm disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4 stroke-[2.5]" /> Clear All Expenses
+            </button>
+          )}
+          <button
+            onClick={() => setIsSlideOverOpen(true)}
+            className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" /> Add Expense
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards */}

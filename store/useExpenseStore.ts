@@ -15,6 +15,7 @@ interface ExpenseState {
   addExpense: (expense: Omit<Expense, 'id' | 'createdAt'>) => Promise<string>;
   updateExpense: (id: string, updates: Partial<Expense>) => Promise<void>;
   deleteExpense: (id: string) => Promise<void>;
+  clearAllExpenses: () => Promise<void>;
 
   addCategory: (category: Omit<ExpenseCategory, 'id'>) => Promise<string>;
 }
@@ -150,6 +151,26 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
     set({
       expenses: expenses.filter(e => e.id !== id)
     });
+  },
+
+  clearAllExpenses: async () => {
+    const { businessId, expenses } = get();
+    if (!businessId) throw new Error("No business selected");
+
+    const items = useMasterDataStore.getState().items;
+
+    for (const exp of expenses) {
+      if (exp.isInventoryLoss && exp.lostItemId && exp.lostQuantity) {
+        const targetItem = items.find(i => i.id === exp.lostItemId);
+        if (targetItem) {
+          const newStock = targetItem.currentStock + exp.lostQuantity;
+          await useMasterDataStore.getState().updateItem(targetItem.id, { currentStock: newStock });
+        }
+      }
+      await deleteDocument(`businesses/${businessId}/expenses`, exp.id);
+    }
+
+    set({ expenses: [] });
   },
 
   addCategory: async (data) => {
