@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 import { CHAT_ASSISTANT_PROMPT } from '@/lib/ai/prompts';
+import { getAIApiKey } from '@/lib/ai/config';
 
 interface ChatMessage {
   role: 'model' | 'user' | string;
@@ -18,10 +19,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ reply: "⚠️ Please select or create a business in UdyamMitra to use the AI Assistant." });
     }
 
-    const apiKey = process.env.NVIDIA_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'NVIDIA API Key missing' }, { status: 500 });
-    }
+    const apiKey = getAIApiKey();
+
 
     // Build the contents array for Gemini
     // We add the system prompt and the dynamic application context as the first user message context

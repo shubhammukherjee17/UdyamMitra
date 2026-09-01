@@ -72,3 +72,26 @@ export function downloadCSV(title: string, data: Record<string, unknown>[]) {
   link.click();
   document.body.removeChild(link);
 }
+
+export function downloadXLSX(title: string, data: Record<string, unknown>[]) {
+  import('xlsx').then((XLSX) => {
+    const worksheet = XLSX.utils.json_to_sheet(data);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Report');
+    XLSX.writeFile(workbook, `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_${Date.now()}.xlsx`);
+  });
+}
+
+export function downloadJSON(filename: string, data: unknown) {
+  const jsonStr = JSON.stringify(data, null, 2);
+  const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  link.setAttribute('href', url);
+  link.setAttribute('download', `${filename.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_${Date.now()}.json`);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+

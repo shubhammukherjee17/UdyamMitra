@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { TRANSACTION_EXTRACTION_PROMPT } from '@/lib/ai/prompts';
+import { getAIApiKey } from '@/lib/ai/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,10 +16,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing text input" }, { status: 400 });
     }
 
-    const apiKey = process.env.NVIDIA_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'NVIDIA API Key missing' }, { status: 500 });
-    }
+    const apiKey = getAIApiKey();
+
 
     const payload = {
       model: "meta/llama-3.2-11b-vision-instruct",

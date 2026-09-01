@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { PDFParse } from 'pdf-parse';
 import Tesseract from 'tesseract.js';
+import { getAIApiKey } from '@/lib/ai/config';
 
 export const dynamic = 'force-dynamic';
+
 
 async function extractFromText(text: string, apiKey: string, mode: string = 'document'): Promise<string> {
   let systemPrompt = '';
@@ -93,9 +95,9 @@ export async function POST(req: Request) {
     const dataUrl = fileBase64 || imageBase64;
     const scanMode = mode || 'document'; // 'document', 'item', or 'bulk_items'
     
-    const apiKey = process.env.NVIDIA_API_KEY;
-    if (!apiKey) return NextResponse.json({ error: 'NVIDIA_API_KEY is missing in your environment configuration.' }, { status: 500 });
+    const apiKey = getAIApiKey();
     if (!dataUrl) return NextResponse.json({ error: 'No image or document file data provided.' }, { status: 400 });
+
 
     const base64Data = dataUrl.split(',')[1] || dataUrl;
     const mimeType = dataUrl.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)?.[0] || 'image/jpeg';

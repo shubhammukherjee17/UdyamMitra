@@ -93,14 +93,15 @@ export function ChatAssistant() {
       {/* Floating Action Button */}
       <button 
         onClick={() => setIsOpen(!isOpen)}
-        className={`fixed bottom-6 right-6 z-[99999] p-4 rounded-full shadow-2xl transition-all duration-300 ${isOpen ? 'bg-[#111] text-white rotate-90 scale-0 opacity-0' : 'bg-gradient-to-r from-[#00ea77] to-[#00c563] text-black hover:scale-105 hover:shadow-[#00ea77]/20 rotate-0 scale-100 opacity-100'}`}
+        className={`fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-[9999] p-3.5 sm:p-4 rounded-full shadow-2xl transition-all duration-300 ${isOpen ? 'bg-[#111] text-white rotate-90 scale-0 opacity-0' : 'bg-[#33D17A] text-[#062E1B] hover:scale-105 hover:shadow-[0_0_20px_rgba(51,209,122,0.4)] rotate-0 scale-100 opacity-100'}`}
+        title="Open AI Assistant"
       >
-        <Sparkles className="w-6 h-6" />
+        <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
       </button>
 
       {/* Chat Window */}
       <div 
-        className={`fixed bottom-4 left-4 right-4 sm:bottom-6 sm:right-6 sm:left-auto z-[99999] w-auto sm:w-full max-w-none sm:max-w-[380px] h-[75vh] sm:h-[550px] bg-[#111] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-75 opacity-0 pointer-events-none'}`}
+        className={`fixed bottom-20 left-4 right-4 sm:bottom-24 sm:right-6 sm:left-auto lg:bottom-6 z-[9999] w-auto sm:w-full max-w-none sm:max-w-[380px] h-[70vh] sm:h-[550px] bg-[#111310] border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-75 opacity-0 pointer-events-none'}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between p-4 bg-gradient-to-r from-[#0a0a0a] to-[#111] border-b border-white/10">

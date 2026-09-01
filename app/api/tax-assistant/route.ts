@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 
-export const dynamic = 'force-dynamic';
+import { getAIApiKey } from '@/lib/ai/config';
 
 interface ChatMessage {
   role: 'model' | 'user' | string;
   parts?: { text?: string }[];
 }
+
 
 const SYSTEM_PROMPT = `You are an AI Tax Assistant designed for UdyamMitra, a digital ledger application used by small business owners and shopkeepers in India.
 
@@ -44,10 +45,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ reply: "⚠️ Please create or select a business in UdyamMitra to use the AI Tax Assistant." });
     }
 
-    const apiKey = process.env.NVIDIA_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'NVIDIA API Key missing' }, { status: 500 });
-    }
+    const apiKey = getAIApiKey();
+
 
     // Build the payload
     const masterContextText = `

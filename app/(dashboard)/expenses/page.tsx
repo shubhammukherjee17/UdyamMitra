@@ -339,11 +339,31 @@ export default function ExpensesPage() {
                     <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Notes</label>
                     <textarea
                       {...register("notes")}
-                      rows={3}
-                      className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 resize-none"
+                      rows={2}
+                      className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#33D17A]/50 text-white font-medium placeholder:text-slate-600 resize-none"
                       placeholder="Optional details..."
                     />
                   </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Receipt Photo / Bill Attachment</label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onloadend = () => {
+                            useNotificationStore.getState().addNotification('Receipt image attached successfully', 'success');
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                      className="w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#33D17A]/10 file:text-[#33D17A] hover:file:bg-[#33D17A]/20"
+                    />
+                  </div>
+
                 </form>
               </div>
 

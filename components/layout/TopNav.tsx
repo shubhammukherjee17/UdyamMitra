@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { NotificationTray } from '@/components/ui/NotificationTray';
+import { GlobalSearchModal } from '@/components/ui/GlobalSearchModal';
 import { useAuth } from '@/hooks/useAuth';
 
 interface TopNavProps {
@@ -17,6 +18,7 @@ export function TopNav({ onMenuClick }: TopNavProps) {
   const { logout } = useAuth();
   
   const [isTrayOpen, setIsTrayOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const { notifications } = useNotificationStore();
   const unreadCount = notifications.filter(n => !n.isRead).length;
 
@@ -33,16 +35,22 @@ export function TopNav({ onMenuClick }: TopNavProps) {
           <Menu className="h-5 w-5 sm:h-6 sm:w-6" />
         </button>
 
-        {/* Search Field (Mobile & Desktop) */}
-        <div className="relative group flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#9A9C97] group-focus-within:text-[#54D68C] transition-colors" />
+        {/* Search Field Trigger */}
+        <div 
+          onClick={() => setIsSearchOpen(true)}
+          className="relative group flex-1 cursor-pointer"
+        >
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#9A9C97] group-hover:text-[#54D68C] transition-colors" />
           <input
             type="text"
-            placeholder="Search invoice, customer, or item..."
-            className="w-full bg-[#2A2D28]/60 border border-white/[0.08] rounded-full py-2 pl-10 pr-4 text-xs sm:text-sm text-[#EAEAE6] placeholder:text-[#9A9C97] focus:outline-none focus:ring-1 focus:ring-[#54D68C] focus:border-[#54D68C] transition-all font-medium"
+            readOnly
+            placeholder="Search invoice, customer, or item (Cmd + K)..."
+            className="w-full bg-[#2A2D28]/60 border border-white/[0.08] rounded-full py-2 pl-10 pr-4 text-xs sm:text-sm text-[#EAEAE6] placeholder:text-[#9A9C97] cursor-pointer hover:border-[#54D68C]/50 transition-all font-medium"
           />
         </div>
       </div>
+
+      <GlobalSearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
 
       {/* Right side: Mobile Logout Button | Desktop Actions */}
       <div className="flex items-center gap-3 sm:gap-4 relative ml-3">
@@ -83,3 +91,4 @@ export function TopNav({ onMenuClick }: TopNavProps) {
     </header>
   );
 }
+

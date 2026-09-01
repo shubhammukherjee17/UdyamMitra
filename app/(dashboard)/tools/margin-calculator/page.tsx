@@ -3,11 +3,16 @@
 import { useState } from 'react';
 import { Calculator, Percent, Tag, Lock } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { useNotificationStore } from '@/store/useNotificationStore';
 import Link from 'next/link';
 import NumberFlow from '@number-flow/react';
 
 export default function MarginCalculatorPage() {
     const { isPremium } = useAuth();
+    const { items, updateItem } = useMasterDataStore();
+    const { addNotification } = useNotificationStore();
+    const [selectedItemId, setSelectedItemId] = useState('');
     const [purchasePrice, setPurchasePrice] = useState(100);
     const [gstRate, setGstRate] = useState(18);
     const [expectedMargin, setExpectedMargin] = useState(15); // Percentage
@@ -15,6 +20,7 @@ export default function MarginCalculatorPage() {
     // Scheme inputs
     const [schemeGiven, setSchemeGiven] = useState(0); // quantity free
     const [schemeBase, setSchemeBase] = useState(10); // quantity paid
+
 
     if (false && !isPremium) {
       return (
@@ -221,11 +227,47 @@ export default function MarginCalculatorPage() {
                         )}
 
                     </div>
-                    <div className="bg-white/[0.02] p-4 text-center border-t border-white/[0.04]">
+                    <div className="bg-white/[0.02] p-4 text-center border-t border-white/[0.04] space-y-3">
+                        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#111] p-3 rounded-xl border border-white/10">
+                          <select 
+                            value={selectedItemId} 
+                            onChange={e => {
+                              const id = e.target.value;
+                              setSelectedItemId(id);
+                              const selected = items.find(i => i.id === id);
+                              if (selected) {
+                                setPurchasePrice(selected.purchasePrice || 100);
+                                setGstRate(selected.taxRate || 18);
+                              }
+                            }}
+                            className="bg-black text-white text-xs px-3 py-2 rounded-lg border border-white/10 focus:outline-none flex-1 w-full"
+                          >
+                            <option value="">-- Connect Catalog Item --</option>
+                            {items.filter(i => i.type === 'product').map(i => (
+                              <option key={i.id} value={i.id}>{i.name} (Current: ₹{i.salePrice})</option>
+                            ))}
+                          </select>
+
+                          {selectedItemId && (
+                            <button
+                              onClick={async () => {
+                                const item = items.find(i => i.id === selectedItemId);
+                                if (item) {
+                                  await updateItem(selectedItemId, { salePrice: Math.round(targetSellingPrice) });
+                                  addNotification(`Updated ${item.name} Selling Price to ₹${Math.round(targetSellingPrice)} in catalog!`, 'success');
+                                }
+                              }}
+                              className="bg-[#33D17A] text-[#062E1B] text-xs font-bold px-4 py-2 rounded-lg hover:bg-[#33D17A]/90 whitespace-nowrap w-full sm:w-auto"
+                            >
+                              Apply Price to Catalog
+                            </button>
+                          )}
+                        </div>
                         <p className="text-[9px] font-semibold tracking-[0.2em] font-mono text-zinc-500 uppercase leading-relaxed">
                             *Calculations assume GST is passed equally on cost and sale. Free scheme items absorb cost without generating revenue.
                         </p>
                     </div>
+
                 </div>
             </div>
         </div>

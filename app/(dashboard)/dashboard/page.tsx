@@ -53,7 +53,10 @@ export default function DashboardPage() {
   }, []);
 
   const { 
-    totalLiquidity, 
+    netWorkingCapital,
+    totalBankCash,
+    totalReceivables,
+    totalPayables,
     periodIncome, 
     periodIncomeLabel,
     todayRevenue, 
@@ -67,33 +70,17 @@ export default function DashboardPage() {
     const today = new Date();
     const currentMonthOpt = monthOptions[selectedMonthOffset] || monthOptions[0];
 
-    // 1. Net Liquidity
-    let liquidity = 0;
-    accounts.forEach(acc => {
-      liquidity += acc.currentBalance;
-    });
+    // 1. Net Working Capital (Available Cash/Bank + Receivables - Payables)
+    const totalBankCash = accounts.reduce((sum, a) => sum + a.currentBalance, 0);
+    const totalReceivables = parties
+      .filter(p => p.type === 'customer' && p.currentBalance < 0)
+      .reduce((sum, p) => sum + Math.abs(p.currentBalance), 0);
+    const totalPayables = parties
+      .filter(p => p.type === 'vendor' && p.currentBalance > 0)
+      .reduce((sum, p) => sum + p.currentBalance, 0);
 
-    if (liquidity === 0 && transactions.length > 0) {
-      let calculated = 0;
-      transactions.forEach(t => {
-        if (t.type === 'sale_invoice') {
-          const linkedPaymentsSum = transactions
-            .filter(p => p.type === 'payment_in' && p.linkedInvoiceId === t.id)
-            .reduce((sum, p) => sum + p.grandTotal, 0);
-          calculated += (t.amountPaid - linkedPaymentsSum);
-        } else if (t.type === 'payment_in') {
-          calculated += t.amountPaid;
-        } else if (t.type === 'purchase_invoice') {
-          const linkedPaymentsSum = transactions
-            .filter(p => p.type === 'payment_out' && p.linkedInvoiceId === t.id)
-            .reduce((sum, p) => sum + p.grandTotal, 0);
-          calculated -= (t.amountPaid - linkedPaymentsSum);
-        } else if (t.type === 'payment_out') {
-          calculated -= t.amountPaid;
-        }
-      });
-      liquidity = Math.max(0, calculated);
-    }
+    const netWorkingCapital = totalBankCash + totalReceivables - totalPayables;
+
 
     // 2. Calculate Period Income based on timeframe filter
     let calculatedPeriodIncome = 0;
@@ -274,7 +261,10 @@ export default function DashboardPage() {
       .slice(0, 5);
 
     return {
-      totalLiquidity: liquidity,
+      netWorkingCapital,
+      totalBankCash,
+      totalReceivables,
+      totalPayables,
       periodIncome: calculatedPeriodIncome,
       periodIncomeLabel: incomeLabel,
       todayRevenue: dailyRev,
@@ -285,7 +275,8 @@ export default function DashboardPage() {
       distributionData: dData,
       topPartiesData: pData
     };
-  }, [accounts, transactions, timeframe, selectedMonthOffset, monthOptions]);
+  }, [accounts, parties, transactions, timeframe, selectedMonthOffset, monthOptions]);
+
 
   return (
     <div className="space-y-8 max-w-[1400px] mx-auto pb-12 w-full pt-4 font-sans">
@@ -366,22 +357,31 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Row 1: Liquidity & Predictive Analysis */}
+      {/* Row 1: Working Capital & Predictive Analysis */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        {/* Net Liquidity Card (Span 2) */}
+        {/* Net Working Capital Card (Span 2) */}
         <div className="lg:col-span-2 bg-[#111310] rounded-2xl p-5 sm:p-8 border border-white/[0.08] shadow-lg relative overflow-hidden group">
           <div className="flex justify-between items-start">
-            <div className="space-y-1 z-10 max-w-full overflow-hidden">
-              <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-[#9A9C97]">Net Liquidity</p>
+            <div className="space-y-2 z-10 max-w-full overflow-hidden">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-[#9A9C97]">Net Working Capital</p>
+                <span className="text-[9px] font-mono text-[#54D68C] bg-[#33D17A]/10 px-2 py-0.5 rounded border border-[#33D17A]/20">Cash + Receivables - Payables</span>
+              </div>
               <h2 className="text-2xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white flex items-center tabular-nums overflow-hidden max-w-full truncate">
-                <span>₹</span><NumberFlow value={totalLiquidity} format={{ notation: 'standard', maximumFractionDigits: 2 }} />
+                <span>₹</span><NumberFlow value={netWorkingCapital} format={{ notation: 'standard', maximumFractionDigits: 2 }} />
               </h2>
+              <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-[#9A9C97] pt-1">
+                <span>Liquid: <strong className="text-white">₹{totalBankCash.toFixed(2)}</strong></span>
+                <span>Receivables: <strong className="text-[#54D68C]">₹{totalReceivables.toFixed(2)}</strong></span>
+                <span>Payables: <strong className="text-orange-400">₹{totalPayables.toFixed(2)}</strong></span>
+              </div>
             </div>
             <div className="w-10 h-10 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-center z-10">
               <TrendingUp className="w-5 h-5 text-[#54D68C]" />
             </div>
           </div>
+
 
           {/* Cash Flow Area Chart */}
           <div className="h-40 mt-8 -mx-2 z-10 relative cursor-crosshair">
