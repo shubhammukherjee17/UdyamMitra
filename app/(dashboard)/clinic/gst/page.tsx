@@ -14,95 +14,104 @@ import {
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 
 export default function ClinicGstPage() {
   const { bills, purchaseBills, settings } = useClinicStore();
 
-  // Outward GST (Patient Bills)
+  // Outward tax (from patient billing)
   const outwardTax = useMemo(() => {
-    let totalTaxable = 0;
-    let cgst = 0;
-    let sgst = 0;
-    let igst = 0;
+    let slab0 = 0;
+    let slab5 = 0;
+    let slab12 = 0;
+    let slab18 = 0;
     let totalTax = 0;
+    let totalTaxable = 0;
     let exemptHealthcareTotal = 0;
 
-    bills.forEach((b) => {
-      if (b.paymentStatus === 'cancelled') return;
-      b.items.forEach((item) => {
-        if (item.taxRate === 0) {
-          exemptHealthcareTotal += item.totalAmount;
-        } else {
-          totalTaxable += (item.unitPrice * item.quantity) - item.discount;
-          totalTax += item.taxAmount;
-        }
-      });
-      cgst += b.cgstTotal || 0;
-      sgst += b.sgstTotal || 0;
-      igst += b.igstTotal || 0;
-    });
+    bills
+      .filter((b) => b.paymentStatus !== 'cancelled')
+      .forEach((bill) => {
+        bill.items.forEach((item) => {
+          const rate = item.taxRate || 0;
+          const taxAmt = item.taxAmount || 0;
+          const totalAmt = item.totalAmount || 0;
 
-    return {
-      totalTaxable,
-      cgst,
-      sgst,
-      igst,
-      totalTax,
-      exemptHealthcareTotal
-    };
+          if (item.type === 'service' || rate === 0) {
+            exemptHealthcareTotal += totalAmt;
+            slab0 += totalAmt;
+          } else {
+            totalTaxable += Math.max(0, (item.unitPrice * item.quantity) - item.discount);
+            if (rate === 5) slab5 += taxAmt;
+            else if (rate === 12) slab12 += taxAmt;
+            else if (rate === 18) slab18 += taxAmt;
+          }
+          totalTax += taxAmt;
+        });
+      });
+
+    const cgst = Number((totalTax / 2).toFixed(2));
+    const sgst = Number((totalTax / 2).toFixed(2));
+
+    return { slab0, slab5, slab12, slab18, totalTax, totalTaxable, cgst, sgst, exemptHealthcareTotal };
   }, [bills]);
 
-  // Inward GST / ITC (Purchases)
+  // Inward tax (from supplier purchases)
   const inwardTax = useMemo(() => {
-    let totalTaxable = 0;
+    let slab5 = 0;
+    let slab12 = 0;
+    let slab18 = 0;
     let totalTax = 0;
+    let totalTaxable = 0;
 
-    purchaseBills.forEach((pb) => {
-      totalTaxable += pb.subtotal;
-      totalTax += pb.taxTotal;
+    purchaseBills.forEach((p) => {
+      totalTaxable += p.subtotal || 0;
+      p.items.forEach((item) => {
+        const rate = item.taxRate || 0;
+        const taxAmt = item.taxAmount || 0;
+
+        if (rate === 5) slab5 += taxAmt;
+        else if (rate === 12) slab12 += taxAmt;
+        else if (rate === 18) slab18 += taxAmt;
+
+        totalTax += taxAmt;
+      });
     });
 
-    return {
-      totalTaxable,
-      totalTax,
-      cgst: totalTax / 2,
-      sgst: totalTax / 2
-    };
+    const cgst = Number((totalTax / 2).toFixed(2));
+    const sgst = Number((totalTax / 2).toFixed(2));
+
+    return { slab5, slab12, slab18, totalTax, totalTaxable, cgst, sgst };
   }, [purchaseBills]);
 
-  // Net GST Payable
   const netGstLiability = Math.max(0, outwardTax.totalTax - inwardTax.totalTax);
 
   const handleExportCsv = () => {
     const rows = [
+      ['UdyamMitra Healthcare GST Summary Report'],
       ['Clinic Name', settings.clinicName],
-      ['GSTIN', settings.gstin],
-      ['Report Generated', new Date().toLocaleString()],
+      ['GSTIN', settings.gstin || 'Unregistered'],
+      ['Generated At', new Date().toISOString()],
       [],
-      ['TAX SUMMARY', 'TAXABLE AMOUNT', 'CGST', 'SGST', 'IGST', 'TOTAL TAX'],
-      ['Outward GST (Sales/Bills)', outwardTax.totalTaxable.toFixed(2), outwardTax.cgst.toFixed(2), outwardTax.sgst.toFixed(2), outwardTax.igst.toFixed(2), outwardTax.totalTax.toFixed(2)],
-      ['Inward ITC (Purchases)', inwardTax.totalTaxable.toFixed(2), inwardTax.cgst.toFixed(2), inwardTax.sgst.toFixed(2), '0.00', inwardTax.totalTax.toFixed(2)],
-      ['Net GST Payable', '', '', '', '', netGstLiability.toFixed(2)],
-      ['Exempt Healthcare Services', outwardTax.exemptHealthcareTotal.toFixed(2), '0.00', '0.00', '0.00', '0.00'],
+      ['Metric', 'Amount (INR)'],
+      ['Total Outward GST (Collected)', outwardTax.totalTax.toFixed(2)],
+      ['Total Inward ITC (Claimable)', inwardTax.totalTax.toFixed(2)],
+      ['Net GST Payable', netGstLiability.toFixed(2)],
+      ['Exempt Healthcare Consultations (0% GST)', outwardTax.exemptHealthcareTotal.toFixed(2)],
       [],
-      ['PATIENT BILLS BREAKDOWN'],
-      ['Bill Number', 'Date', 'Patient', 'GSTIN', 'Taxable', 'GST Amount', 'Grand Total'],
-      ...bills.map((b) => [
-        b.billNumber,
-        new Date(b.date).toLocaleDateString(),
-        b.patientName,
-        b.patientGstin || 'B2C',
-        (b.grandTotal - b.taxTotal).toFixed(2),
-        b.taxTotal.toFixed(2),
-        b.grandTotal.toFixed(2)
-      ])
+      ['Outward 5% GST', outwardTax.slab5.toFixed(2)],
+      ['Outward 12% GST', outwardTax.slab12.toFixed(2)],
+      ['Outward 18% GST', outwardTax.slab18.toFixed(2)],
+      ['Inward 5% ITC', inwardTax.slab5.toFixed(2)],
+      ['Inward 12% ITC', inwardTax.slab12.toFixed(2)],
+      ['Inward 18% ITC', inwardTax.slab18.toFixed(2)]
     ];
 
     const csvContent = 'data:text/csv;charset=utf-8,' + rows.map((e) => e.join(',')).join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Clinic_GST_Summary_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `GST_Report_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -123,7 +132,7 @@ export default function ClinicGstPage() {
 
         <button
           onClick={handleExportCsv}
-          className="flex items-center gap-1.5 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2 rounded-full transition-all shadow-md"
+          className="flex items-center gap-1.5 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2 rounded-full transition-all shadow-md cursor-pointer"
         >
           <Download className="w-4 h-4" />
           <span>Export GST Report (CSV)</span>
@@ -134,32 +143,32 @@ export default function ClinicGstPage() {
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div className="p-4 rounded-2xl bg-[#171916] border border-white/[0.08] shadow-md">
           <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Outward GST (Collected)</div>
-          <div className="font-mono text-xl font-bold text-white">
-            ₹{outwardTax.totalTax.toFixed(2)}
+          <div className="font-mono text-xl font-bold text-white flex items-center">
+            <AnimatedNumber value={outwardTax.totalTax} prefix="₹" format="decimal" />
           </div>
           <div className="text-[10px] text-[#54D68C] mt-1">From patient medicine bills</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#171916] border border-[#54D68C]/20 shadow-md">
           <div className="text-[11px] font-medium text-[#54D68C] mb-1">Inward ITC (Claimable)</div>
-          <div className="font-mono text-xl font-bold text-[#54D68C]">
-            ₹{inwardTax.totalTax.toFixed(2)}
+          <div className="font-mono text-xl font-bold text-[#54D68C] flex items-center">
+            <AnimatedNumber value={inwardTax.totalTax} prefix="₹" format="decimal" />
           </div>
           <div className="text-[10px] text-[#9A9C97] mt-1">From medical distributor bills</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#171916] border border-[#FF8A34]/20 shadow-md">
           <div className="text-[11px] font-medium text-[#FFB871] mb-1">Net GST Liability</div>
-          <div className="font-mono text-xl font-bold text-[#FFB871]">
-            ₹{netGstLiability.toFixed(2)}
+          <div className="font-mono text-xl font-bold text-[#FFB871] flex items-center">
+            <AnimatedNumber value={netGstLiability} prefix="₹" format="decimal" />
           </div>
           <div className="text-[10px] text-[#9A9C97] mt-1">Outward GST - Inward ITC</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#171916] border border-white/[0.08] shadow-md">
           <div className="text-[11px] font-medium text-[#AEC6FF] mb-1">Exempt Healthcare Revenue</div>
-          <div className="font-mono text-xl font-bold text-[#AEC6FF]">
-            ₹{outwardTax.exemptHealthcareTotal.toFixed(2)}
+          <div className="font-mono text-xl font-bold text-[#AEC6FF] flex items-center">
+            <AnimatedNumber value={outwardTax.exemptHealthcareTotal} prefix="₹" format="decimal" />
           </div>
           <div className="text-[10px] text-[#9A9C97] mt-1">0% Clinical Consultations</div>
         </div>

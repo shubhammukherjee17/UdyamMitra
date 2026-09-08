@@ -22,6 +22,7 @@ import { CreateBillModal } from '@/components/clinic/CreateBillModal';
 import { BillReceiptModal } from '@/components/clinic/BillReceiptModal';
 import { CollectPaymentModal } from '@/components/clinic/CollectPaymentModal';
 import { ClinicBill, ClinicPaymentStatus, ClinicPaymentMethod } from '@/types/clinic';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 
 export default function ClinicBillingPage() {
   const { bills, doctors, cancelBill, issueRefund } = useClinicStore();
@@ -31,10 +32,11 @@ export default function ClinicBillingPage() {
   const [selectedPaymentBill, setSelectedPaymentBill] = useState<ClinicBill | null>(null);
 
   // Filters
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [doctorFilter, setDoctorFilter] = useState<string>('all');
   const [methodFilter, setMethodFilter] = useState<string>('all');
+  const [dateFilter, setDateFilter] = useState<string>('all');
 
   // Refund / Cancel Modal States
   const [refundBillId, setRefundBillId] = useState<string | null>(null);
@@ -48,11 +50,13 @@ export default function ClinicBillingPage() {
   const filteredBills = useMemo(() => {
     return bills.filter((b) => {
       // Search
+      const q = searchTerm.toLowerCase().trim();
       const matchSearch =
-        !searchQuery.trim() ||
-        b.billNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        b.patientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        b.patientPhone.includes(searchQuery);
+        !q ||
+        b.billNumber.toLowerCase().includes(q) ||
+        b.patientName.toLowerCase().includes(q) ||
+        b.patientPhone.includes(q) ||
+        (b.patientUhid && b.patientUhid.toLowerCase().includes(q));
 
       // Status
       const matchStatus = statusFilter === 'all' || b.paymentStatus === statusFilter;
@@ -63,28 +67,24 @@ export default function ClinicBillingPage() {
       // Method
       const matchMethod = methodFilter === 'all' || b.paymentMethod === methodFilter;
 
-      return matchSearch && matchStatus && matchDoctor && matchMethod;
+      // Date
+      let matchDate = true;
+      if (dateFilter === 'today') {
+        const todayStr = new Date().toISOString().split('T')[0];
+        matchDate = b.date.startsWith(todayStr);
+      } else if (dateFilter === 'this_month') {
+        const thisMonthStr = new Date().toISOString().slice(0, 7);
+        matchDate = b.date.startsWith(thisMonthStr);
+      }
+
+      return matchSearch && matchStatus && matchDoctor && matchMethod && matchDate;
     });
-  }, [bills, searchQuery, statusFilter, doctorFilter, methodFilter]);
+  }, [bills, searchTerm, statusFilter, doctorFilter, methodFilter, dateFilter]);
 
-  // Totals of filtered bills
-  const totalBilled = useMemo(() => {
-    return filteredBills
-      .filter((b) => b.paymentStatus !== 'cancelled')
-      .reduce((sum, b) => sum + b.grandTotal, 0);
-  }, [filteredBills]);
-
-  const totalCollected = useMemo(() => {
-    return filteredBills
-      .filter((b) => b.paymentStatus !== 'cancelled')
-      .reduce((sum, b) => sum + b.amountPaid, 0);
-  }, [filteredBills]);
-
-  const totalDue = useMemo(() => {
-    return filteredBills
-      .filter((b) => b.paymentStatus !== 'cancelled')
-      .reduce((sum, b) => sum + b.balanceDue, 0);
-  }, [filteredBills]);
+  // Aggregate stats
+  const totalBilled = filteredBills.reduce((acc, b) => acc + (b.paymentStatus === 'cancelled' ? 0 : b.grandTotal), 0);
+  const totalCollected = filteredBills.reduce((acc, b) => acc + (b.paymentStatus === 'cancelled' ? 0 : b.amountPaid), 0);
+  const totalDue = filteredBills.reduce((acc, b) => acc + (b.paymentStatus === 'cancelled' ? 0 : b.balanceDue), 0);
 
   const handleConfirmRefund = async () => {
     if (!refundBillId || refundAmount <= 0) return;
@@ -109,24 +109,26 @@ export default function ClinicBillingPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-2xl bg-[#171916] border border-white/[0.08] shadow-md">
           <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Total Filtered Invoices</div>
-          <div className="font-mono text-xl font-bold text-white tracking-tight">
-            ₹{totalBilled.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          <div className="font-mono text-xl font-bold text-white tracking-tight flex items-center">
+            <AnimatedNumber value={totalBilled} prefix="₹" format="decimal" />
           </div>
-          <div className="text-[10px] text-[#9A9C97] mt-1">{filteredBills.length} patient bills</div>
+          <div className="text-[10px] text-[#9A9C97] mt-1 flex items-center gap-1">
+            <AnimatedNumber value={filteredBills.length} format="integer" /> patient bills
+          </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#171916] border border-[#54D68C]/20 shadow-md">
           <div className="text-[11px] font-medium text-[#54D68C] mb-1">Total Amount Collected</div>
-          <div className="font-mono text-xl font-bold text-[#54D68C] tracking-tight">
-            ₹{totalCollected.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          <div className="font-mono text-xl font-bold text-[#54D68C] tracking-tight flex items-center">
+            <AnimatedNumber value={totalCollected} prefix="₹" format="decimal" />
           </div>
           <div className="text-[10px] text-[#9A9C97] mt-1">Cash, UPI & Card settled</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#171916] border border-[#FF8A34]/20 shadow-md">
           <div className="text-[11px] font-medium text-[#FFB871] mb-1">Total Balance Due</div>
-          <div className="font-mono text-xl font-bold text-[#FFB871] tracking-tight">
-            ₹{totalDue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          <div className="font-mono text-xl font-bold text-[#FFB871] tracking-tight flex items-center">
+            <AnimatedNumber value={totalDue} prefix="₹" format="decimal" />
           </div>
           <div className="text-[10px] text-[#9A9C97] mt-1">Pending collection</div>
         </div>
@@ -141,8 +143,8 @@ export default function ClinicBillingPage() {
             <input
               type="text"
               placeholder="Search bill number, patient name or phone..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full bg-[#111310] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-[#75777F] focus:outline-none focus:border-[#54D68C]"
             />
           </div>

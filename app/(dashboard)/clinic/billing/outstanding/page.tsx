@@ -18,6 +18,7 @@ import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { CollectPaymentModal } from '@/components/clinic/CollectPaymentModal';
 import { BillReceiptModal } from '@/components/clinic/BillReceiptModal';
 import { ClinicBill } from '@/types/clinic';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 
 export default function ClinicOutstandingPage() {
   const { bills, settings } = useClinicStore();
@@ -27,66 +28,67 @@ export default function ClinicOutstandingPage() {
   const [selectedPaymentBill, setSelectedPaymentBill] = useState<ClinicBill | null>(null);
   const [selectedReceiptBill, setSelectedReceiptBill] = useState<ClinicBill | null>(null);
 
-  // Unpaid or partially paid bills
-  const outstandingBills = useMemo(() => {
-    const today = new Date().getTime();
+  // Aging classification
+  const now = new Date().getTime();
+  const getDaysDiff = (dateStr: string) => {
+    const diffTime = Math.abs(now - new Date(dateStr).getTime());
+    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  };
 
+  // Filter bills with balanceDue > 0
+  const outstandingBills = useMemo(() => {
     return bills
       .filter((b) => b.balanceDue > 0 && b.paymentStatus !== 'cancelled')
-      .map((b) => {
-        const billDate = new Date(b.date).getTime();
-        const diffDays = Math.max(0, Math.floor((today - billDate) / (1000 * 60 * 60 * 24)));
-        let bracket: 'under7' | '7to30' | 'over30' = 'under7';
-        if (diffDays > 30) bracket = 'over30';
-        else if (diffDays >= 7) bracket = '7to30';
-
-        return {
-          ...b,
-          ageDays: diffDays,
-          bracket
-        };
-      });
+      .map((b) => ({
+        ...b,
+        ageDays: getDaysDiff(b.date)
+      }));
   }, [bills]);
 
-  // Aging Bracket Totals
   const agingTotals = useMemo(() => {
     let under7 = 0;
-    let between7and30 = 0;
+    let b7to30 = 0;
     let over30 = 0;
 
     outstandingBills.forEach((b) => {
-      if (b.bracket === 'under7') under7 += b.balanceDue;
-      else if (b.bracket === '7to30') between7and30 += b.balanceDue;
+      const days = getDaysDiff(b.date);
+      if (days <= 7) under7 += b.balanceDue;
+      else if (days <= 30) b7to30 += b.balanceDue;
       else over30 += b.balanceDue;
     });
 
     return {
+      total: under7 + b7to30 + over30,
       under7,
-      between7and30,
-      over30,
-      total: under7 + between7and30 + over30
+      b7to30,
+      over30
     };
   }, [outstandingBills]);
 
   const filteredBills = useMemo(() => {
     return outstandingBills.filter((b) => {
+      const q = searchQuery.toLowerCase().trim();
       const matchSearch =
-        !searchQuery.trim() ||
-        b.patientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        b.billNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        b.patientPhone.includes(searchQuery);
+        !q ||
+        b.billNumber.toLowerCase().includes(q) ||
+        b.patientName.toLowerCase().includes(q) ||
+        b.patientPhone.includes(q) ||
+        (b.patientUhid && b.patientUhid.toLowerCase().includes(q));
 
-      const matchAging = agingFilter === 'all' || b.bracket === agingFilter;
+      const days = getDaysDiff(b.date);
+      let matchAging = true;
+      if (agingFilter === 'under7') matchAging = days <= 7;
+      else if (agingFilter === '7to30') matchAging = days > 7 && days <= 30;
+      else if (agingFilter === 'over30') matchAging = days > 30;
 
       return matchSearch && matchAging;
     });
   }, [outstandingBills, searchQuery, agingFilter]);
 
   const handleSendReminder = (bill: ClinicBill) => {
-    const text = `*Payment Reminder from ${settings.clinicName}*%0A` +
-      `Dear ${bill.patientName}, you have a pending balance of *₹${bill.balanceDue.toFixed(2)}* towards Bill #${bill.billNumber}.%0A` +
-      `Please clear the balance at the reception desk or via UPI to: ${settings.upiId}%0A` +
-      `Thank you!`;
+    const text = encodeURIComponent(
+      `Dear ${bill.patientName}, this is a gentle reminder from ${settings.clinicName || 'our clinic'} regarding your pending balance of ₹${bill.balanceDue.toFixed(2)} on Bill #${bill.billNumber}. Kindly settle at the reception or via UPI: ${settings.upiId || 'clinic reception'}. Thank you.`
+    );
     window.open(`https://wa.me/${bill.patientPhone.replace(/[^0-9]/g, '')}?text=${text}`, '_blank');
   };
 
@@ -97,74 +99,76 @@ export default function ClinicOutstandingPage() {
       {/* Header & Aging Metric Cards */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-[#9A9C97] flex items-center gap-1.5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#9A9C97] flex items-center gap-1.5 font-mono">
             <ClockAlert className="w-3.5 h-3.5 text-[#FFB871]" />
             <span>Accounts Receivable & Payment Aging</span>
           </h2>
-          <span className="text-xs text-[#FFB871] font-mono font-bold">
-            Total Outstanding: ₹{agingTotals.total.toFixed(2)}
+          <span className="text-xs text-[#FFB871] font-mono font-bold flex items-center gap-1">
+            Total Outstanding: <AnimatedNumber value={agingTotals.total} prefix="₹" format="decimal" />
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
           <button
             onClick={() => setAgingFilter('all')}
-            className={`p-4 rounded-2xl border text-left transition-all ${
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
               agingFilter === 'all'
                 ? 'bg-[#171916] border-[#54D68C]/50 shadow-md ring-1 ring-[#54D68C]/20'
                 : 'bg-[#171916] border-white/[0.08] hover:border-white/20'
             }`}
           >
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Total Outstanding</div>
-            <div className="font-mono text-xl font-bold text-white">
-              ₹{agingTotals.total.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="font-mono text-xl font-bold text-white flex items-center">
+              <AnimatedNumber value={agingTotals.total} prefix="₹" format="decimal" />
             </div>
-            <div className="text-[10px] text-[#9A9C97] mt-1">{outstandingBills.length} unpaid bills</div>
+            <div className="text-[10px] text-[#9A9C97] mt-1 flex items-center gap-1">
+              <AnimatedNumber value={outstandingBills.length} format="integer" /> unpaid bills
+            </div>
           </button>
 
           <button
             onClick={() => setAgingFilter('under7')}
-            className={`p-4 rounded-2xl border text-left transition-all ${
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
               agingFilter === 'under7'
                 ? 'bg-[#171916] border-[#54D68C]/50 shadow-md ring-1 ring-[#54D68C]/20'
                 : 'bg-[#171916] border-white/[0.08] hover:border-white/20'
             }`}
           >
             <div className="text-[11px] font-medium text-[#54D68C] mb-1">&lt; 7 Days (Current)</div>
-            <div className="font-mono text-xl font-bold text-[#54D68C]">
-              ₹{agingTotals.under7.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="font-mono text-xl font-bold text-[#54D68C] flex items-center">
+              <AnimatedNumber value={agingTotals.under7} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#9A9C97] mt-1">Normal credit window</div>
           </button>
 
           <button
             onClick={() => setAgingFilter('7to30')}
-            className={`p-4 rounded-2xl border text-left transition-all ${
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
               agingFilter === '7to30'
                 ? 'bg-[#171916] border-[#FF8A34]/50 shadow-md ring-1 ring-[#FF8A34]/20'
                 : 'bg-[#171916] border-white/[0.08] hover:border-white/20'
             }`}
           >
-            <div className="text-[11px] font-medium text-[#FFB871] mb-1">7 - 30 Days (Follow-up)</div>
-            <div className="font-mono text-xl font-bold text-[#FFB871]">
-              ₹{agingTotals.between7and30.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="text-[11px] font-medium text-[#FFB871] mb-1">7 - 30 Days (Follow Up)</div>
+            <div className="font-mono text-xl font-bold text-[#FFB871] flex items-center">
+              <AnimatedNumber value={agingTotals.b7to30} prefix="₹" format="decimal" />
             </div>
-            <div className="text-[10px] text-[#9A9C97] mt-1">Send WhatsApp reminder</div>
+            <div className="text-[10px] text-[#FFB871] mt-1">Send WhatsApp reminder</div>
           </button>
 
           <button
             onClick={() => setAgingFilter('over30')}
-            className={`p-4 rounded-2xl border text-left transition-all ${
+            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
               agingFilter === 'over30'
                 ? 'bg-[#171916] border-red-500/50 shadow-md ring-1 ring-red-500/20'
                 : 'bg-[#171916] border-white/[0.08] hover:border-white/20'
             }`}
           >
-            <div className="text-[11px] font-medium text-red-400 mb-1">&gt; 30 Days (Overdue)</div>
-            <div className="font-mono text-xl font-bold text-red-400">
-              ₹{agingTotals.over30.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="text-[11px] font-medium text-red-400 mb-1">&gt; 30 Days (Critical)</div>
+            <div className="font-mono text-xl font-bold text-red-400 flex items-center">
+              <AnimatedNumber value={agingTotals.over30} prefix="₹" format="decimal" />
             </div>
-            <div className="text-[10px] text-red-400 mt-1">Critical collection action</div>
+            <div className="text-[10px] text-red-400 mt-1">Direct intervention required</div>
           </button>
         </div>
       </div>

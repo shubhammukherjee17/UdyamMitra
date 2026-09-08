@@ -23,55 +23,82 @@ import {
 } from 'recharts';
 import { useClinicStore } from '@/store/useClinicStore';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 
 export default function ClinicCashFlowPage() {
-  const { bills, payments, expenses, doctors } = useClinicStore();
+  const { bills, purchaseBills, expenses, doctors } = useClinicStore();
 
+  // Cash Inflow: Collections from patient bills
   const totalInflow = useMemo(() => {
-    return payments.reduce((sum, p) => sum + p.amount, 0);
-  }, [payments]);
+    return bills
+      .filter((b) => b.paymentStatus !== 'cancelled')
+      .reduce((sum, b) => sum + b.amountPaid, 0);
+  }, [bills]);
 
-  const totalOutflow = useMemo(() => {
+  // Cash Outflow: Inventory Purchases + Operational Expenses
+  const totalPurchaseOutflow = useMemo(() => {
+    return purchaseBills.reduce((sum, p) => sum + p.amountPaid, 0);
+  }, [purchaseBills]);
+
+  const totalDirectExpenses = useMemo(() => {
     return expenses.reduce((sum, e) => sum + e.amount, 0);
   }, [expenses]);
 
+  const totalOutflow = totalPurchaseOutflow + totalDirectExpenses;
   const operatingSurplus = totalInflow - totalOutflow;
 
-  // Doctor Performance & Payouts Breakdown
-  const doctorRevenueStats = useMemo(() => {
+  // Monthly timeline comparison data
+  const monthlyFlowData = useMemo(() => {
+    return [
+      {
+        month: 'Current Period',
+        Inflow: totalInflow,
+        Outflow: totalOutflow,
+        Surplus: operatingSurplus
+      }
+    ];
+  }, [totalInflow, totalOutflow, operatingSurplus]);
+
+  // Doctor payouts breakdown
+  const doctorPayouts = useMemo(() => {
     return doctors.map((doc) => {
-      let docTotalRevenue = 0;
+      // Find all consultation line items for this doctor
+      let grossConsultationRevenue = 0;
       let consultCount = 0;
 
-      bills.forEach((b) => {
-        if (b.paymentStatus === 'cancelled') return;
-        if (b.doctorId === doc.id || b.doctorName === doc.name) {
+      bills
+        .filter((b) => b.paymentStatus !== 'cancelled' && b.doctorId === doc.id)
+        .forEach((b) => {
           b.items.forEach((item) => {
             if (item.type === 'service') {
-              docTotalRevenue += item.totalAmount;
+              grossConsultationRevenue += item.totalAmount;
               consultCount += item.quantity;
             }
           });
-        }
-      });
+        });
 
-      const doctorShare = (docTotalRevenue * doc.commissionPercentage) / 100;
-      const clinicRetainedShare = docTotalRevenue - doctorShare;
+      const doctorSharePercent = doc.commissionPercentage || 0;
+      const payableAmount = Number(((grossConsultationRevenue * doctorSharePercent) / 100).toFixed(2));
+      const clinicRetained = Number((grossConsultationRevenue - payableAmount).toFixed(2));
 
       return {
-        ...doc,
-        revenue: docTotalRevenue,
+        id: doc.id,
+        name: doc.name,
+        specialization: doc.specialization,
         consultCount,
-        doctorShare,
-        clinicRetainedShare
+        grossRevenue: grossConsultationRevenue,
+        sharePercent: doctorSharePercent,
+        payableAmount,
+        clinicRetained
       };
     });
   }, [doctors, bills]);
 
-  // Cash Inflow vs Outflow Comparison Data
-  const comparisonData = useMemo(() => {
+  // Composition of inflow vs outflow
+  const distributionData = useMemo(() => {
     return [
-      { name: 'Total Volume', Inflow: totalInflow, Outflow: totalOutflow }
+      { name: 'Patient Inflow', value: totalInflow, color: '#54D68C' },
+      { name: 'Purchases & Exp', value: totalOutflow, color: '#FF8A34' }
     ];
   }, [totalInflow, totalOutflow]);
 
@@ -86,8 +113,8 @@ export default function ClinicCashFlowPage() {
             <span className="text-xs font-semibold uppercase tracking-wider">Total Cash Inflow</span>
             <ArrowUpRight className="w-4 h-4" />
           </div>
-          <div className="font-mono text-2xl font-bold text-[#54D68C]">
-            ₹{totalInflow.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          <div className="font-mono text-2xl font-bold text-[#54D68C] flex items-center">
+            <AnimatedNumber value={totalInflow} prefix="₹" format="decimal" />
           </div>
           <p className="text-[11px] text-[#9A9C97] mt-1">Patient bills, tests & pharmacy receipts</p>
         </div>
@@ -97,8 +124,8 @@ export default function ClinicCashFlowPage() {
             <span className="text-xs font-semibold uppercase tracking-wider">Total Cash Outflow</span>
             <ArrowDownRight className="w-4 h-4" />
           </div>
-          <div className="font-mono text-2xl font-bold text-red-400">
-            ₹{totalOutflow.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          <div className="font-mono text-2xl font-bold text-red-400 flex items-center">
+            <AnimatedNumber value={totalOutflow} prefix="₹" format="decimal" />
           </div>
           <p className="text-[11px] text-[#9A9C97] mt-1">Supplier bills, rent, salaries & maintenance</p>
         </div>
@@ -108,8 +135,8 @@ export default function ClinicCashFlowPage() {
             <span className="text-xs font-semibold uppercase tracking-wider">Net Operating Surplus</span>
             <TrendingUp className="w-4 h-4 text-[#54D68C]" />
           </div>
-          <div className="font-mono text-2xl font-bold text-white">
-            ₹{operatingSurplus.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          <div className="font-mono text-2xl font-bold text-white flex items-center">
+            <AnimatedNumber value={operatingSurplus} prefix="₹" format="decimal" />
           </div>
           <p className="text-[11px] text-[#54D68C] mt-1">
             {operatingSurplus >= 0 ? '✓ Profitable Clinic Operations' : '⚠ Cash Deficit Warning'}
@@ -140,20 +167,20 @@ export default function ClinicCashFlowPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.05]">
-              {doctorRevenueStats.map((doc) => (
+              {doctorPayouts.map((doc) => (
                 <tr key={doc.id} className="hover:bg-white/[0.02] transition-colors">
                   <td className="py-3 px-3 font-medium text-white">{doc.name}</td>
                   <td className="py-3 px-3 text-[#9A9C97]">{doc.specialization}</td>
                   <td className="py-3 px-3 text-center font-mono font-bold text-white">{doc.consultCount}</td>
                   <td className="py-3 px-3 text-right font-mono font-bold text-white">
-                    ₹{doc.revenue.toFixed(2)}
+                    ₹{doc.grossRevenue.toFixed(2)}
                   </td>
-                  <td className="py-3 px-3 text-center font-mono text-[#FFB871]">{doc.commissionPercentage}%</td>
+                  <td className="py-3 px-3 text-center font-mono text-[#FFB871]">{doc.sharePercent}%</td>
                   <td className="py-3 px-3 text-right font-mono font-bold text-[#FFB871]">
-                    ₹{doc.doctorShare.toFixed(2)}
+                    ₹{doc.payableAmount.toFixed(2)}
                   </td>
                   <td className="py-3 px-3 text-right font-mono font-bold text-[#54D68C]">
-                    ₹{doc.clinicRetainedShare.toFixed(2)}
+                    ₹{doc.clinicRetained.toFixed(2)}
                   </td>
                 </tr>
               ))}

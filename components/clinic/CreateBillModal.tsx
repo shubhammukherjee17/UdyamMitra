@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
 import { ClinicBillItem, ClinicPaymentMethod, ClinicBill } from '@/types/clinic';
+import { AnimatedNumber, NumberFlowGroup } from '@/components/ui/AnimatedNumber';
 
 interface CreateBillModalProps {
   isOpen: boolean;
@@ -590,78 +591,90 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
               </div>
             </div>
 
-            {/* Financial Calculations Box */}
-            <div className="p-4 rounded-xl bg-[#171916] border border-white/10 space-y-2.5">
-              <div className="flex justify-between text-xs text-[#9A9C97]">
-                <span>Items Subtotal</span>
-                <span className="font-mono text-white">₹{subtotal.toFixed(2)}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs text-[#9A9C97]">
-                <span>Discounts</span>
-                <div className="flex items-center gap-1">
-                  <span className="text-[10px] text-[#9A9C97]">Addl:</span>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={overallDiscount || ''}
-                    onChange={(e) => setOverallDiscount(Number(e.target.value))}
-                    className="w-16 bg-black/40 border border-white/10 rounded px-1.5 py-0.5 text-right font-mono text-xs text-white focus:outline-none"
-                  />
-                  <span className="font-mono text-[#FFB871] ml-1">-₹{totalDiscount.toFixed(2)}</span>
+            {/* Financial Calculations Box with Animated Rolling Numbers */}
+            <NumberFlowGroup>
+              <div className="p-4 rounded-xl bg-[#171916] border border-white/10 space-y-2.5">
+                <div className="flex justify-between text-xs text-[#9A9C97]">
+                  <span>Items Subtotal</span>
+                  <span className="font-mono text-white flex items-center">
+                    <AnimatedNumber value={subtotal} prefix="₹" format="decimal" />
+                  </span>
                 </div>
-              </div>
-              <div className="flex justify-between text-xs text-[#9A9C97]">
-                <span>Applicable GST (CGST+SGST)</span>
-                <span className="font-mono text-white">₹{taxTotal.toFixed(2)}</span>
-              </div>
-              <div className="pt-2 border-t border-white/10 flex justify-between items-center text-sm font-bold text-white">
-                <span>Grand Total</span>
-                <span className="font-mono text-base text-[#54D68C]">₹{grandTotal.toFixed(2)}</span>
-              </div>
-
-              {/* Payment Settlement */}
-              <div className="pt-3 border-t border-white/10 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs text-[#9A9C97]">Amount Paid Today</label>
-                  <div className="flex items-center gap-2">
-                    <label className="flex items-center gap-1 text-[11px] text-[#54D68C] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isFullPayment}
-                        onChange={(e) => setIsFullPayment(e.target.checked)}
-                        className="rounded accent-[#54D68C]"
-                      />
-                      <span>Full (₹{grandTotal.toFixed(2)})</span>
-                    </label>
-                  </div>
-                </div>
-
-                {!isFullPayment && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-[#9A9C97]">Partial: ₹</span>
+                <div className="flex items-center justify-between text-xs text-[#9A9C97]">
+                  <span>Discounts</span>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] text-[#9A9C97]">Addl:</span>
                     <input
                       type="number"
                       min="0"
-                      max={grandTotal}
-                      placeholder="0.00"
-                      value={amountPaidInput}
-                      onChange={(e) => setAmountPaidInput(e.target.value)}
-                      className="flex-1 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-[#54D68C]"
+                      placeholder="0"
+                      value={overallDiscount || ''}
+                      onChange={(e) => setOverallDiscount(Number(e.target.value))}
+                      className="w-16 bg-black/40 border border-white/10 rounded px-1.5 py-0.5 text-right font-mono text-xs text-white focus:outline-none"
                     />
+                    <span className="font-mono text-[#FFB871] ml-1 flex items-center">
+                      -<AnimatedNumber value={totalDiscount} prefix="₹" format="decimal" />
+                    </span>
                   </div>
-                )}
-
-                <div className="flex justify-between text-xs pt-1">
-                  <span className={balanceDue > 0 ? 'text-[#FFB871] font-semibold' : 'text-[#9A9C97]'}>
-                    Balance Outstanding Due
-                  </span>
-                  <span className={balanceDue > 0 ? 'font-mono font-bold text-[#FFB871]' : 'font-mono text-[#54D68C]'}>
-                    ₹{balanceDue.toFixed(2)}
+                </div>
+                <div className="flex justify-between text-xs text-[#9A9C97]">
+                  <span>Applicable GST (CGST+SGST)</span>
+                  <span className="font-mono text-white flex items-center">
+                    <AnimatedNumber value={taxTotal} prefix="₹" format="decimal" />
                   </span>
                 </div>
+                <div className="pt-2 border-t border-white/10 flex justify-between items-center text-sm font-bold text-white">
+                  <span>Grand Total</span>
+                  <span className="font-mono text-base text-[#54D68C] flex items-center">
+                    <AnimatedNumber value={grandTotal} prefix="₹" format="decimal" />
+                  </span>
+                </div>
+
+                {/* Payment Settlement */}
+                <div className="pt-3 border-t border-white/10 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs text-[#9A9C97]">Amount Paid Today</label>
+                    <div className="flex items-center gap-2">
+                      <label className="flex items-center gap-1 text-[11px] text-[#54D68C] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isFullPayment}
+                          onChange={(e) => setIsFullPayment(e.target.checked)}
+                          className="rounded accent-[#54D68C]"
+                        />
+                        <span className="flex items-center gap-1">
+                          Full (<AnimatedNumber value={grandTotal} prefix="₹" format="decimal" />)
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {!isFullPayment && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-[#9A9C97]">Partial: ₹</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={grandTotal}
+                        placeholder="0.00"
+                        value={amountPaidInput}
+                        onChange={(e) => setAmountPaidInput(e.target.value)}
+                        className="flex-1 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-[#54D68C]"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex justify-between text-xs pt-1">
+                    <span className={balanceDue > 0 ? 'text-[#FFB871] font-semibold' : 'text-[#9A9C97]'}>
+                      Balance Outstanding Due
+                    </span>
+                    <span className={balanceDue > 0 ? 'font-mono font-bold text-[#FFB871] flex items-center' : 'font-mono text-[#54D68C] flex items-center'}>
+                      <AnimatedNumber value={balanceDue} prefix="₹" format="decimal" />
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
+            </NumberFlowGroup>
           </div>
         </div>
 

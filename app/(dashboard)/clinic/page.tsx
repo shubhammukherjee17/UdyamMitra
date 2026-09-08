@@ -45,6 +45,7 @@ import { RecordExpenseModal } from '@/components/clinic/RecordExpenseModal';
 import { AddPatientModal } from '@/components/clinic/AddPatientModal';
 import { PurchaseBillModal } from '@/components/clinic/PurchaseBillModal';
 import { ClinicBill } from '@/types/clinic';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import Link from 'next/link';
 
 export default function ClinicDashboardPage() {
@@ -235,20 +236,22 @@ export default function ClinicDashboardPage() {
           {/* Today's Revenue */}
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-white/[0.08] shadow-sm hover:border-white/15 transition-colors">
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Today&apos;s Billed</div>
-            <div className="font-mono text-2xl font-bold text-white tracking-tight">
-              ₹{todayRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="font-mono text-2xl font-bold text-white tracking-tight flex items-center">
+              <AnimatedNumber value={todayRevenue} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#54D68C] mt-2 flex items-center gap-1 font-medium">
               <Receipt className="w-3 h-3" />
-              <span>{todayBills.length} bills generated</span>
+              <span>
+                <AnimatedNumber value={todayBills.length} format="integer" /> bills generated
+              </span>
             </div>
           </div>
 
           {/* Today's Collections */}
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-[#54D68C]/25 shadow-[0_4px_20px_rgba(84,214,140,0.05)] hover:border-[#54D68C]/40 transition-colors">
             <div className="text-[11px] font-medium text-[#54D68C] mb-1">Collections Received</div>
-            <div className="font-mono text-2xl font-bold text-[#54D68C] tracking-tight">
-              ₹{todayCollections.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="font-mono text-2xl font-bold text-[#54D68C] tracking-tight flex items-center">
+              <AnimatedNumber value={todayCollections} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#9A9C97] mt-2 flex items-center gap-1">
               <ArrowUpRight className="w-3 h-3 text-[#54D68C]" />
@@ -259,8 +262,8 @@ export default function ClinicDashboardPage() {
           {/* Pending Due Today */}
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-white/[0.08] shadow-sm hover:border-white/15 transition-colors">
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Pending Due Today</div>
-            <div className="font-mono text-2xl font-bold text-[#FFB871] tracking-tight">
-              ₹{todayPendingPayments.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="font-mono text-2xl font-bold text-[#FFB871] tracking-tight flex items-center">
+              <AnimatedNumber value={todayPendingPayments} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#FFB871] mt-2 flex items-center gap-1">
               <ClockAlert className="w-3 h-3" />
@@ -271,8 +274,8 @@ export default function ClinicDashboardPage() {
           {/* Today's Expenses */}
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-white/[0.08] shadow-sm hover:border-white/15 transition-colors">
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Today&apos;s Expenses</div>
-            <div className="font-mono text-2xl font-bold text-red-400 tracking-tight">
-              ₹{todayExpenses.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="font-mono text-2xl font-bold text-red-400 tracking-tight flex items-center">
+              <AnimatedNumber value={todayExpenses} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-red-400 mt-2 flex items-center gap-1">
               <ArrowDownRight className="w-3 h-3" />
@@ -283,8 +286,8 @@ export default function ClinicDashboardPage() {
           {/* Net Cash Flow */}
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-white/[0.08] shadow-sm col-span-2 md:col-span-1 hover:border-white/15 transition-colors">
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Net Cash Flow</div>
-            <div className="font-mono text-2xl font-bold text-white tracking-tight">
-              ₹{netTodayCollection.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            <div className="font-mono text-2xl font-bold text-white tracking-tight flex items-center">
+              <AnimatedNumber value={netTodayCollection} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#7D807B] mt-2 flex items-center gap-1">
               <span>(Collections − Costs)</span>
