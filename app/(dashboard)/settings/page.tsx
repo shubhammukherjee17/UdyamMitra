@@ -1,30 +1,72 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useAuth } from '@/hooks/useAuth';
-import { Save, Loader2 } from 'lucide-react';
+import { useAuth, NewBusinessInput } from '@/hooks/useAuth';
+import {
+  Save,
+  Loader2,
+  Building2,
+  Plus,
+  CheckCircle2,
+  ArrowRight,
+  ShieldCheck,
+  X,
+  Stethoscope,
+  Briefcase
+} from 'lucide-react';
 import { getDocument, updateDocument } from '@/lib/firebase/firestore';
 import { Business } from '@/types';
 
 export default function SettingsPage() {
-  const { profile } = useAuth();
+  const { profile, business: currentBusiness, updateCurrentBusiness, createNewBusiness } = useAuth();
   const [business, setBusiness] = useState<Business | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState(false);
+
+  // Multi-business list state
+  const [allBusinesses, setAllBusinesses] = useState<Business[]>([]);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isCreatingBusiness, setIsCreatingBusiness] = useState(false);
+  const [newBizForm, setNewBizForm] = useState<NewBusinessInput>({
+    name: '',
+    industry: 'other',
+    gstin: '',
+    phone: '',
+    email: '',
+    address: '',
+    upiId: ''
+  });
 
   useEffect(() => {
-    async function fetchBusiness() {
+    async function fetchBusinessData() {
       if (profile?.currentBusinessId) {
         try {
           const b = await getDocument<Business>('businesses', profile.currentBusinessId);
           setBusiness(b);
         } catch (e) {
-          console.error("Error fetching business", e);
+          console.error('Error fetching business', e);
         }
       }
+
+      // Fetch all businesses user is linked to
+      if (profile?.businesses && profile.businesses.length > 0) {
+        try {
+          const bizList = await Promise.all(
+            profile.businesses.map(async (item) => {
+              const doc = await getDocument<Business>('businesses', item.businessId);
+              return doc;
+            })
+          );
+          setAllBusinesses(bizList.filter((b): b is Business => b !== null));
+        } catch (e) {
+          console.error('Error fetching user businesses', e);
+        }
+      }
+
       setLoading(false);
     }
-    fetchBusiness();
+    fetchBusinessData();
   }, [profile]);
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -57,9 +99,9 @@ export default function SettingsPage() {
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         ctx?.drawImage(img, 0, 0, width, height);
-        
+
         const dataUrl = canvas.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.8);
-        setBusiness(prev => ({ ...(prev || {}), logoBase64: dataUrl } as Business));
+        setBusiness((prev) => ({ ...(prev || {}), logoBase64: dataUrl } as Business));
       };
       img.src = event.target?.result as string;
     };
@@ -96,9 +138,9 @@ export default function SettingsPage() {
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         ctx?.drawImage(img, 0, 0, width, height);
-        
+
         const dataUrl = canvas.toDataURL('image/png', 0.85);
-        setBusiness(prev => ({ ...(prev || {}), signatureBase64: dataUrl } as Business));
+        setBusiness((prev) => ({ ...(prev || {}), signatureBase64: dataUrl } as Business));
       };
       img.src = event.target?.result as string;
     };
@@ -108,7 +150,7 @@ export default function SettingsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile?.currentBusinessId || !business) return;
-    
+
     setIsSaving(true);
     try {
       await updateDocument('businesses', profile.currentBusinessId, {
@@ -122,57 +164,170 @@ export default function SettingsPage() {
         logoBase64: business.logoBase64 || '',
         signatureBase64: business.signatureBase64 || ''
       });
-      // Optional toast notification
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
     } catch (error) {
-      console.error("Failed to save:", error);
+      console.error('Failed to save:', error);
+      alert('Failed to save business profile.');
     }
     setIsSaving(false);
   };
 
+  const handleCreateNewBusiness = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBizForm.name.trim()) {
+      alert('Please enter a business name');
+      return;
+    }
+
+    setIsCreatingBusiness(true);
+    try {
+      const newId = await createNewBusiness(newBizForm);
+      const createdBiz = await getDocument<Business>('businesses', newId);
+      if (createdBiz) {
+        setBusiness(createdBiz);
+        setAllBusinesses((prev) => [...prev, createdBiz]);
+      }
+      setIsCreateModalOpen(false);
+      setNewBizForm({
+        name: '',
+        industry: 'other',
+        gstin: '',
+        phone: '',
+        email: '',
+        address: '',
+        upiId: ''
+      });
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+    } catch (err) {
+      console.error('Failed to create new business:', err);
+      alert('Failed to create new business. Please try again.');
+    } finally {
+      setIsCreatingBusiness(false);
+    }
+  };
+
   if (loading) {
-    return <div className="flex justify-center items-center h-64 text-slate-500"><Loader2 className="w-8 h-8 animate-spin" /></div>;
+    return (
+      <div className="flex justify-center items-center h-64 text-slate-500">
+        <Loader2 className="w-8 h-8 animate-spin text-[#54D68C]" />
+      </div>
+    );
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-heading font-semibold tracking-tight text-white">Settings</h1>
-        <p className="text-[12px] font-mono tracking-widest uppercase font-semibold text-zinc-500 mt-2">Manage your business profile and preferences.</p>
+    <div className="max-w-4xl space-y-6 pb-20">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-heading font-bold tracking-tight text-white">Workspace & Settings</h1>
+          <p className="text-xs text-[#9A9C97] mt-1 font-medium">Manage your business profile, tax settings, and active businesses.</p>
+        </div>
+
+        <button
+          onClick={() => setIsCreateModalOpen(true)}
+          className="flex items-center gap-2 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-md shadow-[#54D68C]/15"
+        >
+          <Plus className="w-4 h-4 stroke-[3]" />
+          <span>+ Create New Business</span>
+        </button>
       </div>
 
-      <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
-        <div className="p-6 border-b border-white/[0.04] bg-white/[0.02]">
-          <h2 className="text-lg font-heading font-semibold text-white">Business Profile</h2>
-          <p className="text-xs font-medium text-zinc-500 mt-1 mb-6">Update your company details and GST information.</p>
+      {savedSuccess && (
+        <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#54D68C]/15 border border-[#54D68C]/30 text-[#54D68C] text-xs font-bold animate-fadeIn">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>Business settings updated and saved to database successfully!</span>
+        </div>
+      )}
 
-          <form className="space-y-6 max-w-2xl" onSubmit={handleSave}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
+      {/* Business Workspace Switcher Cards */}
+      {allBusinesses.length > 1 && (
+        <div className="p-5 rounded-2xl bg-[#141714] border border-white/[0.08] shadow-md space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-heading font-bold text-sm text-white flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#54D68C]" />
+              <span>Your Businesses ({allBusinesses.length})</span>
+            </h2>
+            <span className="text-[10px] text-[#9A9C97] font-mono">Click to Switch Active Business</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-1">
+            {allBusinesses.map((b) => {
+              const isCurrent = b.id === profile?.currentBusinessId;
+              const isClinicBiz = ['clinic', 'hospital', 'healthcare', 'polyclinic'].includes(
+                (b.industry || '').toLowerCase()
+              );
+
+              return (
+                <div
+                  key={b.id}
+                  onClick={() => !isCurrent && updateCurrentBusiness(b.id)}
+                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                    isCurrent
+                      ? 'bg-[#54D68C]/10 border-[#54D68C]/40 shadow-sm'
+                      : 'bg-white/[0.02] border-white/[0.06] hover:border-white/20 hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-bold text-xs text-white truncate">{b.name}</div>
+                    {isCurrent && (
+                      <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-[#54D68C] text-[#062E1B] font-bold shrink-0">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between mt-3 text-[10px] text-[#9A9C97]">
+                    <span className="capitalize">{b.industry || 'General'}</span>
+                    {isClinicBiz && (
+                      <span className="flex items-center gap-1 text-[#54D68C]">
+                        <Stethoscope className="w-3 h-3" />
+                        <span>Clinic</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Main Business Profile Form */}
+      <div className="bg-[#141714] rounded-2xl shadow-sm border border-white/[0.08] overflow-hidden">
+        <div className="p-6 border-b border-white/[0.06]">
+          <h2 className="text-base font-heading font-bold text-white">Active Business Profile</h2>
+          <p className="text-xs text-[#9A9C97] mt-0.5 mb-6">Update company branding, contact numbers, and GST tax information.</p>
+
+          <form className="space-y-6" onSubmit={handleSave}>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Logo Upload */}
-              <div className="space-y-4 md:col-span-2 border-b border-white/[0.04] pb-6 mb-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Business Logo</label>
-                <div className="flex items-center gap-6">
-                  <div className="w-20 h-20 rounded-xl bg-white/[0.02] border border-white/[0.04] flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+              <div className="space-y-3 md:col-span-2 border-b border-white/[0.06] pb-5">
+                <label className="text-[11px] font-mono tracking-wider font-semibold text-[#9A9C97] uppercase">
+                  Business Logo
+                </label>
+                <div className="flex items-center gap-5">
+                  <div className="w-16 h-16 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
                     {business?.logoBase64 ? (
                       <img src={business.logoBase64} alt="Logo" className="w-full h-full object-contain" />
                     ) : (
-                      <span className="text-[10px] font-mono tracking-widest uppercase text-zinc-600 font-semibold">No Logo</span>
+                      <span className="text-[9px] font-mono uppercase text-[#9A9C97] font-semibold">No Logo</span>
                     )}
                   </div>
-                  <div className="space-y-2">
-                    <input 
-                      type="file" 
+                  <div className="space-y-1.5">
+                    <input
+                      type="file"
                       accept="image/*"
                       onChange={handleLogoUpload}
-                      className="block w-full text-sm text-zinc-400 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-[11px] file:font-semibold file:uppercase file:tracking-widest file:bg-brand-primary/10 file:text-brand-primary hover:file:bg-brand-primary/20 file:transition-colors file:cursor-pointer cursor-pointer"
+                      className="block w-full text-xs text-[#9A9C97] file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-[10px] file:font-semibold file:uppercase file:bg-[#54D68C]/15 file:text-[#54D68C] hover:file:bg-[#54D68C]/25 file:transition-colors file:cursor-pointer cursor-pointer"
                     />
-                    <p className="text-[9px] text-zinc-600 font-semibold uppercase tracking-widest">Recommended size: 200x200px. PNG or JPG.</p>
+                    <p className="text-[9px] text-[#7D807B]">Recommended size: 200x200px. PNG or JPG.</p>
                   </div>
                   {business?.logoBase64 && (
-                    <button 
-                      type="button" 
-                      onClick={() => setBusiness(prev => ({ ...(prev || {}), logoBase64: undefined } as Business))}
-                      className="text-[11px] font-semibold uppercase tracking-widest text-red-500 hover:text-red-400 px-4 py-2.5 bg-red-500/10 rounded-xl transition-colors ml-auto shadow-sm"
+                    <button
+                      type="button"
+                      onClick={() => setBusiness((prev) => ({ ...(prev || {}), logoBase64: undefined } as Business))}
+                      className="text-[10px] font-semibold uppercase text-red-400 hover:text-red-300 px-3 py-1.5 bg-red-500/10 rounded-lg transition-colors ml-auto"
                     >
                       Remove
                     </button>
@@ -181,30 +336,32 @@ export default function SettingsPage() {
               </div>
 
               {/* Signature Upload */}
-              <div className="space-y-4 md:col-span-2 border-b border-white/[0.04] pb-6 mb-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Owner Signature (for Bills/Invoices)</label>
-                <div className="flex items-center gap-6">
-                  <div className="w-32 h-16 rounded-xl bg-white/[0.02] border border-white/[0.04] flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+              <div className="space-y-3 md:col-span-2 border-b border-white/[0.06] pb-5">
+                <label className="text-[11px] font-mono tracking-wider font-semibold text-[#9A9C97] uppercase">
+                  Owner Signature (for Bills & Invoices)
+                </label>
+                <div className="flex items-center gap-5">
+                  <div className="w-28 h-14 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
                     {business?.signatureBase64 ? (
-                      <img src={business.signatureBase64} alt="Signature" className="w-full h-full object-contain p-2 bg-white" />
+                      <img src={business.signatureBase64} alt="Signature" className="w-full h-full object-contain p-1.5 bg-white" />
                     ) : (
-                      <span className="text-[10px] font-mono tracking-widest uppercase text-zinc-600 font-semibold">No Signature</span>
+                      <span className="text-[9px] font-mono uppercase text-[#9A9C97] font-semibold">No Sign</span>
                     )}
                   </div>
-                  <div className="space-y-2">
-                    <input 
-                      type="file" 
+                  <div className="space-y-1.5">
+                    <input
+                      type="file"
                       accept="image/*"
                       onChange={handleSignatureUpload}
-                      className="block w-full text-sm text-zinc-400 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-[11px] file:font-semibold file:uppercase file:tracking-widest file:bg-brand-primary/10 file:text-brand-primary hover:file:bg-brand-primary/20 file:transition-colors file:cursor-pointer cursor-pointer"
+                      className="block w-full text-xs text-[#9A9C97] file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-[10px] file:font-semibold file:uppercase file:bg-[#54D68C]/15 file:text-[#54D68C] hover:file:bg-[#54D68C]/25 file:transition-colors file:cursor-pointer cursor-pointer"
                     />
-                    <p className="text-[9px] text-zinc-600 font-semibold uppercase tracking-widest">Recommended: Transparent PNG or crisp crop of signature.</p>
+                    <p className="text-[9px] text-[#7D807B]">Recommended: Transparent PNG crop of signature.</p>
                   </div>
                   {business?.signatureBase64 && (
-                    <button 
-                      type="button" 
-                      onClick={() => setBusiness(prev => ({ ...(prev || {}), signatureBase64: undefined } as Business))}
-                      className="text-[11px] font-semibold uppercase tracking-widest text-red-500 hover:text-red-400 px-4 py-2.5 bg-red-500/10 rounded-xl transition-colors ml-auto shadow-sm"
+                    <button
+                      type="button"
+                      onClick={() => setBusiness((prev) => ({ ...(prev || {}), signatureBase64: undefined } as Business))}
+                      className="text-[10px] font-semibold uppercase text-red-400 hover:text-red-300 px-3 py-1.5 bg-red-500/10 rounded-lg transition-colors ml-auto"
                     >
                       Remove
                     </button>
@@ -212,130 +369,237 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Business Name</label>
-                <input 
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono text-[#9A9C97] uppercase">Business Name *</label>
+                <input
                   value={business?.name || ''}
-                  onChange={e => setBusiness(prev => ({ ...(prev || {}), name: e.target.value } as Business))}
+                  onChange={(e) => setBusiness((prev) => ({ ...(prev || {}), name: e.target.value } as Business))}
                   placeholder="My Business"
-                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 transition-all shadow-sm"
+                  className="w-full px-3.5 py-2.5 bg-[#0D0F0D] border border-white/[0.08] rounded-xl focus:outline-none focus:border-[#54D68C] text-white text-xs font-medium placeholder:text-[#555] transition-all"
+                  required
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Industry / Business Type</label>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono text-[#9A9C97] uppercase">Industry Type</label>
                 <select
                   value={business?.industry || 'other'}
-                  onChange={e => setBusiness(prev => ({ ...(prev || {}), industry: e.target.value } as Business))}
-                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium transition-all shadow-sm"
+                  onChange={(e) => setBusiness((prev) => ({ ...(prev || {}), industry: e.target.value } as Business))}
+                  className="w-full px-3.5 py-2.5 bg-[#0D0F0D] border border-white/[0.08] rounded-xl focus:outline-none focus:border-[#54D68C] text-white text-xs font-medium transition-all"
                 >
-                  <option value="other" className="bg-[#111] text-white">General Business / Other</option>
-                  <option value="clinic" className="bg-[#111] text-white">Clinic & Healthcare Practice (Enables Clinic Workspace)</option>
-                  <option value="hospital" className="bg-[#111] text-white">Hospital & Polyclinic (Enables Clinic Workspace)</option>
-                  <option value="retail" className="bg-[#111] text-white">Retail & E-commerce</option>
-                  <option value="software" className="bg-[#111] text-white">Software & IT</option>
-                  <option value="services" className="bg-[#111] text-white">Professional Services</option>
-                  <option value="manufacturing" className="bg-[#111] text-white">Manufacturing</option>
+                  <option value="other" className="bg-[#141714] text-white">General Business / Other</option>
+                  <option value="clinic" className="bg-[#141714] text-white">Clinic & Healthcare Practice (Unlocks Clinic Workspace)</option>
+                  <option value="hospital" className="bg-[#141714] text-white">Hospital & Polyclinic (Unlocks Clinic Workspace)</option>
+                  <option value="retail" className="bg-[#141714] text-white">Retail & E-commerce</option>
+                  <option value="software" className="bg-[#141714] text-white">Software & IT</option>
+                  <option value="services" className="bg-[#141714] text-white">Professional Services</option>
+                  <option value="manufacturing" className="bg-[#141714] text-white">Manufacturing</option>
                 </select>
-                <p className="text-[9px] text-zinc-500 font-medium">Selecting Clinic or Hospital unlocks the dedicated Patient Billing & Clinic features.</p>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">GSTIN / Tax ID</label>
-                <input 
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono text-[#9A9C97] uppercase">GSTIN / Tax ID</label>
+                <input
                   value={business?.gstin || ''}
-                  onChange={e => setBusiness(prev => ({ ...(prev || {}), gstin: e.target.value } as Business))}
-                  placeholder="Your GSTIN"
-                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 uppercase transition-all shadow-sm"
+                  onChange={(e) => setBusiness((prev) => ({ ...(prev || {}), gstin: e.target.value } as Business))}
+                  placeholder="29XXXXX0000X1Z5"
+                  className="w-full px-3.5 py-2.5 bg-[#0D0F0D] border border-white/[0.08] rounded-xl focus:outline-none focus:border-[#54D68C] text-white text-xs font-medium placeholder:text-[#555] uppercase transition-all"
+                  maxLength={15}
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Business Phone</label>
-                <input 
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono text-[#9A9C97] uppercase">Business Phone</label>
+                <input
                   value={business?.phone || ''}
-                  onChange={e => setBusiness(prev => ({ ...(prev || {}), phone: e.target.value } as Business))}
-                  placeholder="+91 9876543210"
-                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 transition-all shadow-sm"
+                  onChange={(e) => setBusiness((prev) => ({ ...(prev || {}), phone: e.target.value } as Business))}
+                  placeholder="+91 98765 43210"
+                  className="w-full px-3.5 py-2.5 bg-[#0D0F0D] border border-white/[0.08] rounded-xl focus:outline-none focus:border-[#54D68C] text-white text-xs font-medium placeholder:text-[#555] transition-all"
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Business Email</label>
-                <input 
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono text-[#9A9C97] uppercase">Business Email</label>
+                <input
                   type="email"
                   value={business?.email || ''}
-                  onChange={e => setBusiness(prev => ({ ...(prev || {}), email: e.target.value } as Business))}
-                  placeholder="contact@mybusiness.com"
-                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 transition-all shadow-sm"
+                  onChange={(e) => setBusiness((prev) => ({ ...(prev || {}), email: e.target.value } as Business))}
+                  placeholder="contact@business.com"
+                  className="w-full px-3.5 py-2.5 bg-[#0D0F0D] border border-white/[0.08] rounded-xl focus:outline-none focus:border-[#54D68C] text-white text-xs font-medium placeholder:text-[#555] transition-all"
                 />
               </div>
 
-              <div className="space-y-2 md:col-span-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Registered Address</label>
-                <textarea 
-                  rows={3}
-                  value={business?.address || ''}
-                  onChange={e => setBusiness(prev => ({ ...(prev || {}), address: e.target.value } as Business))}
-                  placeholder="123 Business Park, Tech City"
-                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 resize-none transition-all shadow-sm"
-                />
-              </div>
-
-              <div className="space-y-2 md:col-span-2">
-                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-brand-primary uppercase flex items-center gap-2">
-                   UPI ID (VPA) for Payments
-                   <span className="bg-brand-primary/20 text-brand-primary px-2 py-0.5 rounded text-[9px] tracking-widest font-bold">NEW</span>
-                </label>
-                <input 
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono text-[#54D68C] uppercase">UPI ID for Dynamic QR Payments</label>
+                <input
                   value={business?.upiId || ''}
-                  onChange={e => setBusiness(prev => ({ ...(prev || {}), upiId: e.target.value } as Business))}
-                  placeholder="merchant@sbi / 9876543210@ybl"
-                  className="w-full px-4 py-3 bg-brand-primary/5 border border-brand-primary/20 rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary focus:border-brand-primary text-brand-primary font-semibold placeholder:text-brand-primary/30 transition-all shadow-sm"
+                  onChange={(e) => setBusiness((prev) => ({ ...(prev || {}), upiId: e.target.value } as Business))}
+                  placeholder="merchant@upi / 9876543210@paytm"
+                  className="w-full px-3.5 py-2.5 bg-[#54D68C]/5 border border-[#54D68C]/25 rounded-xl focus:outline-none focus:border-[#54D68C] text-[#54D68C] text-xs font-medium placeholder:text-[#54D68C]/40 transition-all"
                 />
-                <p className="text-[9px] font-medium text-brand-primary/60 uppercase tracking-widest mt-2">If provided, invoices will automatically include a dynamic Scan-to-Pay QR Code.</p>
+              </div>
+
+              <div className="space-y-1.5 md:col-span-2">
+                <label className="text-[11px] font-mono text-[#9A9C97] uppercase">Registered Physical Address</label>
+                <textarea
+                  rows={2}
+                  value={business?.address || ''}
+                  onChange={(e) => setBusiness((prev) => ({ ...(prev || {}), address: e.target.value } as Business))}
+                  placeholder="123 Business Park, Tech City"
+                  className="w-full px-3.5 py-2.5 bg-[#0D0F0D] border border-white/[0.08] rounded-xl focus:outline-none focus:border-[#54D68C] text-white text-xs font-medium placeholder:text-[#555] resize-none transition-all"
+                />
               </div>
             </div>
 
-            <div className="pt-6 border-t border-white/[0.04] flex justify-end">
-              <button 
-                type="submit" 
+            <div className="pt-4 border-t border-white/[0.06] flex justify-end">
+              <button
+                type="submit"
                 disabled={isSaving}
-                className="flex items-center gap-2 bg-brand-primary text-black font-semibold px-6 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all shadow-sm disabled:opacity-70 active:scale-95"
+                className="flex items-center gap-2 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-5 py-2.5 rounded-xl transition-all shadow-md shadow-[#54D68C]/15 disabled:opacity-70"
               >
-                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} 
-                {isSaving ? 'Saving...' : 'Save Profile'}
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                <span>{isSaving ? 'Saving...' : 'Save Business Profile'}</span>
               </button>
             </div>
           </form>
         </div>
 
-        <div className="p-6">
-          <h2 className="text-lg font-heading font-semibold text-white">User Account</h2>
-          <p className="text-xs font-medium text-zinc-500 mt-1 mb-6">Your personal account details.</p>
+        {/* User Account Info */}
+        <div className="p-6 bg-white/[0.01]">
+          <h2 className="text-base font-heading font-bold text-white">Administrator Account</h2>
+          <p className="text-xs text-[#9A9C97] mt-0.5 mb-4">Your personal login details.</p>
 
-          <div className="max-w-2xl space-y-2">
-            <div className="flex justify-between items-center py-4 border-b border-white/[0.04]">
-              <div>
-                <p className="font-semibold text-white text-sm">Name</p>
-                <p className="text-xs text-zinc-400 font-medium mt-1">{profile?.name || 'User'}</p>
-              </div>
+          <div className="max-w-2xl space-y-2 text-xs">
+            <div className="flex justify-between items-center py-2.5 border-b border-white/[0.06]">
+              <span className="text-[#9A9C97]">Admin Name</span>
+              <span className="font-semibold text-white">{profile?.name || 'User'}</span>
             </div>
-            <div className="flex justify-between items-center py-4 border-b border-white/[0.04]">
-              <div>
-                <p className="font-semibold text-white text-sm">Email Address</p>
-                <p className="text-xs text-zinc-400 font-medium mt-1">{profile?.email || 'email@example.com'}</p>
-              </div>
+            <div className="flex justify-between items-center py-2.5 border-b border-white/[0.06]">
+              <span className="text-[#9A9C97]">Email Address</span>
+              <span className="font-semibold text-white">{profile?.email || 'email@example.com'}</span>
             </div>
-            <div className="flex justify-between items-center py-4 border-b border-white/[0.04]">
-              <div>
-                <p className="font-semibold text-white text-sm">Phone Number</p>
-                <p className="text-xs text-zinc-400 font-medium mt-1">{profile?.phone || business?.phone || 'Not set'}</p>
-              </div>
+            <div className="flex justify-between items-center py-2.5">
+              <span className="text-[#9A9C97]">Phone Number</span>
+              <span className="font-semibold text-white">{profile?.phone || business?.phone || 'Not set'}</span>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Modal: Create New Business */}
+      {isCreateModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
+          <div className="w-full max-w-lg rounded-2xl bg-[#141714] border border-white/10 shadow-2xl overflow-hidden p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-[#54D68C]" />
+                <h3 className="font-heading font-bold text-base text-white">Create New Business</h3>
+              </div>
+              <button
+                onClick={() => setIsCreateModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-white/10 text-[#9A9C97] hover:text-white transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateNewBusiness} className="space-y-4 text-xs">
+              <div>
+                <label className="text-[11px] text-[#9A9C97] block mb-1">Business Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newBizForm.name}
+                  onChange={(e) => setNewBizForm({ ...newBizForm, name: e.target.value })}
+                  placeholder="e.g. Aarogya Healthcare & Diagnostics"
+                  className="w-full bg-[#0D0F0D] border border-white/10 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-[#54D68C]"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] text-[#9A9C97] block mb-1">Industry / Category *</label>
+                <select
+                  value={newBizForm.industry}
+                  onChange={(e) => setNewBizForm({ ...newBizForm, industry: e.target.value })}
+                  className="w-full bg-[#0D0F0D] border border-white/10 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-[#54D68C]"
+                >
+                  <option value="other" className="bg-[#141714]">General Business / Other</option>
+                  <option value="clinic" className="bg-[#141714]">Clinic & Healthcare Practice (Unlocks Clinic Workspace)</option>
+                  <option value="hospital" className="bg-[#141714]">Hospital & Polyclinic (Unlocks Clinic Workspace)</option>
+                  <option value="retail" className="bg-[#141714]">Retail & E-commerce</option>
+                  <option value="software" className="bg-[#141714]">Software & IT</option>
+                  <option value="services" className="bg-[#141714]">Professional Services</option>
+                  <option value="manufacturing" className="bg-[#141714]">Manufacturing</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] text-[#9A9C97] block mb-1">Phone Number</label>
+                  <input
+                    type="tel"
+                    value={newBizForm.phone}
+                    onChange={(e) => setNewBizForm({ ...newBizForm, phone: e.target.value })}
+                    placeholder="+91 98765 43210"
+                    className="w-full bg-[#0D0F0D] border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-[#54D68C]"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-[#9A9C97] block mb-1">GSTIN (Optional)</label>
+                  <input
+                    type="text"
+                    value={newBizForm.gstin}
+                    onChange={(e) => setNewBizForm({ ...newBizForm, gstin: e.target.value })}
+                    placeholder="15-digit GSTIN"
+                    maxLength={15}
+                    className="w-full bg-[#0D0F0D] border border-white/10 rounded-xl px-3 py-2 text-white uppercase focus:outline-none focus:border-[#54D68C]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] text-[#9A9C97] block mb-1">Physical Address</label>
+                <input
+                  type="text"
+                  value={newBizForm.address}
+                  onChange={(e) => setNewBizForm({ ...newBizForm, address: e.target.value })}
+                  placeholder="Shop / Facility Address"
+                  className="w-full bg-[#0D0F0D] border border-white/10 rounded-xl px-3.5 py-2 text-white focus:outline-none focus:border-[#54D68C]"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] text-[#54D68C] block mb-1">UPI ID (VPA) for QR Payments</label>
+                <input
+                  type="text"
+                  value={newBizForm.upiId}
+                  onChange={(e) => setNewBizForm({ ...newBizForm, upiId: e.target.value })}
+                  placeholder="merchant@upi"
+                  className="w-full bg-[#54D68C]/5 border border-[#54D68C]/25 rounded-xl px-3.5 py-2 text-[#54D68C] focus:outline-none focus:border-[#54D68C]"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(false)}
+                  className="w-1/3 py-2.5 rounded-xl border border-white/10 text-white font-medium hover:bg-white/5 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingBusiness || !newBizForm.name.trim()}
+                  className="w-2/3 py-2.5 rounded-xl bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold transition-all shadow-md disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isCreatingBusiness ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4 stroke-[3]" />}
+                  <span>{isCreatingBusiness ? 'Creating & Storing...' : 'Save & Activate Business'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

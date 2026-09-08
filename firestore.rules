@@ -9,8 +9,8 @@ service cloud.firestore {
 
     // Business Root & Sub-collections
     match /businesses/{businessId} {
-      // Allow logged-in users to access business documents
-      allow read, write: if request.auth != null;
+      // Allow logged-in users to access and create business documents
+      allow read, write, create, update, delete: if request.auth != null;
 
       // 1. Transactions (All Invoices: Sales, Purchases, AI Drafts, Orders, Estimates)
       match /transactions/{transactionId} {
