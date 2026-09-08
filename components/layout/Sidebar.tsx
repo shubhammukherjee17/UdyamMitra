@@ -19,32 +19,37 @@ import {
   Plus,
   LogOut,
   IndianRupee,
+  Stethoscope,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
+import { useMemo } from 'react';
 
 interface SidebarProps {
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
 }
 
-const navItems = [
-  { name: 'Home', href: '/dashboard', icon: Home },
-  { name: 'Sales', href: '/sales', icon: BarChart2 },
-  { name: 'Purchases', href: '/purchases', icon: ShoppingCart },
-  { name: 'Orders', href: '/purchases/orders', icon: ClipboardList },
-  { name: 'Expenses', href: '/expenses', icon: IndianRupee },
-  { name: 'Parties', href: '/parties', icon: Users },
-  { name: 'Items', href: '/inventory', icon: Package },
-  { name: 'Reports', href: '/reports', icon: FileText },
-  { name: 'AI Insights', href: '/tools/ai-insights', icon: Sparkles },
-  { name: 'Margin Calculator', href: '/tools/margin-calculator', icon: Calculator },
-  { name: 'Tax Assistant', href: '/tools/tax-assistant', icon: Landmark },
-];
-
 export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
   const pathname = usePathname();
-  const { logout, profile } = useAuth();
+  const { logout, profile, isClinic } = useAuth();
+
+  const navItems = useMemo(() => {
+    return [
+      { name: 'Home', href: '/dashboard', icon: Home },
+      ...(isClinic ? [{ name: 'Clinic Workspace', href: '/clinic', icon: Stethoscope }] : []),
+      { name: 'Sales', href: '/sales', icon: BarChart2 },
+      { name: 'Purchases', href: '/purchases', icon: ShoppingCart },
+      { name: 'Orders', href: '/purchases/orders', icon: ClipboardList },
+      { name: 'Expenses', href: '/expenses', icon: IndianRupee },
+      { name: 'Parties', href: '/parties', icon: Users },
+      { name: 'Items', href: '/inventory', icon: Package },
+      { name: 'Reports', href: '/reports', icon: FileText },
+      { name: 'AI Insights', href: '/tools/ai-insights', icon: Sparkles },
+      { name: 'Margin Calculator', href: '/tools/margin-calculator', icon: Calculator },
+      { name: 'Tax Assistant', href: '/tools/tax-assistant', icon: Landmark },
+    ];
+  }, [isClinic]);
 
   useEffect(() => {
     setIsOpen(false);
@@ -71,7 +76,7 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
         <div className="flex h-20 items-center px-6 mt-1">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl flex items-center justify-center shadow-[0_0_20px_rgba(51,209,122,0.15)] overflow-hidden bg-[#33D17A]/10 border border-[#33D17A]/20">
-               <Image src={logo} alt="UdyamMitra" width={32} height={32} className="object-cover" />
+              <Image src={logo} alt="UdyamMitra" width={32} height={32} className="object-cover" />
             </div>
             <div className="flex flex-col">
               <span className="font-heading font-bold text-lg tracking-tight text-white leading-tight">UdyamMitra</span>
@@ -141,8 +146,8 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
                 </div>
                 <span className="text-xs font-medium text-[#9A9C97] truncate max-w-[100px]">{profile?.name || 'User'}</span>
               </div>
-              <button 
-                onClick={logout} 
+              <button
+                onClick={logout}
                 className="p-2 text-[#9A9C97] hover:text-red-400 hover:bg-red-500/10 rounded-full transition-colors"
                 title="Logout"
               >

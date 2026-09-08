@@ -4,6 +4,7 @@ export interface Business {
   id: string; // Document ID
   ownerId: string; // Auth User ID who created it
   name: string;
+  industry?: string;
   gstin: string;
   address: string;
   phone: string;

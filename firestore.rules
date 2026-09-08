@@ -52,6 +52,70 @@ service cloud.firestore {
       match /bank_accounts/{accountId} {
         allow read, write, create, update, delete: if request.auth != null;
       }
+
+      // ==========================================
+      // 8. Clinic & Hospital Financial System
+      // ==========================================
+      // Invoices & Patient Bills
+      match /clinic_bills/{billId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Patient Master Profiles
+      match /clinic_patients/{patientId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Doctor Directory & Fee/Payout Tariff Rules
+      match /clinic_doctors/{doctorId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Medical & Clinical Service Master / Tariff List
+      match /clinic_services/{serviceId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Pharmacy & Clinical Stock Inventory
+      match /clinic_inventory/{itemId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Medical Suppliers & Distributors
+      match /clinic_suppliers/{supplierId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Clinic Operational Expenses
+      match /clinic_expenses/{expenseId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Purchase Invoices (Suppliers/Distributors)
+      match /clinic_purchases/{purchaseId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Payment Receipts & Settlements
+      match /clinic_payments/{paymentId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Stock Adjustments (Damage/Expiry/Audits)
+      match /clinic_stock_adjustments/{adjId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
+
+      // Immutable Operational & Financial Audit Trail (Create & Read only)
+      match /clinic_audits/{auditId} {
+        allow read, create: if request.auth != null;
+        allow update, delete: if false; // Audit logs should never be modified or deleted
+      }
+
+      // Clinic Configuration, Tax, Branding & UPI Settings
+      match /clinic_settings/{settingsId} {
+        allow read, write, create, update, delete: if request.auth != null;
+      }
     }
     
     // Fallback Rule for all other subcollections

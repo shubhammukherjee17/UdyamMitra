@@ -1,8 +1,9 @@
 'use client';
-import { useState, useEffect, createContext, useContext } from 'react';
+import { useState, useEffect, createContext, useContext, useMemo } from 'react';
 import { onAuthStateChanged, User, signOut as firebaseSignOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase/config';
-import { getDocument, setDocument, addDocument } from '@/lib/firebase/firestore';
+import { getDocument, setDocument, addDocument, updateDocument } from '@/lib/firebase/firestore';
+import { Business } from '@/types';
 
 interface UserProfile {
   id: string;
@@ -17,26 +18,33 @@ interface UserProfile {
 interface AuthContextType {
   user: User | null;
   profile: UserProfile | null;
+  business: Business | null;
   loading: boolean;
   businessId: string | null;
   isPremium: boolean;
+  isClinic: boolean;
   logout: () => Promise<void>;
   updateCurrentBusiness: (businessId: string) => Promise<void>;
+  updateBusinessIndustry: (industry: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
   profile: null,
+  business: null,
   loading: true,
   businessId: null,
   isPremium: false,
+  isClinic: false,
   logout: async () => {},
   updateCurrentBusiness: async () => {},
+  updateBusinessIndustry: async () => {},
 });
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [business, setBusiness] = useState<Business | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -83,8 +91,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         }
         
         setProfile(userProfile);
+
+        // Fetch Business Data
+        if (userProfile.currentBusinessId) {
+          try {
+            const biz = await getDocument<Business>('businesses', userProfile.currentBusinessId);
+            setBusiness(biz);
+          } catch (e) {
+            console.error('Error fetching business in AuthProvider', e);
+          }
+        }
       } else {
         setProfile(null);
+        setBusiness(null);
       }
       setLoading(false);
     });
@@ -100,18 +119,37 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (!user) return;
     await setDocument('users', user.uid, { currentBusinessId: businessId });
     setProfile(prev => prev ? { ...prev, currentBusinessId: businessId } : null);
+    try {
+      const biz = await getDocument<Business>('businesses', businessId);
+      setBusiness(biz);
+    } catch (e) {
+      console.error(e);
+    }
   };
+
+  const updateBusinessIndustry = async (industry: string) => {
+    if (!profile?.currentBusinessId) return;
+    await updateDocument('businesses', profile.currentBusinessId, { industry });
+    setBusiness(prev => prev ? { ...prev, industry } : null);
+  };
+
+  const isClinic = useMemo(() => {
+    const ind = (business?.industry || '').toLowerCase().trim();
+    return ind === 'clinic' || ind === 'hospital' || ind === 'healthcare' || ind === 'polyclinic';
+  }, [business?.industry]);
 
   return (
     <AuthContext.Provider value={{ 
       user, 
       profile, 
+      business,
       loading, 
       businessId: profile?.currentBusinessId || null,
-      // eslint-disable-next-line react-hooks/purity
       isPremium: profile ? (profile.plan !== 'free' || profile.trialExpiresAt > Date.now()) : false,
+      isClinic,
       logout,
-      updateCurrentBusiness
+      updateCurrentBusiness,
+      updateBusinessIndustry
     }}>
       {children}
     </AuthContext.Provider>
@@ -119,3 +157,4 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 };
 
 export const useAuth = () => useContext(AuthContext);
+

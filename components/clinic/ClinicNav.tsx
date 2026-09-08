@@ -1,0 +1,144 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  LayoutDashboard,
+  Receipt,
+  ClockAlert,
+  Users,
+  UserCheck,
+  Package,
+  Truck,
+  IndianRupee,
+  FileSpreadsheet,
+  TrendingUp,
+  FileText,
+  History,
+  Settings,
+  ShieldCheck,
+  Plus
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { useClinicStore } from '@/store/useClinicStore';
+import { ClinicRole } from '@/types/clinic';
+
+interface ClinicNavProps {
+  onOpenNewBill?: () => void;
+}
+
+const navTabs = [
+  { name: 'Dashboard', href: '/clinic', icon: LayoutDashboard },
+  { name: 'Billing & Invoices', href: '/clinic/billing', icon: Receipt },
+  { name: 'Outstanding AR', href: '/clinic/billing/outstanding', icon: ClockAlert },
+  { name: 'Patients', href: '/clinic/patients', icon: Users },
+  { name: 'Doctors & Services', href: '/clinic/doctors', icon: UserCheck },
+  { name: 'Pharmacy Stock', href: '/clinic/inventory', icon: Package },
+  { name: 'Suppliers & Purchases', href: '/clinic/vendors', icon: Truck },
+  { name: 'Expenses', href: '/clinic/expenses', icon: IndianRupee },
+  { name: 'GST & Taxes', href: '/clinic/gst', icon: FileSpreadsheet },
+  { name: 'Cash Flow & Analytics', href: '/clinic/cashflow', icon: TrendingUp },
+  { name: 'Reports', href: '/clinic/reports', icon: FileText },
+  { name: 'Audit Trail', href: '/clinic/audit', icon: History },
+  { name: 'Settings', href: '/clinic/settings', icon: Settings }
+];
+
+const availableRoles: ClinicRole[] = [
+  'Owner/Admin',
+  'Receptionist',
+  'Doctor',
+  'Accountant',
+  'Inventory Manager'
+];
+
+export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
+  const pathname = usePathname();
+  const { settings, setActiveRole } = useClinicStore();
+
+  return (
+    <div className="flex flex-col gap-4 mb-6">
+      {/* Top Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-[#171916] border border-white/[0.08] shadow-lg">
+        <div className="flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[#54D68C]/15 border border-[#54D68C]/30 flex items-center justify-center text-[#54D68C] shadow-[0_0_15px_rgba(84,214,140,0.2)]">
+            <Receipt className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-heading font-bold text-white tracking-tight">
+                {settings.clinicName || 'Clinic Workspace'}
+              </h1>
+              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-[#54D68C]/10 text-[#54D68C] border border-[#54D68C]/20 font-bold">
+                Polyclinic Hub
+              </span>
+            </div>
+            <p className="text-xs text-[#9A9C97] font-medium">
+              {settings.tagline || 'Patient billing, pharmacy inventory & clinic finance management'}
+            </p>
+          </div>
+        </div>
+
+        {/* Role Switcher & Quick Actions */}
+        <div className="flex items-center flex-wrap gap-2.5">
+          {/* Role simulation selector */}
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/40 border border-white/10 text-xs">
+            <ShieldCheck className="w-4 h-4 text-[#FFB871]" />
+            <span className="text-[#9A9C97] hidden sm:inline">Role:</span>
+            <select
+              value={settings.activeRole}
+              onChange={(e) => setActiveRole(e.target.value as ClinicRole)}
+              className="bg-transparent text-white font-medium focus:outline-none cursor-pointer text-xs pr-1"
+            >
+              {availableRoles.map((role) => (
+                <option key={role} value={role} className="bg-[#171916] text-white">
+                  {role}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* New Bill Button */}
+          {onOpenNewBill && (
+            <button
+              onClick={onOpenNewBill}
+              className="flex items-center gap-2 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2 rounded-full transition-all active:scale-[0.98] shadow-md shadow-[#54D68C]/10"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>New Bill (F2)</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Horizontal Scrollable Tabs */}
+      <div className="overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-white/10">
+        <div className="flex items-center gap-1.5 min-w-max p-1 bg-[#141613] rounded-xl border border-white/[0.06]">
+          {navTabs.map((tab) => {
+            const isActive =
+              tab.href === '/clinic'
+                ? pathname === '/clinic'
+                : tab.href === '/clinic/billing'
+                ? pathname === '/clinic/billing'
+                : pathname === tab.href || pathname.startsWith(tab.href + '/');
+
+            return (
+              <Link
+                key={tab.name}
+                href={tab.href}
+                className={cn(
+                  'flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all duration-200',
+                  isActive
+                    ? 'bg-[#54D68C]/15 text-[#54D68C] font-semibold border border-[#54D68C]/30 shadow-sm'
+                    : 'text-[#9A9C97] hover:text-white hover:bg-white/[0.04]'
+                )}
+              >
+                <tab.icon className={cn('w-4 h-4', isActive ? 'text-[#54D68C]' : 'text-[#9A9C97]')} />
+                <span>{tab.name}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

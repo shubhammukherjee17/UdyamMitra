@@ -113,6 +113,7 @@ export default function SettingsPage() {
     try {
       await updateDocument('businesses', profile.currentBusinessId, {
         name: business.name || '',
+        industry: business.industry || 'other',
         gstin: business.gstin || '',
         address: business.address || '',
         phone: business.phone || '',
@@ -219,6 +220,24 @@ export default function SettingsPage() {
                   placeholder="My Business"
                   className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium placeholder:text-zinc-600 transition-all shadow-sm"
                 />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Industry / Business Type</label>
+                <select
+                  value={business?.industry || 'other'}
+                  onChange={e => setBusiness(prev => ({ ...(prev || {}), industry: e.target.value } as Business))}
+                  className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 focus:border-brand-primary/50 text-white font-medium transition-all shadow-sm"
+                >
+                  <option value="other" className="bg-[#111] text-white">General Business / Other</option>
+                  <option value="clinic" className="bg-[#111] text-white">Clinic & Healthcare Practice (Enables Clinic Workspace)</option>
+                  <option value="hospital" className="bg-[#111] text-white">Hospital & Polyclinic (Enables Clinic Workspace)</option>
+                  <option value="retail" className="bg-[#111] text-white">Retail & E-commerce</option>
+                  <option value="software" className="bg-[#111] text-white">Software & IT</option>
+                  <option value="services" className="bg-[#111] text-white">Professional Services</option>
+                  <option value="manufacturing" className="bg-[#111] text-white">Manufacturing</option>
+                </select>
+                <p className="text-[9px] text-zinc-500 font-medium">Selecting Clinic or Hospital unlocks the dedicated Patient Billing & Clinic features.</p>
               </div>
 
               <div className="space-y-2">

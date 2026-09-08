@@ -183,6 +183,9 @@ export default function SignUpPage() {
                         className="w-full px-4 py-3.5 bg-[#111] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00ea77]/50 focus:border-[#00ea77]/50 transition-colors placeholder:text-slate-600 text-white font-medium appearance-none"
                       >
                         <option value="">Select an industry</option>
+                        <option value="clinic">Clinic & Healthcare Practice</option>
+                        <option value="hospital">Hospital & Polyclinic</option>
+                        <option value="pharmacy">Pharmacy & Medical Store</option>
                         <option value="retail">Retail & E-commerce</option>
                         <option value="software">Software & IT</option>
                         <option value="services">Professional Services</option>
