@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -23,6 +24,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useClinicStore } from '@/store/useClinicStore';
 import { ClinicRole } from '@/types/clinic';
+import { CreateBillModal } from '@/components/clinic/CreateBillModal';
 
 interface ClinicNavProps {
   onOpenNewBill?: () => void;
@@ -55,6 +57,29 @@ const availableRoles: ClinicRole[] = [
 export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
   const pathname = usePathname();
   const { settings, setActiveRole } = useClinicStore();
+  const [internalBillOpen, setInternalBillOpen] = useState(false);
+
+  const handleOpenBill = () => {
+    if (onOpenNewBill) {
+      onOpenNewBill();
+    } else {
+      setInternalBillOpen(true);
+    }
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Check for F2 key
+      if (e.key === 'F2') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleOpenBill();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onOpenNewBill]);
 
   return (
     <div className="flex flex-col gap-3.5 mb-6">
@@ -106,15 +131,18 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
             </div>
 
             {/* Glowing New Bill CTA */}
-            {onOpenNewBill && (
-              <button
-                onClick={onOpenNewBill}
-                className="flex items-center gap-2 bg-[#54D68C] hover:bg-[#45c77e] text-[#062E1B] font-heading font-bold text-xs px-4 py-2.5 rounded-xl transition-all duration-200 active:scale-[0.98] shadow-[0_0_20px_rgba(84,214,140,0.3)] hover:shadow-[0_0_25px_rgba(84,214,140,0.45)]"
-              >
-                <Plus className="w-4 h-4 stroke-[3]" />
-                <span>New Bill (F2)</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleOpenBill}
+              title="Shortcut: Press F2 key"
+              className="flex items-center gap-2 bg-[#54D68C] hover:bg-[#45c77e] text-[#062E1B] font-heading font-bold text-xs px-4 py-2.5 rounded-xl transition-all duration-200 active:scale-[0.98] shadow-[0_0_20px_rgba(84,214,140,0.3)] hover:shadow-[0_0_25px_rgba(84,214,140,0.45)] cursor-pointer"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>New Bill</span>
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#062E1B]/20 text-[#062E1B] rounded border border-[#062E1B]/30">
+                F2
+              </kbd>
+            </button>
           </div>
         </div>
       </div>
@@ -150,6 +178,14 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
           </div>
         </div>
       </div>
+
+      {/* Internal Modal for pages that don't pass onOpenNewBill */}
+      {!onOpenNewBill && (
+        <CreateBillModal
+          isOpen={internalBillOpen}
+          onClose={() => setInternalBillOpen(false)}
+        />
+      )}
     </div>
   );
 }

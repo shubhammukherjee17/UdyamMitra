@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   X,
   Plus,
@@ -243,6 +243,24 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
 
     onClose();
   };
+
+  // Keyboard shortcut listener within modal
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleModalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'F2' || (e.ctrlKey && e.key === 'Enter') || (e.metaKey && e.key === 'Enter')) {
+        e.preventDefault();
+        handleSubmit(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleModalKeyDown);
+    return () => window.removeEventListener('keydown', handleModalKeyDown);
+  }, [isOpen, handleSubmit, onClose]);
 
   if (!isOpen) return null;
 
@@ -648,19 +666,24 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
         </div>
 
         {/* Modal Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-white/[0.08] bg-[#1a1c18]">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05] rounded-full transition-colors"
-          >
-            Cancel
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-white/[0.08] bg-[#1a1c18]">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05] rounded-full transition-colors cursor-pointer"
+            >
+              Cancel <span className="text-[10px] text-[#7D807B] font-mono ml-1">[Esc]</span>
+            </button>
+            <div className="hidden sm:flex items-center gap-2 text-[11px] text-[#7D807B] font-mono">
+              <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[#9A9C97]">F2</span> or <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[#9A9C97]">Ctrl+Enter</span> to save
+            </div>
+          </div>
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => handleSubmit(false)}
-              className="px-5 py-2 rounded-full bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs transition-all active:scale-[0.98] shadow-md shadow-[#54D68C]/15 flex items-center gap-1.5"
+              className="px-5 py-2 rounded-full bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs transition-all active:scale-[0.98] shadow-md shadow-[#54D68C]/15 flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Generate Bill & Receipt</span>
