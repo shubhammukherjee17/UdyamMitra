@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Settings,
   Building2,
@@ -17,18 +17,34 @@ import { ClinicRole } from '@/types/clinic';
 export default function ClinicSettingsPage() {
   const { settings, updateSettings, setActiveRole } = useClinicStore();
 
-  const [clinicName, setClinicName] = useState(settings.clinicName);
-  const [doctorInCharge, setDoctorInCharge] = useState(settings.doctorInCharge);
-  const [tagline, setTagline] = useState(settings.tagline);
-  const [regNumber, setRegNumber] = useState(settings.regNumber);
-  const [address, setAddress] = useState(settings.address);
-  const [phone, setPhone] = useState(settings.phone);
-  const [email, setEmail] = useState(settings.email);
-  const [gstin, setGstin] = useState(settings.gstin);
-  const [billPrefix, setBillPrefix] = useState(settings.billPrefix);
-  const [upiId, setUpiId] = useState(settings.upiId);
-  const [termsAndConditions, setTermsAndConditions] = useState(settings.termsAndConditions);
+  const [clinicName, setClinicName] = useState(settings.clinicName || '');
+  const [doctorInCharge, setDoctorInCharge] = useState(settings.doctorInCharge || '');
+  const [tagline, setTagline] = useState(settings.tagline || '');
+  const [regNumber, setRegNumber] = useState(settings.regNumber || '');
+  const [address, setAddress] = useState(settings.address || '');
+  const [phone, setPhone] = useState(settings.phone || '');
+  const [email, setEmail] = useState(settings.email || '');
+  const [gstin, setGstin] = useState(settings.gstin || '');
+  const [billPrefix, setBillPrefix] = useState(settings.billPrefix || 'CLN');
+  const [upiId, setUpiId] = useState(settings.upiId || '');
+  const [termsAndConditions, setTermsAndConditions] = useState(settings.termsAndConditions || '');
   const [isSaved, setIsSaved] = useState(false);
+
+  useEffect(() => {
+    if (settings) {
+      setClinicName(settings.clinicName || '');
+      setDoctorInCharge(settings.doctorInCharge || '');
+      setTagline(settings.tagline || '');
+      setRegNumber(settings.regNumber || '');
+      setAddress(settings.address || '');
+      setPhone(settings.phone || '');
+      setEmail(settings.email || '');
+      setGstin(settings.gstin || '');
+      setBillPrefix(settings.billPrefix || 'CLN');
+      setUpiId(settings.upiId || '');
+      setTermsAndConditions(settings.termsAndConditions || '');
+    }
+  }, [settings]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

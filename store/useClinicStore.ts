@@ -15,7 +15,7 @@ import {
   ClinicRole,
   ClinicPaymentMethod
 } from '@/types/clinic';
-import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
+import { getCollection, getDocument, setDocument, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
 
 // Default Blank Clinic Settings
 const defaultSettings: ClinicSettings = {
@@ -135,7 +135,8 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
         purchasesData,
         paymentsData,
         stockAdjustmentsData,
-        auditData
+        auditData,
+        settingsData
       ] = await Promise.all([
         getCollection<ClinicBill>(`businesses/${businessId}/clinic_bills`).catch(() => []),
         getCollection<Patient>(`businesses/${businessId}/clinic_patients`).catch(() => []),
@@ -147,7 +148,8 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
         getCollection<ClinicPurchaseBill>(`businesses/${businessId}/clinic_purchases`).catch(() => []),
         getCollection<ClinicPaymentRecord>(`businesses/${businessId}/clinic_payments`).catch(() => []),
         getCollection<ClinicStockAdjustment>(`businesses/${businessId}/clinic_stock_adjustments`).catch(() => []),
-        getCollection<ClinicAuditLog>(`businesses/${businessId}/clinic_audits`).catch(() => [])
+        getCollection<ClinicAuditLog>(`businesses/${businessId}/clinic_audits`).catch(() => []),
+        getDocument<ClinicSettings>(`businesses/${businessId}/clinic_settings`, 'general').catch(() => null)
       ]);
 
       set({
@@ -162,6 +164,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
         payments: paymentsData,
         stockAdjustments: stockAdjustmentsData,
         auditLogs: auditData,
+        settings: settingsData ? { ...defaultSettings, ...settingsData } : defaultSettings,
         isLoading: false
       });
     } catch (err) {
@@ -727,9 +730,13 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
   },
 
   updateSettings: async (updates) => {
-    const { settings, logAudit } = get();
+    const { settings, businessId, logAudit } = get();
     const newSettings = { ...settings, ...updates };
     set({ settings: newSettings });
+
+    if (businessId) {
+      setDocument(`businesses/${businessId}/clinic_settings`, 'general', newSettings).catch(console.error);
+    }
 
     logAudit({
       actorName: settings.activeRole,

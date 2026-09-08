@@ -327,6 +327,12 @@ export default function SettingsPage() {
                 <p className="text-xs text-zinc-400 font-medium mt-1">{profile?.email || 'email@example.com'}</p>
               </div>
             </div>
+            <div className="flex justify-between items-center py-4 border-b border-white/[0.04]">
+              <div>
+                <p className="font-semibold text-white text-sm">Phone Number</p>
+                <p className="text-xs text-zinc-400 font-medium mt-1">{profile?.phone || business?.phone || 'Not set'}</p>
+              </div>
+            </div>
           </div>
         </div>
       </div>

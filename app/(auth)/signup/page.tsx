@@ -32,12 +32,15 @@ export default function SignUpPage() {
       
       await updateProfile(user, { displayName: formData.adminName });
 
-      // Create Business
+      // Create Business with complete contact and tax info
       const businessId = await addDocument('businesses', {
         name: formData.businessName,
         industry: formData.industry,
-        gstin: formData.gstin || null,
-        phone: formData.phone || null,
+        gstin: formData.gstin || '',
+        phone: formData.phone || '',
+        email: formData.email,
+        address: '',
+        upiId: '',
         ownerId: user.uid,
         createdAt: new Date().toISOString()
       });
@@ -47,10 +50,35 @@ export default function SignUpPage() {
         id: user.uid,
         name: formData.adminName,
         email: formData.email,
-        phone: formData.phone || null,
+        phone: formData.phone || '',
         currentBusinessId: businessId,
-        businesses: [{ businessId, role: 'owner' }]
+        businesses: [{ businessId, role: 'owner' }],
+        plan: 'free',
+        trialExpiresAt: Date.now() + 30 * 86400000
       });
+
+      // If industry is clinic / hospital / healthcare, initialize clinic settings automatically
+      const isClinicIndustry = ['clinic', 'hospital', 'healthcare', 'polyclinic', 'pharmacy'].includes(
+        formData.industry.toLowerCase()
+      );
+
+      if (isClinicIndustry) {
+        await setDocument(`businesses/${businessId}/clinic_settings`, 'general', {
+          clinicName: formData.businessName,
+          doctorInCharge: formData.adminName,
+          tagline: '',
+          regNumber: '',
+          address: '',
+          phone: formData.phone || '',
+          email: formData.email,
+          gstin: formData.gstin || '',
+          billPrefix: 'CLN',
+          defaultTaxRate: 0,
+          upiId: '',
+          termsAndConditions: '1. Please retain this bill for all insurance and tax purposes.\n2. Consultations valid for 7 days for review without extra fees.\n3. Pharmacy goods once sold cannot be returned without original batch seal.',
+          activeRole: 'Owner/Admin'
+        });
+      }
 
       router.push('/dashboard');
     } catch (error) {
