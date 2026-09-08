@@ -230,7 +230,7 @@ export default function SettingsPage() {
           className="flex items-center gap-2 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-md shadow-[#54D68C]/15"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
-          <span>+ Create New Business</span>
+          <span>Create New Business</span>
         </button>
       </div>
 
