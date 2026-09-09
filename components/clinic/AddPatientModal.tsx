@@ -16,7 +16,7 @@ export function AddPatientModal({ isOpen, onClose }: AddPatientModalProps) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [age, setAge] = useState<number>(30);
+  const [age, setAge] = useState<number | string>(30);
   const [gender, setGender] = useState<Gender>('Male');
   const [bloodGroup, setBloodGroup] = useState<BloodGroup>('B+');
   const [address, setAddress] = useState('');
@@ -43,7 +43,7 @@ export function AddPatientModal({ isOpen, onClose }: AddPatientModalProps) {
         name: name.trim(),
         phone: phone.trim(),
         email: email.trim() || undefined,
-        age: Number(age) || 0,
+        age: age === '' ? 0 : Number(age),
         gender,
         bloodGroup,
         address: address.trim() || undefined,
@@ -112,8 +112,9 @@ export function AddPatientModal({ isOpen, onClose }: AddPatientModalProps) {
                 type="number"
                 min="0"
                 max="120"
+                placeholder="Age"
                 value={age}
-                onChange={(e) => setAge(Number(e.target.value))}
+                onChange={(e) => setAge(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-[#54D68C]"
               />
             </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X, IndianRupee, Tag, CheckCircle2 } from 'lucide-react';
+import { X, IndianRupee, Tag, CheckCircle2, Receipt } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
 import { ClinicExpenseCategory, ClinicPaymentMethod } from '@/types/clinic';
 
@@ -33,7 +33,7 @@ export function RecordExpenseModal({ isOpen, onClose }: RecordExpenseModalProps)
 
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [category, setCategory] = useState<ClinicExpenseCategory>('Medical Supplies');
-  const [amount, setAmount] = useState<number>(0);
+  const [amount, setAmount] = useState<number | string>('');
   const [paymentMethod, setPaymentMethod] = useState<ClinicPaymentMethod>('UPI');
   const [paidTo, setPaidTo] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
@@ -44,7 +44,8 @@ export function RecordExpenseModal({ isOpen, onClose }: RecordExpenseModalProps)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (amount <= 0 || !paidTo.trim()) {
+    const numAmount = Number(amount) || 0;
+    if (numAmount <= 0 || !paidTo.trim()) {
       alert('Please enter valid amount and payee name');
       return;
     }
@@ -54,7 +55,7 @@ export function RecordExpenseModal({ isOpen, onClose }: RecordExpenseModalProps)
       await addExpense({
         date: new Date(date).toISOString(),
         category,
-        amount,
+        amount: numAmount,
         paymentMethod,
         paidTo: paidTo.trim(),
         receiptNumber: receiptNumber.trim() || undefined,
@@ -74,12 +75,12 @@ export function RecordExpenseModal({ isOpen, onClose }: RecordExpenseModalProps)
       <div className="w-full max-w-md bg-[#171916] border border-white/10 rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08] bg-[#1c1f1a]">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#FFB871]/15 text-[#FFB871] flex items-center justify-center">
-              <IndianRupee className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-lg bg-red-500/15 text-red-400 flex items-center justify-center">
+              <Receipt className="w-4 h-4" />
             </div>
             <div>
               <h3 className="font-heading font-bold text-sm text-white">Record Clinic Expense</h3>
-              <p className="text-[11px] text-[#9A9C97]">Track operational, salary and supply expenditures</p>
+              <p className="text-[11px] text-[#9A9C97]">Log day-to-day operational & medical costs</p>
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 text-[#9A9C97] hover:text-white rounded-full">
@@ -111,8 +112,8 @@ export function RecordExpenseModal({ isOpen, onClose }: RecordExpenseModalProps)
                 min="1"
                 step="0.01"
                 placeholder="0.00"
-                value={amount || ''}
-                onChange={(e) => setAmount(Number(e.target.value))}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white font-bold focus:outline-none focus:border-[#54D68C]"
                 required
               />

@@ -18,7 +18,7 @@ export function AddSupplierModal({ isOpen, onClose }: AddSupplierModalProps) {
   const [email, setEmail] = useState('');
   const [gstin, setGstin] = useState('');
   const [address, setAddress] = useState('');
-  const [outstandingBalance, setOutstandingBalance] = useState<number>(0);
+  const [outstandingBalance, setOutstandingBalance] = useState<number | string>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
@@ -121,8 +121,9 @@ export function AddSupplierModal({ isOpen, onClose }: AddSupplierModalProps) {
               <input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={outstandingBalance}
-                onChange={(e) => setOutstandingBalance(Number(e.target.value))}
+                onChange={(e) => setOutstandingBalance(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white focus:outline-none focus:border-[#54D68C]"
               />
             </div>

@@ -48,22 +48,19 @@ export async function POST(req: Request) {
     const apiKey = getAIApiKey();
 
 
-    // Build the payload
-    const masterContextText = `
-    CURRENT TAX CONTEXT (JSON):
-    ${JSON.stringify(context, null, 2)}
-    
-    Based on the above tax context and metrics, answer the user's question accurately. 
-    If the question is completely irrelevant to taxes, inform the user nicely.
-    `;
+    // Inject tax context compactly (no pretty-print) to minimise input tokens.
+    const masterContextText = `CURRENT TAX CONTEXT (JSON):
+${JSON.stringify(context)}
+
+Based on the above tax context and metrics, answer the user's question accurately. If the question is completely irrelevant to taxes, inform the user nicely.`;
 
     const messages = [
       { role: 'system', content: SYSTEM_PROMPT }
     ];
-    
-    // Map Gemini-style history to NVIDIA style
+
+    // Map Gemini-style history to NVIDIA style, keeping only the last 6 turns.
     if (history && history.length > 0) {
-      history.forEach((msg: ChatMessage) => {
+      history.slice(-6).forEach((msg: ChatMessage) => {
         messages.push({
           role: msg.role === 'model' ? 'assistant' : 'user',
           content: msg.parts?.[0]?.text || ''
@@ -80,7 +77,7 @@ export async function POST(req: Request) {
     const payload = {
       model: "nvidia/nemotron-3.5-lightning-30b-a3b",
       messages: messages,
-      max_tokens: 1024,
+      max_tokens: 512,
       temperature: 0.1,
       top_p: 0.95,
       stream: false

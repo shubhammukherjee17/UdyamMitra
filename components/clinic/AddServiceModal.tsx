@@ -25,7 +25,7 @@ export function AddServiceModal({ isOpen, onClose }: AddServiceModalProps) {
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState<ClinicServiceCategory>('Diagnostics');
-  const [defaultPrice, setDefaultPrice] = useState<number>(300);
+  const [defaultPrice, setDefaultPrice] = useState<number | string>(300);
   const [taxRate, setTaxRate] = useState<number>(0);
   const [doctorId, setDoctorId] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -45,7 +45,7 @@ export function AddServiceModal({ isOpen, onClose }: AddServiceModalProps) {
       await addService({
         name: name.trim(),
         category,
-        defaultPrice: Number(defaultPrice) || 0,
+        defaultPrice: defaultPrice === '' ? 0 : Number(defaultPrice),
         taxRate: Number(taxRate) || 0,
         doctorId: doctorId || undefined,
         doctorName: doc?.name || undefined,
@@ -130,8 +130,9 @@ export function AddServiceModal({ isOpen, onClose }: AddServiceModalProps) {
               <input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={defaultPrice}
-                onChange={(e) => setDefaultPrice(Number(e.target.value))}
+                onChange={(e) => setDefaultPrice(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white font-bold focus:outline-none focus:border-[#54D68C]"
                 required
               />

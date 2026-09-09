@@ -15,8 +15,8 @@ export function AddDoctorModal({ isOpen, onClose }: AddDoctorModalProps) {
   const [name, setName] = useState('');
   const [specialization, setSpecialization] = useState('');
   const [regNo, setRegNo] = useState('');
-  const [consultationFee, setConsultationFee] = useState<number>(500);
-  const [commissionPercentage, setCommissionPercentage] = useState<number>(70);
+  const [consultationFee, setConsultationFee] = useState<number | string>(500);
+  const [commissionPercentage, setCommissionPercentage] = useState<number | string>(70);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -36,8 +36,8 @@ export function AddDoctorModal({ isOpen, onClose }: AddDoctorModalProps) {
         name: name.trim(),
         specialization: specialization.trim(),
         regNo: regNo.trim() || `MCI-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`,
-        consultationFee: Number(consultationFee) || 0,
-        commissionPercentage: Number(commissionPercentage) || 0,
+        consultationFee: consultationFee === '' ? 0 : Number(consultationFee),
+        commissionPercentage: commissionPercentage === '' ? 0 : Number(commissionPercentage),
         phone: phone.trim() || '+91 98000 00000',
         email: email.trim() || 'doctor@clinic.in',
         isActive: true
@@ -112,8 +112,9 @@ export function AddDoctorModal({ isOpen, onClose }: AddDoctorModalProps) {
               <input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={consultationFee}
-                onChange={(e) => setConsultationFee(Number(e.target.value))}
+                onChange={(e) => setConsultationFee(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white font-bold focus:outline-none focus:border-[#54D68C]"
               />
             </div>
@@ -123,8 +124,9 @@ export function AddDoctorModal({ isOpen, onClose }: AddDoctorModalProps) {
                 type="number"
                 min="0"
                 max="100"
+                placeholder="0"
                 value={commissionPercentage}
-                onChange={(e) => setCommissionPercentage(Number(e.target.value))}
+                onChange={(e) => setCommissionPercentage(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white focus:outline-none focus:border-[#54D68C]"
               />
             </div>

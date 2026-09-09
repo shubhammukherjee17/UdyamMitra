@@ -14,7 +14,7 @@ interface CollectPaymentModalProps {
 export function CollectPaymentModal({ bill, isOpen, onClose }: CollectPaymentModalProps) {
   const { collectPayment, settings } = useClinicStore();
 
-  const [amount, setAmount] = useState<number>(bill?.balanceDue || 0);
+  const [amount, setAmount] = useState<number | string>(bill?.balanceDue || 0);
   const [paymentMethod, setPaymentMethod] = useState<ClinicPaymentMethod>('Cash');
   const [transactionRef, setTransactionRef] = useState('');
   const [notes, setNotes] = useState('');
@@ -24,11 +24,12 @@ export function CollectPaymentModal({ bill, isOpen, onClose }: CollectPaymentMod
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (amount <= 0) {
+    const numAmount = Number(amount) || 0;
+    if (numAmount <= 0) {
       alert('Please enter a valid payment amount');
       return;
     }
-    if (amount > bill.balanceDue) {
+    if (numAmount > bill.balanceDue) {
       alert(`Amount cannot exceed the balance due of ₹${bill.balanceDue}`);
       return;
     }
@@ -40,7 +41,7 @@ export function CollectPaymentModal({ bill, isOpen, onClose }: CollectPaymentMod
         billNumber: bill.billNumber,
         patientId: bill.patientId,
         patientName: bill.patientName,
-        amount,
+        amount: numAmount,
         paymentMethod,
         transactionRef: transactionRef.trim() || undefined,
         paymentDate: new Date().toISOString(),
@@ -104,8 +105,9 @@ export function CollectPaymentModal({ bill, isOpen, onClose }: CollectPaymentMod
                 min="1"
                 max={bill.balanceDue}
                 step="0.01"
+                placeholder="0.00"
                 value={amount}
-                onChange={(e) => setAmount(Number(e.target.value))}
+                onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg pl-8 pr-3 py-2 text-sm text-white font-mono font-bold focus:outline-none focus:border-[#54D68C]"
                 required
               />

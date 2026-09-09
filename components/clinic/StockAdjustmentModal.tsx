@@ -15,7 +15,7 @@ export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentM
   const { adjustStock } = useClinicStore();
 
   const [type, setType] = useState<'add' | 'reduce'>('reduce');
-  const [quantity, setQuantity] = useState<number>(1);
+  const [quantity, setQuantity] = useState<number | string>(1);
   const [reason, setReason] = useState<'Damaged' | 'Expired' | 'Audit Correction' | 'Purchase' | 'Return' | 'Other'>('Expired');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -24,11 +24,12 @@ export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentM
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (quantity <= 0) {
+    const numQty = Number(quantity) || 0;
+    if (numQty <= 0) {
       alert('Please enter a valid adjustment quantity');
       return;
     }
-    if (type === 'reduce' && quantity > item.currentStock) {
+    if (type === 'reduce' && numQty > item.currentStock) {
       alert(`Cannot reduce more than current stock (${item.currentStock})`);
       return;
     }
@@ -40,7 +41,7 @@ export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentM
         itemName: item.name,
         batchNumber: item.batchNumber,
         type,
-        quantity,
+        quantity: numQty,
         reason,
         notes: notes.trim() || undefined
       });
@@ -119,8 +120,9 @@ export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentM
               <input
                 type="number"
                 min="1"
+                placeholder="1"
                 value={quantity}
-                onChange={(e) => setQuantity(Number(e.target.value))}
+                onChange={(e) => setQuantity(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white font-bold focus:outline-none focus:border-[#54D68C]"
                 required
               />

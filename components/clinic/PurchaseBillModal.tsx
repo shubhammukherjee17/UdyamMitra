@@ -296,7 +296,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
                           type="number"
                           min="1"
                           value={item.quantity}
-                          onChange={(e) => handleItemChange(idx, 'quantity', Number(e.target.value))}
+                          onChange={(e) => handleItemChange(idx, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-center text-white focus:outline-none font-mono"
                         />
                       </td>
@@ -305,7 +305,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
                           type="number"
                           min="0"
                           value={item.unitPrice}
-                          onChange={(e) => handleItemChange(idx, 'unitPrice', Number(e.target.value))}
+                          onChange={(e) => handleItemChange(idx, 'unitPrice', e.target.value === '' ? '' : Number(e.target.value))}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-right text-white focus:outline-none font-mono"
                         />
                       </td>

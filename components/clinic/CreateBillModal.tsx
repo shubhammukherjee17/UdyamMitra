@@ -31,7 +31,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
   const [isAddingNewPatient, setIsAddingNewPatient] = useState(false);
   const [newPatientName, setNewPatientName] = useState('');
   const [newPatientPhone, setNewPatientPhone] = useState('');
-  const [newPatientAge, setNewPatientAge] = useState<number>(30);
+  const [newPatientAge, setNewPatientAge] = useState<number | string>(30);
   const [newPatientGender, setNewPatientGender] = useState<'Male' | 'Female' | 'Other'>('Male');
 
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>(doctors[0]?.id || '');
@@ -39,7 +39,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
   const [paymentMethod, setPaymentMethod] = useState<ClinicPaymentMethod>('Cash');
   const [transactionRef, setTransactionRef] = useState('');
   const [notes, setNotes] = useState('');
-  const [overallDiscount, setOverallDiscount] = useState<number>(0);
+  const [overallDiscount, setOverallDiscount] = useState<number | string>(0);
 
   // Line items
   const [items, setItems] = useState<ClinicBillItem[]>([
@@ -192,7 +192,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
         uhid: newUhid,
         name: newPatientName.trim(),
         phone: newPatientPhone.trim(),
-        age: newPatientAge,
+        age: Number(newPatientAge) || 0,
         gender: newPatientGender,
         bloodGroup: 'Unknown',
         allergies: [],
@@ -208,6 +208,16 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
     const cgst = Number((taxTotal / 2).toFixed(2));
     const sgst = Number((taxTotal / 2).toFixed(2));
 
+    const sanitizedItems: ClinicBillItem[] = items.map((item) => ({
+      ...item,
+      quantity: Number(item.quantity) || 1,
+      unitPrice: Number(item.unitPrice) || 0,
+      discount: Number(item.discount) || 0,
+      taxRate: Number(item.taxRate) || 0,
+      taxAmount: Number(item.taxAmount) || 0,
+      totalAmount: Number(item.totalAmount) || 0
+    }));
+
     const billData: Omit<ClinicBill, 'id'> = {
       billNumber,
       date: new Date(billDate).toISOString(),
@@ -217,7 +227,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
       patientUhid: patUhid,
       doctorId: selectedDoctor?.id,
       doctorName: selectedDoctor?.name || 'Clinic General',
-      items,
+      items: sanitizedItems,
       subtotal,
       discountTotal: totalDiscount,
       taxTotal,
@@ -355,7 +365,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                     type="number"
                     placeholder="Age"
                     value={newPatientAge}
-                    onChange={(e) => setNewPatientAge(Number(e.target.value))}
+                    onChange={(e) => setNewPatientAge(e.target.value === '' ? '' : Number(e.target.value))}
                     className="bg-[#1c1f1a] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#54D68C]"
                   />
                   <select
@@ -510,7 +520,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                           type="number"
                           min="1"
                           value={item.quantity}
-                          onChange={(e) => handleItemChange(idx, 'quantity', Number(e.target.value))}
+                          onChange={(e) => handleItemChange(idx, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-center text-white focus:outline-none"
                         />
                       </td>
@@ -519,7 +529,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                           type="number"
                           min="0"
                           value={item.unitPrice}
-                          onChange={(e) => handleItemChange(idx, 'unitPrice', Number(e.target.value))}
+                          onChange={(e) => handleItemChange(idx, 'unitPrice', e.target.value === '' ? '' : Number(e.target.value))}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-right text-white focus:outline-none"
                         />
                       </td>
@@ -528,7 +538,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                           type="number"
                           min="0"
                           value={item.discount}
-                          onChange={(e) => handleItemChange(idx, 'discount', Number(e.target.value))}
+                          onChange={(e) => handleItemChange(idx, 'discount', e.target.value === '' ? '' : Number(e.target.value))}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-right text-white focus:outline-none"
                         />
                       </td>
@@ -551,10 +561,10 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                         <button
                           type="button"
                           onClick={() => removeItemRow(idx)}
-                          className="text-[#9A9C97] hover:text-red-400 transition-colors p-1"
                           disabled={items.length <= 1}
+                          className="p-1 text-[#9A9C97] hover:text-red-400 disabled:opacity-30 rounded"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </td>
                     </tr>
@@ -608,8 +618,8 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                       type="number"
                       min="0"
                       placeholder="0"
-                      value={overallDiscount || ''}
-                      onChange={(e) => setOverallDiscount(Number(e.target.value))}
+                      value={overallDiscount === 0 ? '' : overallDiscount}
+                      onChange={(e) => setOverallDiscount(e.target.value === '' ? '' : Number(e.target.value))}
                       className="w-16 bg-black/40 border border-white/10 rounded px-1.5 py-0.5 text-right font-mono text-xs text-white focus:outline-none"
                     />
                     <span className="font-mono text-[#FFB871] ml-1 flex items-center">

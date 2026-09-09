@@ -22,22 +22,20 @@ export async function POST(req: Request) {
     const apiKey = getAIApiKey();
 
 
-    // Build the contents array for Gemini
-    // We add the system prompt and the dynamic application context as the first user message context
-    const masterContextText = `
-    CURRENT APPLICATION STATE (JSON):
-    ${JSON.stringify(context, null, 2)}
-    
-    Use the above data to answer the user's questions accurately.
-    `;
+    // Inject app state compactly (no pretty-print) to minimise input tokens.
+    const masterContextText = `CURRENT APPLICATION STATE (JSON):
+${JSON.stringify(context)}
+
+Use the above data to answer the user's question accurately.`;
 
     const messages = [
       { role: 'system', content: CHAT_ASSISTANT_PROMPT }
     ];
-    
-    // Map Gemini-style history from frontend to OpenAI/NVIDIA style
+
+    // Map Gemini-style history to NVIDIA style, keeping only the last 6 turns
+    // so the request payload stays small as the conversation grows.
     if (history && history.length > 0) {
-      history.forEach((msg: ChatMessage) => {
+      history.slice(-6).forEach((msg: ChatMessage) => {
         messages.push({
           role: msg.role === 'model' ? 'assistant' : 'user',
           content: msg.parts?.[0]?.text || ''
@@ -54,7 +52,7 @@ export async function POST(req: Request) {
     const payload = {
       model: "nvidia/nemotron-3.5-lightning-30b-a3b",
       messages: messages,
-      max_tokens: 1024,
+      max_tokens: 512,
       temperature: 0.1,
       top_p: 0.95,
       stream: false

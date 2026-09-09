@@ -30,10 +30,10 @@ export function AddInventoryItemModal({ isOpen, onClose }: AddInventoryItemModal
   const [category, setCategory] = useState<ClinicInventoryCategory>('Tablets');
   const [batchNumber, setBatchNumber] = useState('');
   const [expiryDate, setExpiryDate] = useState('2028-06-30');
-  const [purchasePrice, setPurchasePrice] = useState<number>(50);
-  const [sellingPrice, setSellingPrice] = useState<number>(85);
-  const [currentStock, setCurrentStock] = useState<number>(20);
-  const [reorderLevel, setReorderLevel] = useState<number>(15);
+  const [purchasePrice, setPurchasePrice] = useState<number | string>(50);
+  const [sellingPrice, setSellingPrice] = useState<number | string>(85);
+  const [currentStock, setCurrentStock] = useState<number | string>(20);
+  const [reorderLevel, setReorderLevel] = useState<number | string>(15);
   const [unit, setUnit] = useState('Strip');
   const [taxRate, setTaxRate] = useState<number>(12);
   const [supplierName, setSupplierName] = useState(suppliers[0]?.name || '');
@@ -166,8 +166,9 @@ export function AddInventoryItemModal({ isOpen, onClose }: AddInventoryItemModal
               <input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={purchasePrice}
-                onChange={(e) => setPurchasePrice(Number(e.target.value))}
+                onChange={(e) => setPurchasePrice(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white focus:outline-none focus:border-[#54D68C]"
               />
             </div>
@@ -176,8 +177,9 @@ export function AddInventoryItemModal({ isOpen, onClose }: AddInventoryItemModal
               <input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={sellingPrice}
-                onChange={(e) => setSellingPrice(Number(e.target.value))}
+                onChange={(e) => setSellingPrice(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white font-bold focus:outline-none focus:border-[#54D68C]"
                 required
               />
@@ -190,8 +192,9 @@ export function AddInventoryItemModal({ isOpen, onClose }: AddInventoryItemModal
               <input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={currentStock}
-                onChange={(e) => setCurrentStock(Number(e.target.value))}
+                onChange={(e) => setCurrentStock(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white focus:outline-none focus:border-[#54D68C]"
               />
             </div>
@@ -200,8 +203,9 @@ export function AddInventoryItemModal({ isOpen, onClose }: AddInventoryItemModal
               <input
                 type="number"
                 min="1"
+                placeholder="10"
                 value={reorderLevel}
-                onChange={(e) => setReorderLevel(Number(e.target.value))}
+                onChange={(e) => setReorderLevel(e.target.value === '' ? '' : Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 font-mono text-white focus:outline-none focus:border-[#54D68C]"
               />
             </div>
