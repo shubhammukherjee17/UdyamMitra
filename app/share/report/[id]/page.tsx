@@ -130,7 +130,7 @@ export default function SharedReportPage({ params }: { params: { id: string } })
                   )}
                   <div className="flex justify-between items-center py-5">
                     <span className="font-black text-white text-lg tracking-wider uppercase font-mono">Net Profit</span>
-                    <span className={`font-black text-3xl ${(data.netProfit ?? 0) >= 0 ? 'text-[#00FFA3]' : 'text-red-500'}`}>
+                    <span className={`font-black text-3xl ${(data.netProfit ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-500'}`}>
                       ₹{Number(data.netProfit ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                     </span>
                   </div>

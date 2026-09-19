@@ -70,7 +70,7 @@ export default function AIInsightsPage() {
     }
   }, [businessId, transactions]);
 
-  const COLORS = ['#00FFA3', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6'];
+  const COLORS = ['#10B981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6'];
   const breakdownData = insights?.breakdown 
     ? Object.entries(insights.breakdown).map(([name, value]) => ({ name, value }))
     : [];
@@ -118,7 +118,7 @@ export default function AIInsightsPage() {
                 <circle cx="50" cy="50" r="45" fill="none" stroke="rgba(255,255,255,0.04)" strokeWidth="10" />
                 <circle
                   cx="50" cy="50" r="45" fill="none"
-                  stroke={insights.health_score > 75 ? "#00FFA3" : insights.health_score > 50 ? "#f59e0b" : "#ef4444"}
+                  stroke={insights.health_score > 75 ? "#10B981" : insights.health_score > 50 ? "#f59e0b" : "#ef4444"}
                   strokeWidth="10"
                   strokeDasharray={`${insights.health_score * 2.827} 282.7`}
                   className="transition-all duration-1000 ease-out"

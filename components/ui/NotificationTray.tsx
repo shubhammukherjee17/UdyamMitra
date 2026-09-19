@@ -31,7 +31,7 @@ export function NotificationTray({ isOpen, onClose }: { isOpen: boolean, onClose
 
   const getIcon = (type: string) => {
     switch (type) {
-      case 'success': return <CheckCircle2 className="w-5 h-5 text-[#00ea77]" />;
+      case 'success': return <CheckCircle2 className="w-5 h-5 text-emerald-400" />;
       case 'error': return <XCircle className="w-5 h-5 text-red-500" />;
       case 'warning': return <AlertTriangle className="w-5 h-5 text-orange-500" />;
       default: return <Info className="w-5 h-5 text-blue-500" />;
@@ -49,7 +49,7 @@ export function NotificationTray({ isOpen, onClose }: { isOpen: boolean, onClose
           <h3 className="font-bold text-white flex items-center gap-2">
             Notifications
             {unreadCount > 0 && (
-              <span className="bg-[#00ea77]/20 text-[#00ea77] px-2 py-0.5 rounded text-[10px] font-bold tracking-widest">{unreadCount} NEW</span>
+              <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded text-[10px] font-bold tracking-widest">{unreadCount} NEW</span>
             )}
           </h3>
         </div>
@@ -115,7 +115,7 @@ export function NotificationTray({ isOpen, onClose }: { isOpen: boolean, onClose
         <div className="p-3 border-t border-white/5 bg-[#0a0a0a]">
           <button 
             onClick={markAllAsRead}
-            className="w-full text-center text-xs font-bold text-[#00ea77] hover:text-[#00c563] transition-colors py-1"
+            className="w-full text-center text-xs font-bold text-emerald-400 hover:text-emerald-300 transition-colors py-1"
           >
             Mark all as read
           </button>

@@ -213,7 +213,12 @@ export default function InventoryPage() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-right text-zinc-300 font-semibold text-sm">
-                        ₹<NumberFlow value={item.salePrice} format={{ maximumFractionDigits: 2 }} />
+                        <div>₹<NumberFlow value={item.salePrice} format={{ maximumFractionDigits: 2 }} /></div>
+                        {item.purchasePrice > 0 && (
+                          <span className="inline-block text-[10px] font-mono text-emerald-400 font-medium mt-0.5">
+                            +{Math.round(((item.salePrice - item.purchasePrice) / item.purchasePrice) * 100)}% margin
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4 text-right text-zinc-300 font-semibold text-sm">
                         ₹<NumberFlow value={item.purchasePrice} format={{ maximumFractionDigits: 2 }} />

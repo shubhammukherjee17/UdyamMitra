@@ -15,12 +15,6 @@ const firebaseConfig = {
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 
-if (typeof window !== "undefined") {
-  import("firebase/analytics").then(({ getAnalytics }) => {
-    getAnalytics(app);
-  });
-}
-
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export default app;

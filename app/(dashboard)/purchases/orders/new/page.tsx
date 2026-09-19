@@ -10,6 +10,7 @@ import { Transaction, TransactionItem } from '@/types';
 import { ArrowLeft, Plus, Trash2, Save, Send } from 'lucide-react';
 import { format } from 'date-fns';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 
 type POFormData = {
   partyId: string;
@@ -146,15 +147,13 @@ export default function NewPurchaseOrderPage() {
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-        <div className="bg-[#111] p-6 rounded-2xl shadow-sm border border-white/10 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-[#00FFA3]/5 rounded-full blur-[80px] -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
-
+        <div className="bg-[#141414] p-6 sm:p-8 rounded-2xl shadow-sm border border-zinc-800 relative">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6 relative z-10">
             <div className="space-y-2 col-span-1 md:col-span-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Vendor *</label>
+              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Vendor *</label>
               <select
                 {...register("partyId", { required: true })}
-                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium"
+                className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
               >
                 <option value="">Select Vendor</option>
                 <option value="walk-in">Walk-in / Custom Vendor</option>
@@ -165,50 +164,50 @@ export default function NewPurchaseOrderPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">PO No *</label>
+              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">PO No *</label>
               <input
                 {...register("number", { required: true })}
-                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600"
+                className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Issue Date *</label>
+              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Issue Date *</label>
               <input
                 type="date"
                 {...register("date", { required: true })}
-                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium pl-3 [color-scheme:dark]"
+                className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium pl-3 [color-scheme:dark]"
               />
             </div>
           </div>
 
           {/* Walk-in Custom Details */}
           {watchPartyId === 'walk-in' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10 mt-6 pt-6 border-t border-white/5 animate-in fade-in slide-in-from-top-4 duration-300">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10 mt-6 pt-6 border-t border-zinc-800/80 animate-in fade-in slide-in-from-top-4 duration-300">
               <div className="space-y-2">
-                <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Vendor Name</label>
+                <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Vendor Name</label>
                 <input
                   {...register("vendorName", { required: true })}
-                  className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600"
+                  className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600"
                   placeholder="e.g. ABC Suppliers"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Phone Number</label>
+                <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Phone Number</label>
                 <input
                   {...register("vendorPhone")}
-                  className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600"
+                  className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600"
                   placeholder="+91 9876543210"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Billing Address</label>
+                <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Billing Address</label>
                 <textarea
                   {...register("vendorAddress")}
                   rows={1}
-                  className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 resize-none"
+                  className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600 resize-none"
                   placeholder="Street, City, PIN"
                 />
               </div>
@@ -217,13 +216,13 @@ export default function NewPurchaseOrderPage() {
         </div>
 
         {/* Line Items */}
-        <div className="bg-[#111] rounded-2xl shadow-sm border border-white/10 overflow-hidden">
-          <div className="p-5 border-b border-white/5 bg-[#0a0a0a]">
-            <h2 className="font-bold text-white text-lg">Order Items</h2>
+        <div className="bg-[#141414] rounded-2xl shadow-sm border border-zinc-800 overflow-hidden">
+          <div className="p-5 border-b border-zinc-800/80 bg-zinc-900/40">
+            <h2 className="font-semibold text-white text-base">Order Items</h2>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm whitespace-nowrap">
-              <thead className="bg-[#111] text-slate-500 font-bold tracking-wider uppercase text-xs border-b border-white/5">
+              <thead className="bg-zinc-900/60 text-zinc-400 font-semibold tracking-wider uppercase text-xs border-b border-zinc-800/80">
                 <tr>
                   <th className="px-5 py-4 w-[30%]">Item</th>
                   <th className="px-5 py-4 w-24">Qty</th>
@@ -235,7 +234,7 @@ export default function NewPurchaseOrderPage() {
                   <th className="px-5 py-4 w-12"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/5">
+              <tbody className="divide-y divide-zinc-800/60">
                 {fields.map((field, index) => (
                   <tr key={field.id} className="hover:bg-white/5 transition-colors group">
                     <td className="px-5 py-3">
@@ -245,7 +244,7 @@ export default function NewPurchaseOrderPage() {
                           register(`items.${index}.itemId`).onChange(e); // Trigger RHF
                           handleItemSelect(index, e.target.value);
                         }}
-                        className="w-full px-3 py-2.5 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium min-w-[150px]"
+                        className="w-full px-3 py-2 bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium min-w-[150px]"
                       >
                         <option value="">Select Item</option>
                         {inventoryItems.map(item => (
@@ -258,27 +257,27 @@ export default function NewPurchaseOrderPage() {
                       <input
                         type="number" step="0.01" min="1"
                         {...register(`items.${index}.quantity`, { valueAsNumber: true })}
-                        className="w-full px-3 py-2.5 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium min-w-[80px]"
+                        className="w-full px-3 py-2 bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium min-w-[80px]"
                       />
                     </td>
                     <td className="px-5 py-3">
                       <input
                         type="number" step="0.01"
                         {...register(`items.${index}.rate`, { valueAsNumber: true })}
-                        className="w-full px-3 py-2.5 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium min-w-[100px]"
+                        className="w-full px-3 py-2 bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium min-w-[100px]"
                       />
                     </td>
                     <td className="px-5 py-3">
                       <input
                         type="number" step="0.01"
                         {...register(`items.${index}.discount`, { valueAsNumber: true })}
-                        className="w-full px-3 py-2.5 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium min-w-[80px]"
+                        className="w-full px-3 py-2 bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium min-w-[80px]"
                       />
                     </td>
                     <td className="px-5 py-3">
                       <select
                         {...register(`items.${index}.taxRate`, { valueAsNumber: true })}
-                        className="w-full px-3 py-2.5 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium min-w-[80px]"
+                        className="w-full px-3 py-2 bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium min-w-[80px]"
                       >
                         <option value={0}>0%</option>
                         <option value={5}>5%</option>
@@ -321,13 +320,13 @@ export default function NewPurchaseOrderPage() {
               </tbody>
             </table>
           </div>
-          <div className="p-5 border-t border-white/5 bg-[#0a0a0a]">
+          <div className="p-5 border-t border-zinc-800/80 bg-zinc-900/40">
             <button
               type="button"
               onClick={() => append({ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 18, taxAmount: 0, totalAmount: 0, netAmount: 0 })}
-              className="flex items-center gap-2 text-sm font-bold text-[#00FFA3] bg-[#00FFA3]/10 hover:bg-[#00FFA3]/20 px-4 py-2.5 rounded-xl transition-colors border border-[#00FFA3]/20"
+              className="flex items-center gap-2 text-sm font-semibold text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 px-4 py-2 rounded-lg transition-colors border border-emerald-500/20"
             >
-              <Plus className="h-4 w-4 stroke-[3]" /> Add Line Item
+              <Plus className="h-4 w-4" /> Add Line Item
             </button>
           </div>
         </div>
@@ -335,44 +334,42 @@ export default function NewPurchaseOrderPage() {
         {/* Footer Totals */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="hidden md:block"></div>
-          <div className="bg-[#111] p-6 rounded-2xl shadow-sm border border-white/10 relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-[#00FFA3]/5 rounded-full blur-[40px] pointer-events-none"></div>
-
+          <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 relative">
             <div className="space-y-4 text-sm relative z-10">
-              <div className="flex justify-between text-slate-400 font-medium">
+              <div className="flex justify-between text-zinc-400 font-medium">
                 <span>Total Value</span>
-                <span className="text-white">₹{subTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                <span className="text-white"><AnimatedNumber value={subTotal} format="currency" /></span>
               </div>
-              <div className="flex justify-between text-slate-400 font-medium">
+              <div className="flex justify-between text-zinc-400 font-medium">
                 <span>Total Discount</span>
-                <span className="text-red-400">- ₹{discountTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                <span className="text-red-400">- <AnimatedNumber value={discountTotal} format="currency" /></span>
               </div>
-              <div className="flex justify-between text-slate-400 font-medium">
+              <div className="flex justify-between text-zinc-400 font-medium">
                 <span>Tax Estimated (GST)</span>
-                <span className="text-white">+ ₹{taxAmountTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                <span className="text-amber-400">+ <AnimatedNumber value={taxAmountTotal} format="currency" /></span>
               </div>
-              <div className="pt-4 border-t border-white/5 flex justify-between font-bold text-xl text-white">
+              <div className="pt-4 border-t border-zinc-800/80 flex justify-between font-bold text-xl text-white">
                 <span>Order Total</span>
-                <span>₹{grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                <span><AnimatedNumber value={grandTotal} format="currency" /></span>
               </div>
             </div>
           </div>
         </div>
 
         {/* Action Bar */}
-        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-[#0a0a0a]/80 backdrop-blur-md border-t border-white/5 p-4 flex justify-end shadow-[0_-10px_30px_rgba(0,0,0,0.5)] z-40">
+        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-[#0a0a0a]/90 backdrop-blur-md border-t border-zinc-800/80 p-4 flex justify-end shadow-lg z-40">
           <div className="flex gap-4 max-w-5xl mx-auto w-full justify-end px-4 md:px-6">
             <button
               type="button"
               onClick={() => router.back()}
-              className="px-6 py-2.5 text-sm font-bold text-slate-300 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-colors"
+              className="px-6 py-2.5 text-sm font-semibold text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-xl hover:bg-zinc-800 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-6 py-2.5 flex items-center gap-2 text-sm font-bold text-black bg-[#00FFA3] rounded-xl hover:bg-[#00ffa3]/90 disabled:opacity-50 transition-colors shadow-[0_0_15px_rgba(0,234,119,0.2)]"
+              className="px-6 py-2.5 flex items-center gap-2 text-sm font-semibold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all active:scale-[0.98] shadow-sm"
             >
               <Send className="h-4 w-4" />
               {isSubmitting ? 'Saving...' : 'Send PO'}

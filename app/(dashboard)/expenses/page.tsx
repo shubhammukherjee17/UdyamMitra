@@ -294,7 +294,7 @@ export default function ExpensesPage() {
                         <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Lost Item *</label>
                         <select
                           {...register("lostItemId", { required: watchIsInventoryLoss })}
-                          className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 text-white font-medium"
+                          className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                         >
                           <option value="">Select Item</option>
                           {items.filter(i => i.type === 'product').map(i => (
@@ -307,7 +307,7 @@ export default function ExpensesPage() {
                         <input
                           type="number" step="0.01" min="0.01"
                           {...register("lostQuantity", { required: watchIsInventoryLoss, valueAsNumber: true, min: 0.01 })}
-                          className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 text-white font-medium"
+                          className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                         />
                       </div>
                     </div>
@@ -318,7 +318,7 @@ export default function ExpensesPage() {
                       <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Category *</label>
                       <select
                         {...register("categoryId", { required: !watchIsInventoryLoss })}
-                        className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 text-white font-medium"
+                        className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                       >
                         <option value="">Select Category</option>
                         {categories.filter(c => c.name !== 'Inventory Loss').map(c => (
@@ -334,7 +334,7 @@ export default function ExpensesPage() {
                       type="number" step="0.01" min="0"
                       readOnly={watchIsInventoryLoss}
                       {...register("amount", { required: true, valueAsNumber: true, min: 0.01 })}
-                      className={`w-full px-4 py-3 text-xl font-bold ${watchIsInventoryLoss ? 'text-zinc-500 bg-zinc-900 cursor-not-allowed' : 'text-[#00FFA3] bg-[#111]'} border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 transition-colors placeholder:text-slate-700`}
+                      className={`w-full px-4 py-3 text-xl font-bold ${watchIsInventoryLoss ? 'text-zinc-500 bg-zinc-900 cursor-not-allowed' : 'text-emerald-400 bg-[#111]'} border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 transition-colors placeholder:text-slate-700`}
                       placeholder="0.00"
                     />
                     {watchIsInventoryLoss && <p className="text-[10px] text-zinc-500">Auto-calculated based on item purchase price.</p>}
@@ -345,7 +345,7 @@ export default function ExpensesPage() {
                     <input
                       type="date"
                       {...register("date", { required: true })}
-                      className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 text-white font-medium [color-scheme:dark]"
+                      className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium [color-scheme:dark]"
                     />
                   </div>
 
@@ -353,7 +353,7 @@ export default function ExpensesPage() {
                     <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Payment Method</label>
                     <select
                       {...register("paymentMethod")}
-                      className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 text-white font-medium"
+                      className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                     >
                       <option value="cash">Cash</option>
                       <option value="bank">Bank Transfer</option>
@@ -367,7 +367,7 @@ export default function ExpensesPage() {
                     <textarea
                       {...register("notes")}
                       rows={2}
-                      className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#33D17A]/50 text-white font-medium placeholder:text-slate-600 resize-none"
+                      className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-slate-600 resize-none"
                       placeholder="Optional details..."
                     />
                   </div>
@@ -387,7 +387,7 @@ export default function ExpensesPage() {
                           reader.readAsDataURL(file);
                         }
                       }}
-                      className="w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#33D17A]/10 file:text-[#33D17A] hover:file:bg-[#33D17A]/20"
+                      className="w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-500/10 file:text-emerald-400 hover:file:bg-emerald-500/20"
                     />
                   </div>
 
@@ -399,7 +399,7 @@ export default function ExpensesPage() {
                   type="submit"
                   form="expense-form"
                   disabled={isSubmitting}
-                  className="w-full py-3 flex items-center justify-center gap-2 text-sm font-bold text-black bg-[#00FFA3] rounded-xl hover:bg-[#00ffa3]/90 disabled:opacity-50 transition-all shadow-[0_0_20px_rgba(0,234,119,0.2)]"
+                  className="w-full py-3 flex items-center justify-center gap-2 text-sm font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all shadow-sm"
                 >
                   <Save className="h-4 w-4" />
                   {isSubmitting ? 'Saving...' : 'Save Expense'}

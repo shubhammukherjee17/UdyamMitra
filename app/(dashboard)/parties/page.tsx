@@ -105,7 +105,7 @@ export default function PartiesPage() {
                       {party.currentBalance < 0 && party.phone && (
                         <button
                           onClick={() => sendWhatsAppReminder(party.name, party.phone, Math.abs(party.currentBalance))}
-                          className="text-zinc-500 hover:text-[#00FFA3] p-2 transition-colors rounded-lg hover:bg-[#00FFA3]/10"
+                          className="text-zinc-500 hover:text-emerald-400 p-2 transition-colors rounded-lg hover:bg-emerald-500/10"
                           title="Send WhatsApp Reminder"
                         >
                           <MessageCircle className="h-4 w-4" />

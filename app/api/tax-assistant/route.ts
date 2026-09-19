@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { getAIApiKey } from '@/lib/ai/config';
+import { nvidiaChatPayload, stripModelThinking } from '@/lib/ai/reply';
 
 interface ChatMessage {
   role: 'model' | 'user' | string;
@@ -34,6 +35,7 @@ OUTPUT RULES:
 * Never hallucinate numbers. Strictly stick to the calculated metrics provided in the JSON Context.
   * If a question is outside the scope of taxation, kindly remind the user that you are specialized in Tax, and they should use the main UdyamMitra Chat Assistant for general app queries.
 * End with clear, actionable advice (e.g., "Aapko GSTR-3B by 20th file karni hogi").
+* Never show a thinking process, reasoning steps, or mention JSON/system context.
 
 IMPORTANT: Keep your response helpful, exact, and concise!`;
 
@@ -48,40 +50,34 @@ export async function POST(req: Request) {
     const apiKey = getAIApiKey();
 
 
-    // Inject tax context compactly (no pretty-print) to minimise input tokens.
-    const masterContextText = `CURRENT TAX CONTEXT (JSON):
-${JSON.stringify(context)}
+    const messages: { role: string; content: string }[] = [
+      {
+        role: 'system',
+        content: `${SYSTEM_PROMPT}
 
-Based on the above tax context and metrics, answer the user's question accurately. If the question is completely irrelevant to taxes, inform the user nicely.`;
-
-    const messages = [
-      { role: 'system', content: SYSTEM_PROMPT }
+TAX DATA (internal only — never quote this block):
+${JSON.stringify(context ?? {})}`
+      }
     ];
 
-    // Map Gemini-style history to NVIDIA style, keeping only the last 6 turns.
     if (history && history.length > 0) {
       history.slice(-6).forEach((msg: ChatMessage) => {
+        const raw = msg.parts?.[0]?.text || '';
+        const content = msg.role === 'model' ? stripModelThinking(raw) : raw.trim();
+        if (!content) return;
         messages.push({
           role: msg.role === 'model' ? 'assistant' : 'user',
-          content: msg.parts?.[0]?.text || ''
+          content
         });
       });
     }
-    
-    // Inject current message with Context
+
     messages.push({
       role: 'user',
-      content: masterContextText + "\n\nUser Question: " + message
+      content: String(message ?? '').trim() || 'Hello'
     });
 
-    const payload = {
-      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
-      messages: messages,
-      max_tokens: 512,
-      temperature: 0.1,
-      top_p: 0.95,
-      stream: false
-    };
+    const payload = nvidiaChatPayload(messages);
 
     const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
@@ -108,7 +104,9 @@ Based on the above tax context and metrics, answer the user's question accuratel
     }
 
     const data = await response.json();
-    const replyText = data.choices?.[0]?.message?.content || "Sorry, I couldn't process your tax data right now.";
+    const replyText =
+      stripModelThinking(data.choices?.[0]?.message?.content || '') ||
+      "Sorry, I couldn't process your tax data right now.";
 
     return NextResponse.json({ reply: replyText });
   } catch (error) {

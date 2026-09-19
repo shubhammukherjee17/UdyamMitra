@@ -8,10 +8,10 @@ export const metadata = {
 
 export default function TermsOfServicePage() {
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-white selection:bg-[#00ea77]/30 selection:text-white font-sans flex flex-col">
+    <div className="min-h-screen bg-[#0a0a0a] text-white selection:bg-emerald-500/30 selection:text-white font-sans flex flex-col">
       <header className="p-6 border-b border-white/10 flex items-center justify-between z-10 relative bg-[#0a0a0a]">
         <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
-          <div className="w-8 h-8 rounded bg-[#00ea77] flex items-center justify-center">
+          <div className="w-8 h-8 rounded bg-emerald-500 flex items-center justify-center">
              <div className="w-2.5 h-2.5 bg-black rounded-sm"></div>
           </div>
           <span className="font-bold text-xl tracking-tight">UdyamMitra</span>
@@ -22,8 +22,6 @@ export default function TermsOfServicePage() {
       </header>
       
       <main className="flex-1 flex justify-center p-12 lg:p-24 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-slate-500/5 rounded-full blur-[120px] pointer-events-none"></div>
-        
         <div className="max-w-4xl w-full relative z-10">
           <div className="inline-block px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-semibold text-slate-300 mb-6 uppercase tracking-widest">Legal Document</div>
           <h1 className="text-4xl md:text-5xl font-extrabold mb-6">Terms of Service</h1>

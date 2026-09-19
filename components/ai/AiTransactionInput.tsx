@@ -65,27 +65,27 @@ export function AiTransactionInput() {
 
   return (
     <form onSubmit={handleSubmit} className="relative w-full mb-6">
-      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-        <Sparkles className="h-5 w-5 text-[#00ea77]" />
+      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+        <Sparkles className="h-4 w-4 text-emerald-500" />
       </div>
       <input
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}
         disabled={loading}
-        className="block w-full pl-10 pr-12 py-4 bg-[#121c17] border border-[#1a231f] rounded-2xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#00ea77]/50 focus:border-transparent transition-all shadow-sm focus:shadow-[0_0_15px_rgba(0,234,119,0.1)] font-medium"
+        className="block w-full pl-10 pr-12 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 transition-all shadow-sm text-sm font-medium"
         placeholder="Type a transaction: 'Paid ₹500 to Swiggy for lunch via UPI'..."
       />
       <div className="absolute inset-y-0 right-0 pr-2 flex items-center">
         <button
           type="submit"
           disabled={loading || !text.trim()}
-          className="p-2 bg-[#00ea77] hover:bg-[#00ea77]/80 text-[#0b110e] rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="p-1.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 rounded-lg transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {loading ? (
-            <Loader2 className="h-5 w-5 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <ArrowRight className="h-5 w-5" />
+            <ArrowRight className="h-4 w-4" />
           )}
         </button>
       </div>

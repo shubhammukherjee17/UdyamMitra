@@ -75,17 +75,17 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
         {/* Header */}
         <div className="flex h-20 items-center px-6 mt-1">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center shadow-[0_0_20px_rgba(51,209,122,0.15)] overflow-hidden bg-[#33D17A]/10 border border-[#33D17A]/20">
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center shadow-sm overflow-hidden bg-zinc-900 border border-zinc-800">
               <Image src={logo} alt="UdyamMitra" width={32} height={32} className="object-cover" />
             </div>
             <div className="flex flex-col">
               <span className="font-heading font-bold text-lg tracking-tight text-white leading-tight">UdyamMitra</span>
-              <span className="font-mono text-[9px] uppercase tracking-widest text-[#54D68C] font-bold mt-0.5">MSME Enterprise</span>
+              <span className="font-mono text-[9px] uppercase tracking-widest text-emerald-500 font-bold mt-0.5">MSME Enterprise</span>
             </div>
           </div>
         </div>
 
-        {/* Navigation Items (M3 Expressive Pill-shaped active state & 48dp touch targets) */}
+        {/* Navigation Items */}
         <div className="flex-1 overflow-y-auto py-2 layout-scrollbar">
           <nav className="space-y-1 px-3">
             {navItems.map((item) => {
@@ -99,16 +99,16 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
                   key={item.name}
                   href={item.href}
                   className={cn(
-                    "flex items-center gap-3.5 rounded-full px-4 py-3 min-h-[48px] text-[14px] font-heading transition-all duration-200",
+                    "flex items-center gap-3.5 rounded-xl px-4 py-3 min-h-[44px] text-[14px] font-heading transition-all duration-200",
                     isActive
-                      ? "bg-[#33D17A]/15 text-[#54D68C] font-bold shadow-sm"
-                      : "text-[#9A9C97] font-medium hover:text-[#EAEAE6] hover:bg-white/[0.05]"
+                      ? "bg-emerald-500/10 text-emerald-400 font-bold shadow-sm"
+                      : "text-zinc-400 font-medium hover:text-white hover:bg-zinc-800/50"
                   )}
                 >
                   <item.icon className={cn(
                     "h-5 w-5 flex-shrink-0 transition-colors",
-                    isActive ? "text-[#54D68C]" : "text-[#9A9C97] group-hover:text-[#EAEAE6]"
-                  )} strokeWidth={isActive ? 2.5 : 2} />
+                    isActive ? "text-emerald-400" : "text-zinc-400 group-hover:text-white"
+                  )} strokeWidth={isActive ? 2 : 1.75} />
                   <span>{item.name}</span>
                 </Link>
               )
@@ -118,10 +118,9 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
 
         {/* Action & Utility Group */}
         <div className="p-4 space-y-4">
-          {/* M3 Expressive Filled Primary Action Button */}
           <Link
             href="/sales/new"
-            className="flex w-full items-center justify-center gap-2 bg-[#33D17A] text-[#062E1B] font-heading font-bold text-sm px-4 py-3 rounded-full hover:bg-[#33D17A]/90 transition-all active:scale-[0.98] shadow-md group min-h-[48px]"
+            className="flex w-full items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-heading font-bold text-sm px-4 py-3 rounded-xl transition-all active:scale-[0.98] shadow-sm group min-h-[44px]"
           >
             <Plus className="h-4 w-4 stroke-[3] group-hover:scale-110 transition-transform" />
             <span>New Transaction</span>

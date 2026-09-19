@@ -48,6 +48,7 @@ export interface Item {
   unit: string; // 'PCS', 'KG', 'LTR'
   purchasePrice: number;
   salePrice: number;
+  salePercent?: number;
   taxRate: number; // 0, 5, 18
   openingStock: number;
   currentStock: number; 

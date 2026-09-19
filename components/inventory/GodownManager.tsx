@@ -57,7 +57,7 @@ export function GodownManager() {
         <div className="space-y-4">
             <div className="flex justify-between items-center bg-[#111] p-5 rounded-2xl border border-white/10 shadow-sm">
                 <div className="flex items-center gap-4">
-                    <div className="p-3 bg-white/5 text-[#00ea77] rounded-xl">
+                    <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-xl">
                         <Building2 className="w-6 h-6" />
                     </div>
                     <div>
@@ -81,9 +81,9 @@ export function GodownManager() {
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {godowns.map(godown => (
-                        <div key={godown.id} className="bg-[#111] p-5 rounded-2xl border border-white/10 shadow-sm relative group overflow-hidden hover:border-[#00ea77]/30 transition-colors">
+                        <div key={godown.id} className="bg-[#111] p-5 rounded-2xl border border-white/10 shadow-sm relative group overflow-hidden hover:border-zinc-700 transition-colors">
                             {godown.isDefault && (
-                                <div className="absolute top-0 right-0 bg-[#00ea77] text-black text-[10px] uppercase tracking-wider font-bold px-3 py-1 rounded-bl-xl shadow-sm">
+                                <div className="absolute top-0 right-0 bg-emerald-500 text-zinc-950 text-[10px] uppercase tracking-wider font-bold px-3 py-1 rounded-bl-xl shadow-sm">
                                     DEFAULT
                                 </div>
                             )}
@@ -93,7 +93,7 @@ export function GodownManager() {
                             <div className="mt-5 flex justify-end gap-2 border-t border-white/5 pt-4">
                                 <button
                                     onClick={() => openEditModal(godown)}
-                                    className="text-slate-500 hover:text-[#00ea77] p-2 transition-colors rounded-lg hover:bg-[#00ea77]/10"
+                                    className="text-zinc-500 hover:text-emerald-400 p-2 transition-colors rounded-lg hover:bg-emerald-500/10"
                                 >
                                     <Edit className="w-4 h-4" />
                                 </button>
@@ -128,7 +128,7 @@ export function GodownManager() {
                                     <input
                                         {...register("name", { required: true })}
                                         placeholder="e.g. Main Hub, Sector 12 Warehouse"
-                                        className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00ea77]/50 focus:border-[#00ea77]/50 text-white font-medium placeholder:text-slate-600"
+                                        className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-slate-600"
                                     />
                                 </div>
 
@@ -137,7 +137,7 @@ export function GodownManager() {
                                     <input
                                         {...register("location")}
                                         placeholder="Address or area details"
-                                        className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00ea77]/50 focus:border-[#00ea77]/50 text-white font-medium placeholder:text-slate-600"
+                                        className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-slate-600"
                                     />
                                 </div>
 
@@ -148,7 +148,7 @@ export function GodownManager() {
                                             {...register("isDefault")}
                                             className="sr-only peer"
                                         />
-                                        <div className="w-11 h-6 bg-[#0a0a0a] border border-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#00ea77] peer-checked:border-[#00ea77]"></div>
+                                        <div className="w-11 h-6 bg-[#0a0a0a] border border-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 peer-checked:border-emerald-500"></div>
                                     </label>
                                     <span className="text-sm font-bold text-slate-300">
                                         Set as Default Godown
@@ -168,7 +168,7 @@ export function GodownManager() {
                             <button
                                 type="submit"
                                 form="godown-form"
-                                className="px-6 py-2.5 text-sm font-bold text-black bg-[#00ea77] rounded-xl hover:bg-[#00c563] transition-colors shadow-[0_0_15px_rgba(0,234,119,0.2)]"
+                                className="px-6 py-2.5 text-sm font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 transition-colors shadow-sm"
                             >
                                 Save Godown
                             </button>

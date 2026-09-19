@@ -73,7 +73,7 @@ export function TopNav({ onMenuClick }: TopNavProps) {
           >
             <Bell className="h-5 w-5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 flex h-2 w-2 items-center justify-center rounded-full bg-[#FFB4AB] shadow-[0_0_8px_rgba(255,180,171,0.8)]"></span>
+              <span className="absolute top-1.5 right-1.5 flex h-2 w-2 items-center justify-center rounded-full bg-rose-500"></span>
             )}
           </button>
           
@@ -81,7 +81,7 @@ export function TopNav({ onMenuClick }: TopNavProps) {
 
           <Link
             href="/sales/new"
-            className="flex items-center gap-2 bg-[#33D17A] hover:bg-[#33D17A]/90 text-[#062E1B] font-heading font-bold py-2.5 px-5 rounded-full transition-all shadow-md active:scale-[0.98] text-sm"
+            className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-heading font-bold py-2 px-4 rounded-xl transition-all shadow-sm active:scale-[0.98] text-sm"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
             <span>New Invoice</span>

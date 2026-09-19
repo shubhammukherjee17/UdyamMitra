@@ -47,15 +47,13 @@ export default function NewBankAccountPage() {
       </div>
 
       <form id="acct-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-        <div className="bg-[#111] p-6 sm:p-8 rounded-2xl shadow-sm border border-white/10 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-[#00FFA3]/5 rounded-full blur-[80px] -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
-
+        <div className="bg-[#141414] p-6 sm:p-8 rounded-2xl shadow-sm border border-zinc-800 relative">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Account Type <span className="text-red-500">*</span></label>
+              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Account Type <span className="text-red-400">*</span></label>
               <select 
                 {...register("type", { required: true })}
-                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium shadow-inner"
+                className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
               >
                 <option value="bank">Bank Account</option>
                 <option value="cash">Cash Register</option>
@@ -63,43 +61,43 @@ export default function NewBankAccountPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Account Name <span className="text-red-500">*</span></label>
+              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Account Name <span className="text-red-400">*</span></label>
               <input 
                 {...register("name", { required: true })}
                 placeholder="e.g. HDFC Current A/C"
-                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 shadow-inner"
+                className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600"
               />
             </div>
             
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Account Number</label>
+              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Account Number</label>
               <input 
                 {...register("accountNumber")}
                 placeholder="e.g. 5010023XXXX"
-                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 shadow-inner"
+                className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600"
               />
-              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mt-1">Required only for Banks</p>
+              <p className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider mt-1">Required only for Banks</p>
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">IFSC Code</label>
+              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">IFSC Code</label>
               <input 
                 {...register("ifscCode")}
                 placeholder="e.g. HDFC0001234"
-                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 uppercase shadow-inner"
+                className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600 uppercase"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Opening Balance</label>
+              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Opening Balance</label>
               <div className="relative">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 font-bold">₹</span>
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 font-bold">₹</span>
                 <input 
                   type="number"
                   step="0.01"
                   {...register("openingBalance", { valueAsNumber: true })}
                   placeholder="0.00"
-                  className="w-full pl-10 pr-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00FFA3]/50 focus:border-[#00FFA3]/50 text-white font-medium placeholder:text-slate-600 shadow-inner"
+                  className="w-full pl-10 pr-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600"
                 />
               </div>
             </div>
@@ -107,19 +105,19 @@ export default function NewBankAccountPage() {
         </div>
 
         {/* Action Bar */}
-        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-[#0a0a0a]/80 backdrop-blur-md border-t border-white/5 p-4 flex justify-end shadow-[0_-10px_30px_rgba(0,0,0,0.5)] z-40">
+        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-[#0a0a0a]/90 backdrop-blur-md border-t border-zinc-800/80 p-4 flex justify-end shadow-lg z-40">
           <div className="flex gap-4 max-w-4xl mx-auto w-full justify-end px-4">
             <button
               type="button"
               onClick={() => router.back()}
-              className="px-6 py-2.5 text-sm font-bold text-slate-300 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-colors"
+              className="px-6 py-2.5 text-sm font-semibold text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-xl hover:bg-zinc-800 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-6 py-2.5 flex items-center gap-2 text-sm font-bold text-black bg-[#00FFA3] rounded-xl hover:bg-[#00ffa3]/90 disabled:opacity-50 transition-colors shadow-[0_0_15px_rgba(0,234,119,0.2)]"
+              className="px-6 py-2.5 flex items-center gap-2 text-sm font-semibold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all active:scale-[0.98] shadow-sm"
             >
               <Save className="h-4 w-4" />
               {isSubmitting ? 'Saving...' : 'Save Account'}

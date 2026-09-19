@@ -163,7 +163,7 @@ export function MarkdownRenderer({ text }: MarkdownRendererProps) {
       continue;
     }
     if (line.startsWith('# ')) {
-      elements.push(<h2 key={`h2-${i}`} className="text-base font-bold text-[#00FFA3] mt-5 mb-2.5">{parseInlineMarkdown(line.substring(2))}</h2>);
+      elements.push(<h2 key={`h2-${i}`} className="text-base font-bold text-emerald-400 mt-5 mb-2.5">{parseInlineMarkdown(line.substring(2))}</h2>);
       continue;
     }
 

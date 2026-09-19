@@ -89,7 +89,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
         <div className="bg-[#111] rounded-2xl shadow-sm border border-white/10 overflow-hidden flex flex-col w-full max-w-lg">
             <div className="px-6 py-5 border-b border-white/5 flex justify-between items-center bg-[#0a0a0a]">
                 <h2 className="text-lg font-bold text-white flex items-center gap-3">
-                    <div className="p-2 bg-white/5 rounded-lg text-[#00ea77]">
+                    <div className="p-2 bg-emerald-500/10 rounded-lg text-emerald-400">
                         <ArrowLeftRight className="w-5 h-5" />
                     </div>
                     Transfer Stock
@@ -113,7 +113,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                         <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Select Item *</label>
                         <select
                             {...register("itemId", { required: true })}
-                            className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00ea77]/50 focus:border-[#00ea77]/50 text-white font-medium break-words whitespace-normal break-all"
+                            className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium break-words whitespace-normal break-all"
                             style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
                         >
                             <option value="">-- Choose Item --</option>
@@ -128,7 +128,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                             <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">From Godown *</label>
                             <select
                                 {...register("fromGodownId", { required: true })}
-                                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00ea77]/50 focus:border-[#00ea77]/50 text-white font-medium"
+                                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                             >
                                 <option value="">-- Choose Source --</option>
                                 {godowns.map(g => (
@@ -137,7 +137,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                             </select>
                             {selectedItem && selectedFromGodownId && (
                                 <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase absolute bottom-0 left-0">
-                                    Available: <strong className={maxAvailable > 0 ? "text-[#00ea77]" : "text-red-500"}>{maxAvailable}</strong>
+                                    Available: <strong className={maxAvailable > 0 ? "text-emerald-400" : "text-red-500"}>{maxAvailable}</strong>
                                 </p>
                             )}
                         </div>
@@ -146,7 +146,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                             <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">To Godown *</label>
                             <select
                                 {...register("toGodownId", { required: true })}
-                                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00ea77]/50 focus:border-[#00ea77]/50 text-white font-medium"
+                                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                             >
                                 <option value="">-- Choose Destination --</option>
                                 {godowns.map(g => (
@@ -164,7 +164,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                                 step="any"
                                 {...register("quantity", { required: true, valueAsNumber: true, min: 0.01 })}
                                 placeholder="0"
-                                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00ea77]/50 focus:border-[#00ea77]/50 text-white font-medium"
+                                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                             />
                         </div>
 
@@ -173,7 +173,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                             <input
                                 {...register("reason")}
                                 placeholder="e.g. Regular restock"
-                                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00ea77]/50 focus:border-[#00ea77]/50 text-white font-medium placeholder:text-slate-600"
+                                className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-slate-600"
                             />
                         </div>
                     </div>
@@ -196,7 +196,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                     type="submit"
                     form="transfer-form"
                     disabled={isSubmitting || maxAvailable <= 0}
-                    className="px-6 py-2.5 flex items-center justify-center gap-2 text-sm font-bold text-black bg-[#00ea77] rounded-xl hover:bg-[#00c563] transition-colors shadow-[0_0_15px_rgba(0,234,119,0.2)] disabled:opacity-50"
+                    className="px-6 py-2.5 flex items-center justify-center gap-2 text-sm font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 transition-colors shadow-sm disabled:opacity-50"
                 >
                     {isSubmitting ? 'Transferring...' : 'Transfer Stock'}
                 </button>

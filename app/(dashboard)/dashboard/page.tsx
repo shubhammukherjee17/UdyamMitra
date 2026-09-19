@@ -405,29 +405,27 @@ export default function DashboardPage() {
               </AreaChart>
             </ResponsiveContainer>
           </div>
-
-          <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-[#33D17A]/5 rounded-full blur-[80px] pointer-events-none"></div>
         </div>
 
         {/* Predictive Analysis Card */}
-        <div className="col-span-1 bg-[#111310] rounded-2xl p-5 sm:p-8 border border-white/[0.08] shadow-lg flex flex-col relative overflow-hidden">
+        <div className="col-span-1 bg-[#111310] rounded-2xl p-5 sm:p-8 border border-white/[0.08] shadow-sm flex flex-col relative overflow-hidden">
           <div className="flex items-center gap-2 mb-6">
-            <Sparkles className="w-5 h-5 text-[#33D17A]" />
+            <Sparkles className="w-5 h-5 text-emerald-400" />
             <h3 className="text-base font-heading font-bold text-white">Predictive Analysis</h3>
           </div>
 
-          <p className="text-[#9A9C97] text-sm leading-relaxed mb-auto">
+          <p className="text-zinc-400 text-sm leading-relaxed mb-auto">
             Cash flow optimization detected.<br />
-            Reducing inventory lag could yield <span className="text-[#54D68C] font-semibold">+12.4%</span> margin by Q4.
+            Reducing inventory lag could yield <span className="text-emerald-400 font-semibold">+12.4%</span> margin by Q4.
           </p>
 
           <div className="mt-8 border border-white/[0.08] p-4 rounded-xl bg-white/[0.01]">
             <div className="flex justify-between items-center mb-3">
-              <span className="text-[9px] uppercase tracking-[0.2em] font-mono font-semibold text-[#9A9C97]">Confidence Level</span>
-              <span className="text-[10px] font-mono font-semibold text-[#54D68C]">94%</span>
+              <span className="text-[9px] uppercase tracking-[0.2em] font-mono font-semibold text-zinc-500">Confidence Level</span>
+              <span className="text-[10px] font-mono font-semibold text-emerald-400">94%</span>
             </div>
-            <div className="h-1 w-full bg-white/5 rounded-full overflow-hidden">
-              <div className="h-full bg-[#33D17A] rounded-full w-[94%] shadow-[0_0_8px_rgba(51,209,122,0.3)]"></div>
+            <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
+              <div className="h-full bg-emerald-500 rounded-full w-[94%]"></div>
             </div>
           </div>
         </div>

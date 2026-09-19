@@ -66,14 +66,14 @@ export default function LandingPage() {
       <main>
         {/* --- HERO SECTION --- */}
         <section className="relative pt-32 pb-20 flex flex-col items-center text-center px-6 mt-8">
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-brand-primary/5 rounded-full blur-[120px] pointer-events-none"></div>
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(255,255,255,0.03)_0%,_transparent_70%)] pointer-events-none"></div>
 
           <div className="relative z-10 max-w-4xl mx-auto flex flex-col items-center mt-12">
             <motion.div
               initial={{ y: 10, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               transition={{ delay: 0.4, duration: 0.6 }}
-              className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/5 bg-[#18181a] font-mono text-sm text-zinc-300 mb-8"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-zinc-800 bg-zinc-900/90 font-mono text-xs text-zinc-300 mb-8 shadow-sm"
             >
               Introducing UdyamMitra Copilot <ArrowRight className="w-3 h-3 text-zinc-500" />
             </motion.div>
@@ -102,12 +102,12 @@ export default function LandingPage() {
               transition={{ delay: 0.7, duration: 0.7 }}
               className="flex flex-col sm:flex-row items-center gap-4 w-full justify-center"
             >
-              {/* Primary UI Kit Button (White/Light green bg, dark text) */}
-              <Link href="/login" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-[#f4fff9] text-brand-neutral px-8 py-3.5 rounded-lg font-heading font-semibold hover:bg-white transition shadow-[0_4px_14px_0_rgba(0,255,163,0.1)] active:scale-[0.98] duration-200">
+              {/* Primary UI Kit Button */}
+              <Link href="/login" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-white text-zinc-950 px-8 py-3.5 rounded-xl font-heading font-semibold hover:bg-zinc-100 transition shadow-sm active:scale-[0.98] duration-200">
                 Start for free
               </Link>
-              {/* Secondary UI Kit Button (Dark gray bg, white text) */}
-              <a href="#demo" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-[#1A1A1A] text-zinc-300 px-8 py-3.5 rounded-lg font-heading font-medium hover:bg-[#222] transition active:scale-[0.98] duration-200">
+              {/* Secondary UI Kit Button */}
+              <a href="#demo" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-zinc-900 border border-zinc-800 text-zinc-200 px-8 py-3.5 rounded-xl font-heading font-medium hover:bg-zinc-800 transition active:scale-[0.98] duration-200 shadow-sm">
                 <Play className="h-4 w-4 fill-zinc-400 text-zinc-400" /> Book a demo
               </a>
             </motion.div>
@@ -238,8 +238,8 @@ export default function LandingPage() {
                       ]}>
                         <defs>
                           <linearGradient id="colorIn" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#00FFA3" stopOpacity={0.1} />
-                            <stop offset="95%" stopColor="#00FFA3" stopOpacity={0} />
+                            <stop offset="5%" stopColor="#10B981" stopOpacity={0.15} />
+                            <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
                           </linearGradient>
                           <linearGradient id="colorOut" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="5%" stopColor="#52525b" stopOpacity={0.1} />
@@ -251,7 +251,7 @@ export default function LandingPage() {
                           contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', fontSize: '12px', fontFamily: 'var(--font-space-grotesk)' }}
                           itemStyle={{ color: '#fff' }}
                         />
-                        <Area type="monotone" dataKey="in" stroke="#00FFA3" strokeWidth={2} fillOpacity={1} fill="url(#colorIn)" />
+                        <Area type="monotone" dataKey="in" stroke="#10B981" strokeWidth={2} fillOpacity={1} fill="url(#colorIn)" />
                         <Area type="monotone" dataKey="out" stroke="#52525b" strokeWidth={2} fillOpacity={1} fill="url(#colorOut)" />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -313,7 +313,7 @@ export default function LandingPage() {
                   <div className="bg-[#1a1a1a] border border-brand-primary/20 rounded-xl p-4 relative overflow-hidden">
                     <div className="absolute top-0 left-0 w-1 h-full bg-brand-primary"></div>
                     <p className="font-heading text-white text-sm font-medium">You have ₹1.2M in outstanding payments older than 30 days.</p>
-                    <button className="mt-4 text-xs font-heading font-medium bg-brand-primary text-black hover:bg-[#00e08e] px-4 py-2 rounded-lg transition active:scale-95">
+                    <button className="mt-4 text-xs font-heading font-medium bg-brand-primary text-black hover:bg-emerald-400 px-4 py-2 rounded-lg transition active:scale-95">
                       Draft reminder emails
                     </button>
                   </div>
@@ -484,7 +484,7 @@ function PricingSection() {
                 </div>
                 <h4 className="font-heading text-base font-semibold text-white mb-2">Scan to start your subscription</h4>
                 <p className="text-sm font-medium text-zinc-400 mb-6">Complete your seamless, zero-fee UPI payment directly to UdyamMitra Technologies.</p>
-                <div className="bg-white p-4 rounded-xl shadow-[0_0_30px_rgba(0,255,163,0.1)] mb-6 inline-block border border-white/10">
+                <div className="bg-white p-4 rounded-xl shadow-lg mb-6 inline-block border border-zinc-200">
                   <QRCodeSVG
                     value={`upi://pay?pa=7067294951@ptsbi&pn=UdyamMitra%20Pro&am=${checkoutPlan.price}.00&cu=INR&tn=${encodeURIComponent(`UdyamMitra ${checkoutPlan.name} Sub`)}`}
                     size={200}
@@ -500,7 +500,7 @@ function PricingSection() {
                 </div>
                 <button
                   onClick={simulatedPaymentComplete}
-                  className="w-full py-4 rounded-xl bg-[#f4fff9] text-brand-neutral font-heading font-bold text-base tracking-wide hover:bg-white transition active:scale-[0.98]"
+                  className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-heading font-semibold text-base tracking-wide hover:bg-emerald-400 shadow-sm transition active:scale-[0.98]"
                 >
                   I have paid (Simulator)
                 </button>
@@ -582,11 +582,11 @@ function PricingSection() {
             </button>
           </div>
 
-          <div className="bg-[#111] border border-brand-primary shadow-[0_0_40px_rgba(0,255,163,0.05)] rounded-[24px] p-8 flex flex-col relative transform md:-translate-y-4">
-            <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-brand-primary text-black font-mono text-[10px] font-bold px-4 py-1.5 rounded-full uppercase tracking-[0.1em] shadow-sm">
+          <div className="bg-[#111] border border-emerald-500/40 shadow-xl rounded-[24px] p-8 flex flex-col relative transform md:-translate-y-4">
+            <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-emerald-500 text-zinc-950 font-mono text-[10px] font-bold px-4 py-1.5 rounded-full uppercase tracking-[0.1em] shadow-sm">
               Most Popular
             </div>
-            <p className="font-mono text-[10px] font-bold tracking-[0.2em] text-brand-primary uppercase mb-4 mt-2">Automated</p>
+            <p className="font-mono text-[10px] font-bold tracking-[0.2em] text-emerald-400 uppercase mb-4 mt-2">Automated</p>
             <h3 className="font-heading text-2.5xl font-bold mb-4 text-white">Professional</h3>
             <div className="flex items-center gap-2 mb-4 h-10">
               <span className="font-heading text-4xl leading-none font-bold text-white">
@@ -596,7 +596,7 @@ function PricingSection() {
                 <span className="font-mono text-zinc-500 text-sm leading-none">{isYearly ? '/year' : '/month'}</span>
               </div>
               {isYearly && (
-                <span className="ml-1 bg-brand-primary/10 text-brand-primary px-2 py-1 rounded-md text-[10px] uppercase font-bold tracking-widest border border-brand-primary/20 self-end mb-1">
+                <span className="ml-1 bg-emerald-500/10 text-emerald-400 px-2 py-1 rounded-md text-[10px] uppercase font-bold tracking-widest border border-emerald-500/20 self-end mb-1">
                   Save 69%
                 </span>
               )}
@@ -606,13 +606,13 @@ function PricingSection() {
             <div className="space-y-4 flex-1 mb-10">
               {['Everything in Starter', 'Unlimited Transactions', 'Full AI Assistant Access', 'Multi-GSTIN Support', 'Automated Reconciliation'].map((feat, i) => (
                 <div key={i} className="flex items-start gap-3 text-sm">
-                  <Check className="w-4 h-4 shrink-0 text-brand-primary mt-0.5" />
+                  <Check className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
                   <span className="text-zinc-200">{feat}</span>
                 </div>
               ))}
             </div>
 
-            <button onClick={() => handleCheckout('Professional', isYearly ? 1099 : 299)} className="w-full py-3.5 rounded-xl bg-brand-primary text-black font-heading font-bold hover:bg-[#00ea77] transition text-center inline-block">
+            <button onClick={() => handleCheckout('Professional', isYearly ? 1099 : 299)} className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-heading font-semibold hover:bg-emerald-400 shadow-sm transition text-center inline-block">
               Go Professional
             </button>
           </div>

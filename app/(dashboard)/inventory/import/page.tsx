@@ -259,8 +259,8 @@ export default function ImportItemsPage() {
         </Link>
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-3">
-            <span className="w-8 h-8 rounded-lg bg-[#00FFA3]/10 flex items-center justify-center">
-              <Upload className="w-4 h-4 text-[#00FFA3]" />
+            <span className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center">
+              <Upload className="w-4 h-4 text-emerald-400" />
             </span>
             Import Items (CSV, Excel, PDF & Images)
           </h1>
@@ -334,7 +334,7 @@ export default function ImportItemsPage() {
         <div className="bg-[#111] p-6 rounded-2xl shadow-sm border border-white/10 flex flex-col justify-between space-y-4">
           <div className="space-y-2">
             <h3 className="font-bold text-white text-base flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#00FFA3]" /> Option B: Upload Document / File
+              <Sparkles className="w-4 h-4 text-emerald-400" /> Option B: Upload Document / File
             </h3>
             <p className="text-slate-400 text-xs leading-relaxed">
               Select any Excel (`.xlsx`), CSV (`.csv`), PDF (`.pdf`), or Image (`.jpg`/`.png`) to auto-parse products.
@@ -351,7 +351,7 @@ export default function ImportItemsPage() {
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={isAnalyzingAI}
-              className="w-full py-2.5 bg-[#00FFA3] hover:bg-[#00ffa3]/90 text-black font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(0,234,119,0.2)] disabled:opacity-50 cursor-pointer"
+              className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
             >
               {isAnalyzingAI ? (
                 <>
@@ -396,7 +396,7 @@ export default function ImportItemsPage() {
             <button
               onClick={handleImport}
               disabled={isProcessing}
-              className="px-5 py-2 bg-[#00FFA3] hover:bg-[#00ffa3]/90 text-black font-bold text-xs rounded-xl transition-all flex items-center gap-2 disabled:opacity-50 shadow-[0_0_15px_rgba(0,234,119,0.2)]"
+              className="px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs rounded-xl transition-all flex items-center gap-2 disabled:opacity-50 shadow-sm"
             >
               {isProcessing ? (
                 <>

@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { CHAT_ASSISTANT_PROMPT } from '@/lib/ai/prompts';
 import { getAIApiKey } from '@/lib/ai/config';
+import { nvidiaChatPayload, stripModelThinking } from '@/lib/ai/reply';
 
 interface ChatMessage {
   role: 'model' | 'user' | string;
@@ -21,55 +22,57 @@ export async function POST(req: Request) {
 
     const apiKey = getAIApiKey();
 
+    const systemContent = `${CHAT_ASSISTANT_PROMPT}
 
-    // Inject app state compactly (no pretty-print) to minimise input tokens.
-    const masterContextText = `CURRENT APPLICATION STATE (JSON):
-${JSON.stringify(context)}
+BUSINESS DATA (internal only — never quote this block, never mention that you received JSON):
+${JSON.stringify(context ?? {})}`;
 
-Use the above data to answer the user's question accurately.`;
-
-    const messages = [
-      { role: 'system', content: CHAT_ASSISTANT_PROMPT }
+    const messages: { role: string; content: string }[] = [
+      { role: 'system', content: systemContent }
     ];
 
-    // Map Gemini-style history to NVIDIA style, keeping only the last 6 turns
-    // so the request payload stays small as the conversation grows.
     if (history && history.length > 0) {
       history.slice(-6).forEach((msg: ChatMessage) => {
+        const raw = msg.parts?.[0]?.text || '';
+        const content = msg.role === 'model' ? stripModelThinking(raw) : raw.trim();
+        if (!content) return;
         messages.push({
           role: msg.role === 'model' ? 'assistant' : 'user',
-          content: msg.parts?.[0]?.text || ''
+          content
         });
       });
     }
-    
-    // Inject Context silently into the final prompt
+
     messages.push({
       role: 'user',
-      content: masterContextText + "\n\nUser Question: " + message
+      content: String(message ?? '').trim() || 'Hello'
     });
 
-    const payload = {
-      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
-      messages: messages,
-      max_tokens: 512,
-      temperature: 0.1,
-      top_p: 0.95,
-      stream: false
+    const headers = {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
     };
-
-    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+    const payload = nvidiaChatPayload(messages);
+    let response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
+      headers,
       body: JSON.stringify(payload)
     });
 
+    // Some NVIDIA gateways reject chat_template_kwargs; retry without it.
+    if (response.status === 400 && 'chat_template_kwargs' in payload) {
+      const fallbackPayload = { ...payload };
+      delete (fallbackPayload as { chat_template_kwargs?: unknown }).chat_template_kwargs;
+      response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(fallbackPayload)
+      });
+    }
+
     if (!response.ok) {
       const errorText = await response.text();
-      console.error("Gemini API Error:", errorText);
+      console.error("Chat API Error:", errorText);
       let errorMsg = errorText;
       try {
         const parsed = JSON.parse(errorText);
@@ -83,7 +86,10 @@ Use the above data to answer the user's question accurately.`;
     }
 
     const data = await response.json();
-    const replyText = data.choices?.[0]?.message?.content || "Sorry, I couldn't understand that.";
+    const raw = data.choices?.[0]?.message?.content || '';
+    const replyText =
+      stripModelThinking(raw) ||
+      "Sorry, I couldn't prepare a clear answer. Please try again.";
 
     return NextResponse.json({ reply: replyText });
   } catch (error) {
