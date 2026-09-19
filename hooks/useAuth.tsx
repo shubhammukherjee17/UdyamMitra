@@ -14,6 +14,7 @@ interface UserProfile {
   businesses: { businessId: string; role: 'owner' | 'admin' | 'staff' }[];
   plan: 'free' | 'starter' | 'professional';
   trialExpiresAt: number;
+  onboardingCompleted?: boolean;
 }
 
 export interface NewBusinessInput {
@@ -67,52 +68,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       let userProfile = await getDocument<UserProfile>('users', firebaseUser.uid);
 
       if (!userProfile) {
-        // Wait 1 second and retry once to let signup form finish creating the user and business
-        await new Promise((r) => setTimeout(r, 1000));
+        // Wait a brief moment and retry once to let profile creation finish if in-flight
+        await new Promise((r) => setTimeout(r, 600));
         userProfile = await getDocument<UserProfile>('users', firebaseUser.uid);
       }
 
       if (!userProfile) {
-        // Auto-create a default business only for third-party SSO (e.g. Google Auth)
-        const businessId = await addDocument('businesses', {
-          name: (firebaseUser.displayName?.split(' ')[0] || 'My') + "'s Business",
-          industry: 'other',
-          gstin: '',
-          phone: firebaseUser.phoneNumber || '',
-          email: firebaseUser.email || '',
-          address: '',
-          upiId: '',
-          ownerId: firebaseUser.uid,
-          createdAt: new Date().toISOString()
-        });
-
-        userProfile = {
-          id: firebaseUser.uid,
-          name: firebaseUser.displayName || '',
-          email: firebaseUser.email || '',
-          phone: firebaseUser.phoneNumber || '',
-          currentBusinessId: businessId,
-          businesses: [{ businessId, role: 'owner' }],
-          plan: 'free',
-          trialExpiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000
-        };
-        await setDocument('users', firebaseUser.uid, userProfile);
-      } else if (!userProfile.currentBusinessId) {
-        const businessId = await addDocument('businesses', {
-          name: (userProfile.name?.split(' ')[0] || 'My') + "'s Business",
-          industry: 'other',
-          gstin: '',
-          phone: userProfile.phone || '',
-          email: userProfile.email || '',
-          address: '',
-          upiId: '',
-          ownerId: firebaseUser.uid,
-          createdAt: new Date().toISOString()
-        });
-        userProfile.currentBusinessId = businessId;
-        if (!userProfile.businesses) userProfile.businesses = [];
-        userProfile.businesses.push({ businessId, role: 'owner' });
-        await setDocument('users', firebaseUser.uid, userProfile);
+        setProfile(null);
+        setBusiness(null);
+        return;
       }
 
       setProfile(userProfile);
@@ -124,6 +88,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         } catch (e) {
           console.error('Error fetching business in AuthProvider', e);
         }
+      } else {
+        setBusiness(null);
       }
     } catch (err) {
       console.error('Error in AuthProvider fetchProfileAndBusiness:', err);
@@ -146,8 +112,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const refreshProfile = async () => {
-    if (user) {
-      await fetchProfileAndBusiness(user);
+    const activeUser = user || auth.currentUser;
+    if (activeUser) {
+      await fetchProfileAndBusiness(activeUser);
     }
   };
 

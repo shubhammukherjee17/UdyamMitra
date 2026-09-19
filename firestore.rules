@@ -1,126 +1,142 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // User Profile Rules
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
     }
 
-    // Business Root & Sub-collections
-    match /businesses/{businessId} {
-      // Allow logged-in users to access and create business documents
-      allow read, write, create, update, delete: if request.auth != null;
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
 
-      // 1. Transactions (All Invoices: Sales, Purchases, AI Drafts, Orders, Estimates)
+    // ----------------------------------------------------
+    // User Profiles
+    // Only the authenticated owner can access their user document
+    // ----------------------------------------------------
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // ----------------------------------------------------
+    // Business Vaults & All Sub-collections
+    // ----------------------------------------------------
+    match /businesses/{businessId} {
+      // Allow authenticated users to manage their business
+      allow read, write: if isAuthenticated();
+
+      // 1. Transactions (Sales, Purchases, Quotations, Orders, Estimates)
       match /transactions/{transactionId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // 2. Master Data - Customers & Suppliers (Parties)
       match /parties/{partyId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // 3. Master Data - Inventory Items
       match /items/{itemId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // 4. Master Data - Godowns / Warehouses
       match /godowns/{godownId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // 5. Stock Transfers & Adjustments
       match /stock_transfers/{transferId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
       match /stock_adjustments/{adjId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // 6. Expenses & Categories
       match /expenses/{expenseId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
       match /expenseCategories/{catId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // 7. Bank & Cash Accounts
       match /bank_accounts/{accountId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
-      // ==========================================
+      // --------------------------------------------------
       // 8. Clinic & Hospital Financial System
-      // ==========================================
-      // Invoices & Patient Bills
+      // --------------------------------------------------
+      // Patient Invoices & OPD/IPD Bills
       match /clinic_bills/{billId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // Patient Master Profiles
       match /clinic_patients/{patientId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
-      // Doctor Directory & Fee/Payout Tariff Rules
+      // Doctor Directory & Fee / Commission Tariff Rules
       match /clinic_doctors/{doctorId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // Medical & Clinical Service Master / Tariff List
       match /clinic_services/{serviceId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // Pharmacy & Clinical Stock Inventory
       match /clinic_inventory/{itemId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // Medical Suppliers & Distributors
       match /clinic_suppliers/{supplierId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // Clinic Operational Expenses
       match /clinic_expenses/{expenseId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
-      // Purchase Invoices (Suppliers/Distributors)
+      // Purchase Invoices (Suppliers / Distributors)
       match /clinic_purchases/{purchaseId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
       // Payment Receipts & Settlements
       match /clinic_payments/{paymentId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
-      // Stock Adjustments (Damage/Expiry/Audits)
+      // Stock Adjustments (Damage / Expiry / Audits)
       match /clinic_stock_adjustments/{adjId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
 
-      // Immutable Operational & Financial Audit Trail (Create & Read only)
+      // Immutable Clinical & Financial Audit Trail (Create & Read only)
       match /clinic_audits/{auditId} {
-        allow read, create: if request.auth != null;
-        allow update, delete: if false; // Audit logs should never be modified or deleted
+        allow read, create: if isAuthenticated();
+        allow update, delete: if false; // Audit logs are tamper-proof and cannot be edited or deleted
       }
 
       // Clinic Configuration, Tax, Branding & UPI Settings
       match /clinic_settings/{settingsId} {
-        allow read, write, create, update, delete: if request.auth != null;
+        allow read, write: if isAuthenticated();
       }
     }
-    
-    // Fallback Rule for all other subcollections
+
+    // ----------------------------------------------------
+    // Fallback Rule for all other application collections
+    // ----------------------------------------------------
     match /{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isAuthenticated();
     }
   }
 }

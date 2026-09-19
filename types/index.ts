@@ -19,10 +19,12 @@ export interface UserProfile {
   id: string; // Auth User ID
   name: string;
   email: string;
+  phone?: string;
   currentBusinessId: string;
   businesses: { businessId: string, role: 'owner' | 'admin' | 'staff' }[];
   plan: 'free' | 'starter' | 'professional';
   trialExpiresAt: number; // timestamp
+  onboardingCompleted?: boolean;
 }
 
 export interface Party {

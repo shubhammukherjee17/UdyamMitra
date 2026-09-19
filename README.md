@@ -1,231 +1,287 @@
-# UdyamMitra
+<div align="center">
 
-> A modern financial management platform for Indian MSMEs, distributors, wholesalers, and retailers.
+# UdyamMitra (उद्यम मित्र)
+### Enterprise-Grade Financial, Invoicing & Operational OS for Indian MSMEs & Healthcare Practices
 
-UdyamMitra brings sales, credit management, inventory, purchasing, financial reporting, invoicing, and AI-powered business intelligence into one platform.
+[![Next.js](https://img.shields.io/badge/Next.js-16.1-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19.2-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://reactjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4.0-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
+[![Firebase](https://img.shields.io/badge/Firebase-12.9-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
+[![NVIDIA NIM](https://img.shields.io/badge/AI-NVIDIA_NIM-76B900?style=for-the-badge&logo=nvidia&logoColor=white)](https://build.nvidia.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
 
-**Live:** https://udyammitra.vercel.app/
+**[Live Platform Demo](https://udyammitra.vercel.app/)** · **[Features Documentation](features.md)** · **[Clinic Financial Suite](clinic-feature.md)**
 
----
-
-## Features
-
-### Credit & Collections
-
-* Credit ledger with customer outstanding balances
-* Configurable credit limits and overdue controls
-* Customer risk classification
-* One-click WhatsApp payment reminders
-* Invoice and payment history
-
-### Inventory & Purchasing
-
-* Multi-godown inventory management
-* Purchase order lifecycle management
-* Purchase order to invoice conversion
-* Automatic stock updates
-* Inventory damage, expiry, and loss tracking
-
-### Sales & Invoicing
-
-* Fast sales entry and invoice generation
-* CGST, SGST, and IGST calculations
-* Multiple GST rate support
-* Real-time stock validation
-* Automatic inventory deductions
-
-### Financial Reporting
-
-* Profit & Loss reporting
-* GST liability calculations
-* Customer and vendor outstanding reports
-* Stock valuation
-* Dead stock analysis
-* Operating expense and inventory loss tracking
-* PDF, Excel, and CSV exports
-* Shareable report snapshots
-
-### AI Intelligence
-
-Powered by NVIDIA NIM, UdyamMitra includes:
-
-* Context-aware business assistant
-* Natural-language transaction entry
-* Financial health analysis
-* Business insights and recommendations
-* Receipt scanning and OCR
-* Automated extraction of vendor, tax, date, and line-item information
-
-### Dashboard
-
-* Revenue and expense trends
-* Business performance metrics
-* Product and margin analysis
-* Credit customer insights
-* Flexible date-range filtering
+</div>
 
 ---
 
-## Tech Stack
+## 🌟 Executive Summary
 
-| Area            | Technology                   |
-| --------------- | ---------------------------- |
-| Framework       | Next.js 16 · App Router      |
-| Frontend        | React 19 · TypeScript        |
-| Styling         | Tailwind CSS 4               |
-| State           | Zustand 5                    |
-| Database & Auth | Firebase · Firestore         |
-| AI              | NVIDIA NIM                   |
-| Charts          | Recharts                     |
-| Animation       | Framer Motion · GSAP · Lenis |
-| Documents       | jsPDF · XLSX · PapaParse     |
-| OCR             | Tesseract.js                 |
+**UdyamMitra** is a unified, high-performance financial management platform designed specifically for the unique operational workflows of Indian micro, small, and medium enterprises (MSMEs), distributors, retailers, and specialized healthcare practices (clinics, polyclinics, hospitals, and pharmacies).
+
+Built on Next.js 16 (App Router), React 19, and Firebase, UdyamMitra integrates **Google OAuth 2.0 onboarding**, **multi-vault business management**, **GST-compliant invoicing**, **multi-godown inventory control**, **clinical tariff accounting**, and **NVIDIA NIM-driven financial AI** into a responsive dark-mode workspace.
 
 ---
 
-## Architecture
+## 🚀 Key Modules & Capabilities
+
+### 1. 🔐 Frictionless Auth & Smart Onboarding
+* **Google OAuth 2.0 Integration**: Fast, one-click sign-up and login with Google.
+* **Guided Business Setup**: Upon signing up with Google, users are smoothly guided through essential business configuration:
+  * Business Name & GSTIN (with auto-tax reconciliation).
+  * Industry Specialization (Healthcare, Retail, Software, Services, Manufacturing, Wholesale).
+  * Administrator full name (pre-filled from Google profile) and verified phone number.
+* **Zero-Dummy Data Architecture**: Prevents placeholder default businesses from cluttering workspaces; ensures every profile is fully configured before activating the dashboard.
+* **Robust Firestore Security Rules**: Granular role-based access control protecting business vaults, immutable audit logs, and owner-restricted documents.
+
+### 2. 🏥 Clinic, Hospital & Healthcare Financial OS
+Specialized clinical ERP module purpose-built for medical practices, doctors, and polyclinics:
+* **Patient Master Directory**: Complete patient demographic tracking, unique MRN records, and visit histories.
+* **Clinical Invoicing & OPD/IPD Billing**: Multi-service itemization, doctor consultation fees, pathology charges, and procedure billing with zero-GST or customized GST rates.
+* **Doctor Tariff & Commission Tracking**: Auto-calculates doctor fee splits, visiting consultant shares, and hospital payout ledgers.
+* **Clinical Stock & Pharmacy Inventory**: Expiry date alerts, batch tracking, schedule drug records, and reorder triggers.
+* **Medical Supplier Sourcing**: Distributor purchase orders, batch receipt validations, and vendor payment tracking.
+* **Tamper-Proof Audit Trail**: Strict append-only financial and clinical activity logs (`clinic_audits`) preventing record tampering.
+
+### 3. 💼 Core MSME Billing & GST Invoicing
+* **Speed Invoicing**: Generate professional tax invoices, estimates, delivery challans, and proforma bills in seconds.
+* **Intelligent Indian Tax Calculation**: Real-time automatic split between **CGST + SGST** (intra-state) and **IGST** (inter-state) with support for 0%, 5%, 12%, 18%, and 28% brackets.
+* **Dynamic PDF & Thermal Printing**: High-resolution branded invoice generation (`jsPDF`) with custom signatures, UPI QR payment codes, and business logos.
+* **One-Click WhatsApp Dispatch**: Instantly send bill summaries, payment links, and PDFs to clients via WhatsApp Web and API.
+
+### 4. 📦 Multi-Godown Inventory & Warehouse Control
+* **Multi-Warehouse Allocation**: Manage stock across central warehouses, storefronts, and transit godowns.
+* **Stock Adjustments & Transfers**: Inter-godown transfers with reason tracking (breakage, expiry, shrinkage, audit corrections).
+* **Low-Stock Triggers**: Real-time stock status, safety limits, and automated replenishment warnings.
+* **Weighted Average Costing**: Accurate valuation of available stock using FIFO / weighted purchase rates.
+
+### 5. 🤝 Parties & Ledger (Khata) Management
+* **Customer & Vendor Ledgers**: Full double-entry credit ledger with running balance, payment receipts, and debit/credit notes.
+* **Credit Limit & Overdue Control**: Enforce credit periods (7, 15, 30 days) and automated overdue alerts.
+* **WhatsApp Payment Reminders**: Gentle, pre-formatted payment reminder messages with balance amounts and due dates.
+
+### 6. 🧠 NVIDIA NIM & Vision AI Business Intelligence
+* **Conversational AI Financial Analyst**: Integrated chat assistant capable of answering complex financial queries, calculating margins, and auditing cash flow.
+* **Receipt & Bill Optical OCR**: Upload physical paper receipts, bills, or handwritten memos (`tesseract.js` + Vision AI) to automatically parse vendor names, invoice numbers, line items, and taxes.
+* **Natural-Language Transaction Entry**: Voice and text command parsing to draft invoices and record expenses conversationally.
+* **Predictive Inventory & Revenue Insights**: Predictive stock depletion schedules and revenue forecasts.
+
+---
+
+## 🛠️ Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Framework** | [Next.js 16](https://nextjs.org/) (App Router, Turbopack, Server Actions) |
+| **Frontend UI** | [React 19](https://react.org/), [TypeScript 5](https://www.typescriptlang.org/), [Lucide Icons](https://lucide.dev/) |
+| **Styling & Design** | [Tailwind CSS 4](https://tailwindcss.com/), Custom Emerald Dark Design Tokens |
+| **State Management** | [Zustand 5](https://github.com/pmndrs/zustand) with persistent storage |
+| **Backend & Database**| [Google Firebase 12.9](https://firebase.google.com/) (Auth, Firestore, Cloud Storage) |
+| **Artificial Intelligence**| [NVIDIA NIM Microservices](https://build.nvidia.com/), Gemini Vision AI |
+| **OCR & Vision** | [Tesseract.js](https://tesseract.projectnaptha.com/) for client-side text extraction |
+| **Document Generation**| [jsPDF](https://github.com/parallax/jsPDF), [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable), [XLSX](https://sheetjs.com/), [PapaParse](https://www.papaparse.com/) |
+| **Animations & Charts**| [Recharts](https://recharts.org/), [Framer Motion](https://www.framer.com/motion/), [GSAP](https://greensock.com/), [Lenis](https://lenis.darkroom.engineering/) |
+
+---
+
+## 🏗️ Architecture Overview
 
 ```mermaid
 graph TD
-    A[Next.js / React] --> B[Zustand]
-    A --> C[Firebase]
-    A --> D[Next.js API Routes]
-    D --> E[NVIDIA NIM]
-    D --> F[Tesseract OCR]
-    A --> G[Export Engine]
+    subgraph Client Layer [Next.js 16 + React 19]
+        UI[Responsive Dark-Mode Workspace]
+        Zustand[Zustand Stores: MasterData / Transaction / Clinic]
+        AuthContext[useAuth Provider: SSO & Profile State]
+    end
+
+    subgraph Authentication & Security
+        GAuth[Google OAuth 2.0]
+        EmailAuth[Firebase Email/Password]
+        FSRules[Firestore Security Rules: Role & Owner Enforcement]
+    end
+
+    subgraph Database Layer [Cloud Firestore]
+        Users[(Users Collection)]
+        Biz[(Businesses Vaults)]
+        Tx[(Transactions & Invoices)]
+        Clinic[(Clinic Operations & Audits)]
+        Inventory[(Godowns & Inventory Items)]
+    end
+
+    subgraph AI & Processing Pipeline
+        NvidiaNIM[NVIDIA NIM Intelligence]
+        OCR[Tesseract.js OCR Engine]
+        PDFGen[Client-side PDF & Invoice Engine]
+    end
+
+    UI --> AuthContext
+    AuthContext --> GAuth
+    AuthContext --> EmailAuth
+    AuthContext --> FSRules
+    FSRules --> Users
+    FSRules --> Biz
+
+    UI --> Zustand
+    Zustand --> Biz
+    Zustand --> Tx
+    Zustand --> Clinic
+    Zustand --> Inventory
+
+    UI --> NvidiaNIM
+    UI --> OCR
+    UI --> PDFGen
 ```
 
 ---
 
-## Project Structure
+## 📁 Repository Structure
 
 ```text
 UdyamMitra/
 ├── app/
+│   ├── (auth)/
+│   │   ├── login/page.tsx             # Login with Google SSO & Email
+│   │   └── signup/page.tsx            # Google Sign-Up + 2-Step Business Onboarding
 │   ├── (dashboard)/
-│   ├── api/
-│   ├── layout.tsx
-│   └── page.tsx
+│   │   ├── dashboard/page.tsx         # Executive KPI & Sales Overview
+│   │   ├── sales/                     # Invoices, Quotations & Sales Entry
+│   │   ├── purchases/                 # Vendor Bills & Purchase Orders
+│   │   ├── inventory/                 # Multi-Godown Stock & Transfers
+│   │   ├── parties/                   # Customers & Vendors Ledgers
+│   │   ├── banking/                   # Bank Accounts & Cash In Hand
+│   │   ├── expenses/                  # Operating & Clinical Expenses
+│   │   ├── clinic/                    # Clinic & Hospital Financial System
+│   │   ├── reports/                   # P&L, GST Liability, Stock Valuation
+│   │   ├── settings/                  # Multi-Business Switching & Profiles
+│   │   ├── tools/                     # AI Tax Assistant & OCR Scanner
+│   │   └── layout.tsx                 # Protected Workspace Shell
+│   ├── api/                           # Serverless Next.js API Routes (NIM AI, Gemini)
+│   ├── globals.css                    # Tailwind CSS 4 Design Tokens
+│   └── page.tsx                       # Modern Marketing & Landing Page
 ├── components/
-│   ├── ui/
-│   ├── dashboard/
-│   ├── reports/
-│   └── ai/
+│   ├── ai/                            # ChatAssistant, OCR Receipt Scanner
+│   ├── clinic/                        # Clinical Invoicing & Doctor Modals
+│   ├── layout/                        # Sidebar, TopNav, BottomNav (Mobile)
+│   └── ui/                            # BrandLogo, StatCards, Input Primitives
+├── hooks/
+│   ├── useAuth.tsx                    # Authentication & Active Business Context
+│   └── useSystemNotifications.ts      # Web Notification Hooks
 ├── lib/
+│   ├── firebase/                      # Client Config, Firestore Helpers, Storage
+│   └── pdf/                           # High-Resolution Invoice PDF Generator
 ├── store/
+│   ├── useMasterDataStore.ts          # Inventory, Parties & Godown State
+│   └── useTransactionStore.ts         # Transactions, Drafts & Ledger State
 ├── types/
-├── public/
-└── features.md
+│   └── index.ts                       # Shared TypeScript Interfaces
+├── firestore.rules                    # Enterprise Security Rules & Audit Guards
+├── clinic-feature.md                  # Detailed Healthcare OS Documentation
+└── README.md                          # Project Documentation
 ```
 
 ---
 
-## Getting Started
+## ⚡ Getting Started
 
-### Requirements
+### Prerequisites
+* **Node.js**: Version 18.18+ or 20+
+* **Package Manager**: `npm` (v9+), `pnpm`, or `bun` (v1.2+)
+* **Firebase Account**: Configured project with **Authentication** (Google & Email enabled) and **Cloud Firestore**.
 
-* Node.js 18+
-* npm 9+ or Bun
-
-### Installation
+### 1. Clone & Install
 
 ```bash
-git clone https://github.com/your-username/UdyamMitra.git
+# Clone the repository
+git clone https://github.com/shubhammukherjee17/UdyamMitra.git
 cd UdyamMitra
 
+# Install dependencies (using npm or bun)
 npm install
+# or
+bun install
 ```
 
-Create `.env.local`:
+### 2. Environment Configuration
 
-```bash
-cp .env.example .env.local
+Create a `.env.local` file in the root directory:
+
+```env
+# Firebase Client SDK Configuration
+NEXT_PUBLIC_FIREBASE_API_KEY="your_firebase_api_key"
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN="your_project_id.firebaseapp.com"
+NEXT_PUBLIC_FIREBASE_DATABASE_URL="https://your_project_id.firebaseio.com"
+NEXT_PUBLIC_FIREBASE_PROJECT_ID="your_project_id"
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET="your_project_id.appspot.com"
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID="your_messaging_sender_id"
+NEXT_PUBLIC_FIREBASE_APP_ID="your_app_id"
+NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID="G-XXXXXXXXXX"
+
+# AI Services (Optional for Local OCR/AI features)
+NVIDIA_API_KEY="nvapi-your_nvidia_nim_api_key"
+GEMINI_API_KEY="your_gemini_api_key"
 ```
 
-Start the development server:
+### 3. Deploy Firestore Security Rules
+
+Deploy the included security rules to safeguard user profiles and business vaults:
 
 ```bash
+firebase deploy --only firestore:rules
+```
+
+### 4. Launch Development Server
+
+```bash
+# Start Next.js development server
 npm run dev
+# or
+bun run dev
 ```
 
-Open:
-
-```text
-http://localhost:3000
-```
-
-### Production
-
-```bash
-npm run build
-npm run start
-```
+Visit **`http://localhost:3000`** in your browser.
 
 ---
 
-## Environment Variables
+## 🔒 Security & Privacy Architecture
 
-Add the following variables to `.env.local`:
-
-| Variable                                   | Required | Purpose                        |
-| ------------------------------------------ | :------: | ------------------------------ |
-| `NEXT_PUBLIC_FIREBASE_API_KEY`             |    Yes   | Firebase API key               |
-| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`         |    Yes   | Firebase authentication domain |
-| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`          |    Yes   | Firebase project ID            |
-| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`      |    Yes   | Firebase storage bucket        |
-| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` |    Yes   | Firebase messaging sender ID   |
-| `NEXT_PUBLIC_FIREBASE_APP_ID`              |    Yes   | Firebase application ID        |
-| `NVIDIA_API_KEY`                           |    Yes   | NVIDIA NIM API key             |
-
-Never commit `.env.local` or expose server-side API keys.
+* **Google SSO & Verified Identity**: Validates authenticated Google tokens before provisioning user documents in Firestore.
+* **Tenant Isolation**: Every business vault (`businesses/{businessId}`) isolates transactions, inventories, and patient health information to authorized members and owners.
+* **Immutable Audit Trail**: Clinical and financial audit records (`clinic_audits`) allow only `create` and `read` operations for authenticated personnel, strictly forbidding `update` or `delete` operations.
+* **Client-Side Secret Shield**: No sensitive external API keys (NVIDIA NIM or Gemini) are exposed to client-side bundles; all AI requests route through secured Next.js serverless route handlers.
 
 ---
 
-## Design
+## 🗺️ Product Roadmap
 
-UdyamMitra uses a dark, information-focused interface designed for frequent business operations.
-
-The UI emphasizes:
-
-* Clear financial hierarchy
-* High-density but readable data views
-* Consistent spacing and typography
-* Fast access to common actions
-* Subtle motion and interaction feedback
-* Accessible contrast and visual states
+- [x] Google OAuth 2.0 Integration with frictionless details onboarding.
+- [x] Specialized Clinic, Hospital & Healthcare Financial Operating Suite.
+- [x] Multi-Godown inventory tracking & stock adjustment workflows.
+- [x] AI-assisted natural language transaction parsing & OCR scanning.
+- [ ] Direct GSTN Portal e-Invoice & E-Way Bill JSON generation.
+- [ ] Direct bank account aggregation via Account Aggregator (AA) framework.
+- [ ] Native Android & iOS progressive web application (PWA) offline sync.
+- [ ] Multi-staff role hierarchy (Receptionist, Accountant, Billing Executive, Storekeeper).
 
 ---
 
-## Roadmap
+## 🤝 Contributing
 
-* [ ] Working-capital and credit integrations
-* [ ] GST e-Invoicing and E-Way Bill integration
-* [ ] GSTR filing exports
-* [ ] UPI payment links and reconciliation
-* [ ] Multi-user accounts and role-based permissions
+Contributions make the open-source community an incredible place to learn, inspire, and create:
 
----
-
-## Contributing
-
-Contributions are welcome.
-
-1. Fork the repository
-2. Create a feature branch
-3. Commit your changes
-4. Push the branch
-5. Open a pull request
+1. **Fork** the repository.
+2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`).
+3. Commit your changes (`git commit -m 'Add some AmazingFeature'`).
+4. Push to the branch (`git push origin feature/AmazingFeature`).
+5. Open a **Pull Request**.
 
 ---
 
-## License
+## 📄 License
 
-UdyamMitra is distributed under the MIT License.
+Distributed under the **MIT License**. See `LICENSE` for more information.
 
-See `LICENSE` for details.
-
----
-
-<p align="center">
-  Built for Indian MSMEs and small businesses.
-</p>
+<div align="center">
+  <sub>Built with ❤️ for Indian MSMEs, Doctors & Entrepreneurs.</sub>
+</div>

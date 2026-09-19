@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '@/lib/firebase/config';
+import { getDocument } from '@/lib/firebase/firestore';
+import { UserProfile } from '@/types';
 import { Loader2, Check } from 'lucide-react';
 import Link from 'next/link';
 import { BrandLogo } from '@/components/ui/BrandLogo';
@@ -36,10 +38,18 @@ export default function LoginPage() {
 
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
-      router.push('/dashboard');
+      const result = await signInWithPopup(auth, provider);
+      const userProfile = await getDocument<UserProfile>('users', result.user.uid);
+      if (userProfile && userProfile.currentBusinessId) {
+        router.push('/dashboard');
+      } else {
+        router.push('/signup');
+      }
     } catch (err: unknown) {
-      setError((err as Error).message || 'Failed to login with Google');
+      const message = (err as Error).message || 'Failed to login with Google';
+      if (!message.includes('popup-closed-by-user')) {
+        setError(message);
+      }
     } finally {
       setLoading(false);
     }
