@@ -14,7 +14,6 @@ export function LandingNavBar() {
   const navLinks = [
     { name: 'Product', href: '#product' },
     { name: 'Features', href: '#features' },
-    { name: 'Editions', href: '#editions' },
     { name: 'Demo', href: '#demo' },
     { name: 'Pricing', href: '#pricing' },
   ];

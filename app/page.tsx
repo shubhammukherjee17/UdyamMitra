@@ -13,7 +13,6 @@ import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { QRCodeSVG } from 'qrcode.react';
 import { AnimatePresence } from 'framer-motion';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { DesignEditionsShowcase } from '@/components/landing/DesignEditionsShowcase';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -359,9 +358,6 @@ export default function LandingPage() {
             </div>
           </div>
         </section>
-
-        {/* --- DESIGN EDITIONS SHOWCASE --- */}
-        <DesignEditionsShowcase />
 
         {/* --- PRICING SECTION --- */}
         <PricingSection />

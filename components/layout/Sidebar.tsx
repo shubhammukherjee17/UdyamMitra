@@ -22,6 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 import { useMemo } from 'react';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -72,15 +73,7 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
       )}>
         {/* Header */}
         <div className="flex h-20 items-center px-6 mt-1">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center shadow-sm overflow-hidden bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="font-heading font-bold text-lg tracking-tight text-white leading-tight">UdyamMitra</span>
-              <span className="font-mono text-[9px] uppercase tracking-widest text-emerald-500 font-bold mt-0.5">MSME Enterprise</span>
-            </div>
-          </div>
+          <BrandLogo variant="icon" size="sm" showText={true} href="/dashboard" />
         </div>
 
         {/* Navigation Items */}

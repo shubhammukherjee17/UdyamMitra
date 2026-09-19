@@ -36,7 +36,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       <div className="flex flex-1 flex-col justify-start w-full relative overflow-y-auto overflow-x-hidden">
         <TopNav onMenuClick={() => setIsMobileMenuOpen(true)} />
         
-        <main className="flex-1 bg-[#111310] p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 overflow-x-hidden max-w-[1536px] w-full mx-auto">
+        <main className="flex-1 bg-[#111310] p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 overflow-x-hidden max-w-[1536px] w-full mx-auto">
           {children}
         </main>
       </div>
