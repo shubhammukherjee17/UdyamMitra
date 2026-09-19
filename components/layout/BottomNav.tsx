@@ -22,112 +22,140 @@ export function BottomNav({ onMenuClick }: BottomNavProps) {
 
   return (
     <div className="fixed bottom-3 inset-x-3 sm:bottom-5 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] z-40 lg:hidden pointer-events-none">
-      {/* Floating Apple Liquid Glass Capsule */}
-      <nav 
-        className={cn(
-          "pointer-events-auto relative p-1.5 rounded-[26px] sm:rounded-full",
-          "bg-[#111411]/80 backdrop-blur-2xl",
-          "border border-white/[0.14]",
-          "shadow-[0_16px_40px_-8px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.2),inset_0_-1px_1px_rgba(0,0,0,0.4)]",
-          "flex items-center justify-around select-none"
-        )}
-      >
-        {/* Specular Light Beam on Top Rim (Apple Glass Reflection) */}
-        <div 
-          className="absolute inset-x-6 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent pointer-events-none rounded-full" 
-          aria-hidden="true" 
-        />
+      <div className="relative w-full">
+        {/* Living Human-Centric AI Ambient Aura (Atmospheric, breathing, NO harsh neon light, NO green) */}
+        <motion.div
+          aria-hidden="true"
+          className="absolute -inset-1 rounded-[30px] sm:rounded-full pointer-events-none opacity-40 blur-xl"
+          animate={{
+            opacity: [0.2, 0.45, 0.2],
+            scale: [0.98, 1.015, 0.98],
+          }}
+          transition={{
+            duration: 5.5,
+            repeat: Infinity,
+            ease: "easeInOut",
+          }}
+        >
+          <div className="w-full h-full bg-gradient-to-r from-blue-500/20 via-indigo-400/25 to-violet-500/20 rounded-[30px] sm:rounded-full" />
+        </motion.div>
 
-        {bottomNavItems.map((item) => {
-          const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
-          const Icon = item.icon;
+        {/* Translucent Frosted Glass Capsule with Little Blur */}
+        <nav 
+          className={cn(
+            "pointer-events-auto relative p-1.5 rounded-[26px] sm:rounded-full",
+            "bg-neutral-950/40 backdrop-blur-md backdrop-saturate-150",
+            "border border-white/[0.12]",
+            "shadow-[0_12px_36px_-6px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.18),inset_0_-1px_1px_rgba(255,255,255,0.03)]",
+            "flex items-center justify-around select-none overflow-hidden"
+          )}
+        >
+          {/* Subtle Organic AI Shimmer along Top Rim (Natural glass refraction, NOT harsh neon) */}
+          <motion.div 
+            className="absolute inset-x-10 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent pointer-events-none rounded-full" 
+            animate={{
+              opacity: [0.35, 0.7, 0.35],
+              x: [-12, 12, -12],
+            }}
+            transition={{
+              duration: 6,
+              repeat: Infinity,
+              ease: "easeInOut",
+            }}
+            aria-hidden="true" 
+          />
 
-          return (
-            <Link
-              key={item.name}
-              href={item.href}
-              className="relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-2 rounded-[20px] sm:rounded-full focus:outline-none"
-            >
-              {/* Liquid Glass Morphing Pill Indicator */}
-              {isActive && (
-                <motion.div
-                  layoutId="bottom-nav-liquid-pill"
-                  transition={{
-                    type: "spring",
-                    stiffness: 420,
-                    damping: 30,
-                    mass: 0.75,
-                  }}
-                  className={cn(
-                    "absolute inset-0 rounded-[20px] sm:rounded-full",
-                    "bg-gradient-to-b from-emerald-500/25 via-emerald-500/15 to-emerald-600/5",
-                    "border border-emerald-400/35",
-                    "shadow-[0_0_22px_rgba(52,211,153,0.3),inset_0_1px_1px_rgba(255,255,255,0.35)]",
-                    "backdrop-blur-md"
-                  )}
-                >
-                  {/* Subtle inner liquid specular highlight */}
-                  <div className="absolute inset-x-3 top-0.5 h-[1px] bg-gradient-to-r from-transparent via-white/40 to-transparent rounded-full" />
-                </motion.div>
-              )}
+          {bottomNavItems.map((item) => {
+            const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
+            const Icon = item.icon;
 
-              {/* Icon & Label with Fluid Spring Animation */}
-              <motion.div 
-                whileTap={{ scale: 0.88 }}
-                className="relative z-10 flex flex-col items-center justify-center gap-1 w-full"
+            return (
+              <Link
+                key={item.name}
+                href={item.href}
+                className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-2 rounded-[20px] sm:rounded-full focus:outline-none"
               >
-                <motion.div
-                  animate={{
-                    scale: isActive ? 1.1 : 1,
-                    y: isActive ? -1 : 0,
-                  }}
-                  transition={{ type: "spring", stiffness: 450, damping: 25 }}
-                >
-                  <Icon 
-                    className={cn(
-                      "w-5 h-5 transition-colors duration-200",
-                      isActive 
-                        ? "text-emerald-400 drop-shadow-[0_0_10px_rgba(52,211,153,0.5)]" 
-                        : "text-[#9A9C97] group-hover:text-[#EAEAE6]"
-                    )} 
-                    strokeWidth={isActive ? 2.4 : 1.8} 
-                  />
-                </motion.div>
-
-                <span 
-                  className={cn(
-                    "text-[10px] font-heading font-semibold leading-none tracking-tight transition-colors duration-200",
-                    isActive ? "text-white" : "text-[#9A9C97]"
-                  )}
-                >
-                  {item.name}
-                </span>
-
-                {/* Micro Liquid Dewdrop Indicator */}
+                {/* Translucent Frosted Active Pill (Zero green, humanized subtle glow) */}
                 {isActive && (
                   <motion.div
-                    layoutId="liquid-dewdrop"
-                    transition={{ type: "spring", stiffness: 420, damping: 28 }}
-                    className="absolute -bottom-1 w-1 h-1 rounded-full bg-emerald-400 shadow-[0_0_6px_#34D399]"
-                  />
+                    layoutId="bottom-nav-active-pill"
+                    transition={{
+                      type: "spring",
+                      stiffness: 380,
+                      damping: 32,
+                      mass: 0.8,
+                    }}
+                    className={cn(
+                      "absolute inset-0 rounded-[20px] sm:rounded-full",
+                      "bg-gradient-to-b from-white/[0.14] via-white/[0.08] to-white/[0.02]",
+                      "border border-white/[0.18]",
+                      "shadow-[0_2px_14px_rgba(255,255,255,0.06),inset_0_1px_1px_rgba(255,255,255,0.22)]",
+                      "backdrop-blur-sm"
+                    )}
+                  >
+                    {/* Delicate inner light catch */}
+                    <div className="absolute inset-x-3 top-0.5 h-[1px] bg-gradient-to-r from-transparent via-white/25 to-transparent rounded-full" />
+                  </motion.div>
                 )}
-              </motion.div>
-            </Link>
-          );
-        })}
 
-        {/* More Button (Liquid Glass Morph) */}
-        <motion.button
-          whileTap={{ scale: 0.88 }}
-          onClick={onMenuClick}
-          className="relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-2 rounded-[20px] sm:rounded-full text-[#9A9C97] hover:text-white transition-colors focus:outline-none"
-        >
-          <div className="relative z-10 flex flex-col items-center justify-center gap-1">
-            <Menu className="w-5 h-5 transition-transform duration-200 group-hover:scale-110" strokeWidth={1.8} />
-            <span className="text-[10px] font-heading font-semibold leading-none tracking-tight">More</span>
-          </div>
-        </motion.button>
-      </nav>
+                {/* Icon & Label with Fluid Spring Animation */}
+                <motion.div 
+                  whileTap={{ scale: 0.9 }}
+                  className="relative z-10 flex flex-col items-center justify-center gap-1 w-full"
+                >
+                  <motion.div
+                    animate={{
+                      scale: isActive ? 1.08 : 1,
+                      y: isActive ? -1 : 0,
+                    }}
+                    transition={{ type: "spring", stiffness: 450, damping: 25 }}
+                  >
+                    <Icon 
+                      className={cn(
+                        "w-5 h-5 transition-colors duration-200",
+                        isActive 
+                          ? "text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.3)]" 
+                          : "text-neutral-400 group-hover:text-neutral-200"
+                      )} 
+                      strokeWidth={isActive ? 2.3 : 1.8} 
+                    />
+                  </motion.div>
+
+                  <span 
+                    className={cn(
+                      "text-[10px] font-heading font-medium leading-none tracking-tight transition-colors duration-200",
+                      isActive ? "text-white font-semibold" : "text-neutral-400 group-hover:text-neutral-200"
+                    )}
+                  >
+                    {item.name}
+                  </span>
+
+                  {/* Human-type micro indicator (Ethereal subtle pearl, NOT a neon dot) */}
+                  {isActive && (
+                    <motion.div
+                      layoutId="active-human-indicator"
+                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                      className="absolute -bottom-1 w-3 h-0.5 rounded-full bg-gradient-to-r from-blue-300/40 via-white/80 to-purple-300/40 shadow-[0_0_6px_rgba(255,255,255,0.35)]"
+                    />
+                  )}
+                </motion.div>
+              </Link>
+            );
+          })}
+
+          {/* More Button (Translucent Glass Tap) */}
+          <motion.button
+            whileTap={{ scale: 0.9 }}
+            onClick={onMenuClick}
+            className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-2 rounded-[20px] sm:rounded-full text-neutral-400 hover:text-white transition-colors focus:outline-none"
+          >
+            <div className="relative z-10 flex flex-col items-center justify-center gap-1">
+              <Menu className="w-5 h-5 transition-transform duration-200 group-hover:scale-110" strokeWidth={1.8} />
+              <span className="text-[10px] font-heading font-medium leading-none tracking-tight">More</span>
+            </div>
+          </motion.button>
+        </nav>
+      </div>
     </div>
   );
 }
