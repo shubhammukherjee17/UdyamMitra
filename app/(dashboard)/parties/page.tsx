@@ -5,15 +5,20 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Party } from '@/types';
 import NumberFlow from '@number-flow/react';
-import { Plus, Search, Edit, Trash2, MessageCircle } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, MessageCircle, Smartphone, Upload } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
+import { ContactExportModal } from '@/components/parties/ContactExportModal';
+import { ContactImportModal } from '@/components/parties/ContactImportModal';
+import { generateVCard, downloadVCardFile } from '@/lib/export/vcard';
 
 export default function PartiesPage() {
-  const { parties, isLoading, deleteParty } = useMasterDataStore();
+  const { parties, isLoading, deleteParty, addParty } = useMasterDataStore();
   const { addNotification } = useNotificationStore();
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   const filteredParties = parties.filter(p =>
     p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -34,12 +39,28 @@ export default function PartiesPage() {
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Parties</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Manage your customers and vendors.</p>
         </div>
-        <button
-          onClick={() => router.push('/parties/new')}
-          className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
-        >
-          <Plus className="h-4 w-4 stroke-[2.5]" /> Add Party
-        </button>
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          <button
+            onClick={() => setIsImportModalOpen(true)}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 font-heading font-semibold px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-sm text-sm"
+          >
+            <Upload className="h-4 w-4 text-emerald-400" />
+            <span>Import Contacts</span>
+          </button>
+          <button
+            onClick={() => setIsExportModalOpen(true)}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 font-heading font-semibold px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-sm text-sm"
+          >
+            <Smartphone className="h-4 w-4 text-emerald-400" />
+            <span>Export Contacts</span>
+          </button>
+          <button
+            onClick={() => router.push('/parties/new')}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-heading font-semibold px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-sm text-sm"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" /> Add Party
+          </button>
+        </div>
       </div>
 
       <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
@@ -102,6 +123,19 @@ export default function PartiesPage() {
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right flex items-center justify-end gap-1">
+                      {party.phone && (
+                        <button
+                          onClick={() => {
+                            const vcf = generateVCard(party, { nameFormat: 'prefix_type' });
+                            downloadVCardFile(`${party.name.replace(/\s+/g, '_')}.vcf`, vcf);
+                            addNotification(`Exported ${party.name} to phone vCard (.vcf)`, 'success');
+                          }}
+                          className="text-zinc-500 hover:text-emerald-400 p-2 transition-colors rounded-lg hover:bg-emerald-500/10"
+                          title="Save to Phone Contacts (.vcf)"
+                        >
+                          <Smartphone className="h-4 w-4" />
+                        </button>
+                      )}
                       {party.currentBalance < 0 && party.phone && (
                         <button
                           onClick={() => sendWhatsAppReminder(party.name, party.phone, Math.abs(party.currentBalance))}
@@ -125,6 +159,22 @@ export default function PartiesPage() {
           </div>
         )}
       </div>
+
+      <ContactExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        parties={parties}
+      />
+
+      <ContactImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        existingParties={parties}
+        addParty={addParty}
+        onImportSuccess={(count) => {
+          addNotification(`Successfully imported ${count} contact${count === 1 ? '' : 's'} into your records`, 'success');
+        }}
+      />
     </div>
   );
 }
