@@ -17,14 +17,17 @@ import {
   Download,
   Users,
   RefreshCw,
-  UserPlus
+  UserPlus,
+  Sparkles
 } from 'lucide-react';
 import { Party } from '@/types';
 import {
   ParsedContactDraft,
   parseVCardContent,
   parseWebContacts,
-  normalizePhoneNumber
+  normalizePhoneNumber,
+  openNativeContactPicker,
+  isNativeContactPickerSupported
 } from '@/lib/import/vcardParser';
 import {
   parseContactsSpreadsheet,
@@ -35,6 +38,7 @@ interface ContactImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   existingParties: Party[];
+  initialContacts?: ParsedContactDraft[];
   onImportSuccess: (importedCount: number) => void;
   addParty: (partyData: Omit<Party, 'id' | 'currentBalance'>) => Promise<string>;
 }
@@ -46,6 +50,7 @@ export function ContactImportModal({
   isOpen,
   onClose,
   existingParties,
+  initialContacts,
   onImportSuccess,
   addParty
 }: ContactImportModalProps) {
@@ -58,15 +63,23 @@ export function ContactImportModal({
   const [isLoadingFile, setIsLoadingFile] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [isPwa, setIsPwa] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const vcfInputRef = useRef<HTMLInputElement>(null);
 
   // Check Web Contact Picker API support
-  const isContactPickerSupported =
-    typeof window !== 'undefined' &&
-    'contacts' in navigator &&
-    'ContactsManager' in window;
+  const isContactPickerSupported = isNativeContactPickerSupported();
+
+  // Detect standalone PWA mode
+  React.useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        (window.navigator as any).standalone === true;
+      setIsPwa(isStandalone);
+    }
+  }, []);
 
   // Process and annotate contacts with duplicate status against existingParties
   const annotateContactsWithDuplicates = (
@@ -106,21 +119,26 @@ export function ContactImportModal({
     });
   };
 
-  // 1. Direct Web Contacts Picker (Android / Chrome)
+  // Sync initialContacts if passed from external 1-click trigger
+  React.useEffect(() => {
+    if (initialContacts && initialContacts.length > 0) {
+      const annotated = annotateContactsWithDuplicates(initialContacts, existingParties);
+      setDraftContacts(annotated);
+    }
+  }, [initialContacts, existingParties]);
+
+  // 1. Direct Web Contacts Picker (Android / Chrome / PWA)
   const handlePickPhoneContacts = async () => {
     setImportError(null);
-    if (!('contacts' in navigator && 'ContactsManager' in window)) {
+    if (!isContactPickerSupported) {
       setImportError('Native Contact Picker is not available on this browser. Please upload your .vcf phonebook file below.');
       return;
     }
 
     try {
       setIsLoadingFile(true);
-      const props = ['name', 'tel', 'email', 'address'];
-      const rawContacts = await (navigator as any).contacts.select(props, { multiple: true });
-
-      if (rawContacts && rawContacts.length > 0) {
-        const parsed = parseWebContacts(rawContacts, defaultType);
+      const parsed = await openNativeContactPicker(defaultType, true);
+      if (parsed && parsed.length > 0) {
         const annotated = annotateContactsWithDuplicates(parsed, existingParties);
         setDraftContacts(annotated);
       }
@@ -300,12 +318,20 @@ export function ContactImportModal({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="text-zinc-400 hover:text-white p-2 rounded-lg hover:bg-zinc-800 transition-colors"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-3">
+            {isContactPickerSupported && (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-medium">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {isPwa ? 'PWA Native Bridge Active' : 'Native Contact Picker Ready'}
+              </span>
+            )}
+            <button
+              onClick={onClose}
+              className="text-zinc-400 hover:text-white p-2 rounded-lg hover:bg-zinc-800 transition-colors"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Source Selection Tabs (when no contacts loaded yet or when wanting to re-upload) */}
@@ -663,14 +689,27 @@ export function ContactImportModal({
                           </td>
                           <td className="px-4 py-2.5">
                             <div className="space-y-1">
-                              <input
-                                type="text"
-                                value={contact.name}
-                                onChange={e =>
-                                  handleCellChange(contact.tempId, 'name', e.target.value)
-                                }
-                                className="w-full px-2 py-1 bg-zinc-900 border border-zinc-800 rounded font-medium text-xs text-white focus:outline-none focus:border-emerald-500/50"
-                              />
+                              <div className="flex items-center gap-2">
+                                {contact.avatarUrl ? (
+                                  <img
+                                    src={contact.avatarUrl}
+                                    alt=""
+                                    className="h-6 w-6 rounded-full object-cover border border-zinc-700 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="h-6 w-6 rounded-full bg-zinc-800 border border-zinc-700 text-zinc-400 flex items-center justify-center text-[10px] font-bold uppercase shrink-0">
+                                    {contact.name.charAt(0) || 'C'}
+                                  </div>
+                                )}
+                                <input
+                                  type="text"
+                                  value={contact.name}
+                                  onChange={e =>
+                                    handleCellChange(contact.tempId, 'name', e.target.value)
+                                  }
+                                  className="w-full px-2 py-1 bg-zinc-900 border border-zinc-800 rounded font-medium text-xs text-white focus:outline-none focus:border-emerald-500/50"
+                                />
+                              </div>
                               {contact.isDuplicate && (
                                 <span className="inline-flex items-center gap-1 text-[10px] text-amber-400 font-medium">
                                   <AlertTriangle className="h-3 w-3" />

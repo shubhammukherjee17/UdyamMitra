@@ -2,9 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
-import logo from '@/app/icon.png';
-import { Menu, X } from 'lucide-react';
+import { Menu, X, Sparkles } from 'lucide-react';
 import { LandingNavAuth } from './LandingNavAuth';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -21,8 +19,10 @@ export function LandingNavBar() {
   return (
     <nav className="sticky top-0 z-50 border-b border-white/5 bg-[#0a0a0a]/80 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Image src={logo} alt="UdyamMitra Logo" width={32} height={32} className="rounded-lg object-contain" />
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+            <Sparkles className="h-4 w-4" />
+          </div>
           <span className="font-bold text-xl tracking-tight text-white">UdyamMitra</span>
         </div>
         {/* Desktop Links */}

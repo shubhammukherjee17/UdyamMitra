@@ -1,8 +1,6 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import Image from 'next/image';
-import logo from '@/app/icon.png';
 import {
   Home,
   BarChart2,
@@ -75,8 +73,8 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
         {/* Header */}
         <div className="flex h-20 items-center px-6 mt-1">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center shadow-sm overflow-hidden bg-zinc-900 border border-zinc-800">
-              <Image src={logo} alt="UdyamMitra" width={32} height={32} className="object-cover" />
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center shadow-sm overflow-hidden bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+              <Sparkles className="h-5 w-5" />
             </div>
             <div className="flex flex-col">
               <span className="font-heading font-bold text-lg tracking-tight text-white leading-tight">UdyamMitra</span>

@@ -15,6 +15,7 @@ export interface ParsedContactDraft {
   shippingAddress: string;
   openingBalance: number;
   notes: string;
+  avatarUrl?: string;
   isDuplicate?: boolean;
   duplicateReason?: string;
   selected: boolean;
@@ -234,6 +235,52 @@ export function parseVCardContent(
 }
 
 /**
+ * Checks if the W3C Contact Picker API is available in the current browser/PWA context.
+ */
+export function isNativeContactPickerSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'contacts' in navigator &&
+    'ContactsManager' in window
+  );
+}
+
+/**
+ * Queries the native device properties supported by the current Contact Picker implementation.
+ */
+export async function getNativeContactProperties(): Promise<string[]> {
+  if (!isNativeContactPickerSupported()) return [];
+  try {
+    if ('getProperties' in (navigator as any).contacts) {
+      return await (navigator as any).contacts.getProperties();
+    }
+  } catch (e) {
+    console.warn('Failed to query contact properties:', e);
+  }
+  return ['name', 'tel', 'email', 'address'];
+}
+
+/**
+ * Triggers the OS native contact picker dialog directly with safe dynamic property resolution.
+ */
+export async function openNativeContactPicker(
+  defaultType: 'customer' | 'vendor' = 'customer',
+  multiple: boolean = true
+): Promise<ParsedContactDraft[]> {
+  if (!isNativeContactPickerSupported()) {
+    throw new Error('Native Contact Picker API is not available on this browser/platform.');
+  }
+
+  // Determine safely supported properties to avoid TypeError on unsupported devices
+  const supported = await getNativeContactProperties();
+  const candidateProps = ['name', 'tel', 'email', 'address', 'icon'];
+  const propsToRequest = candidateProps.filter(p => supported.length === 0 || supported.includes(p));
+
+  const rawContacts = await (navigator as any).contacts.select(propsToRequest, { multiple });
+  return parseWebContacts(rawContacts, defaultType);
+}
+
+/**
  * Parses native browser Contact Picker API result objects (navigator.contacts.select)
  */
 export function parseWebContacts(
@@ -246,9 +293,24 @@ export function parseWebContacts(
     const rawName = Array.isArray(contact.name) ? contact.name[0] : (contact.name || `Contact ${idx + 1}`);
     const { cleanName, detectedType } = extractNameAndTag(rawName, defaultType);
 
-    const phones = Array.isArray(contact.tel) ? contact.tel : contact.tel ? [contact.tel] : [];
-    const emails = Array.isArray(contact.email) ? contact.email : contact.email ? [contact.email] : [];
+    const phones: string[] = Array.isArray(contact.tel) ? contact.tel : contact.tel ? [contact.tel] : [];
+    const emails: string[] = Array.isArray(contact.email) ? contact.email : contact.email ? [contact.email] : [];
     
+    // Check for icon / avatar from native contact book
+    let avatarUrl: string | undefined = undefined;
+    if (Array.isArray(contact.icon) && contact.icon[0]) {
+      const iconItem = contact.icon[0];
+      if (typeof window !== 'undefined' && iconItem instanceof Blob) {
+        try {
+          avatarUrl = URL.createObjectURL(iconItem);
+        } catch (e) {
+          // ignore blob creation error
+        }
+      } else if (typeof iconItem === 'string') {
+        avatarUrl = iconItem;
+      }
+    }
+
     let addressStr = '';
     if (Array.isArray(contact.address) && contact.address[0]) {
       const addr = contact.address[0];
@@ -266,17 +328,24 @@ export function parseWebContacts(
       }
     }
 
+    const primaryPhone = phones[0] || '';
+    const additionalPhones = phones.slice(1).join(', ');
+    const noteText = additionalPhones
+      ? `Native Phone Contact. Alt phone: ${additionalPhones}`
+      : 'Imported natively from Phone Contacts';
+
     return {
-      tempId: `webcontact-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+      tempId: `native-pwa-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
       name: cleanName,
-      phone: normalizePhoneNumber(phones[0] || ''),
+      phone: normalizePhoneNumber(primaryPhone),
       email: emails[0] || '',
       type: detectedType,
       gstin: '',
       billingAddress: addressStr,
       shippingAddress: addressStr,
       openingBalance: 0,
-      notes: 'Imported via Phone Contact Picker',
+      notes: noteText,
+      avatarUrl,
       selected: true
     };
   });

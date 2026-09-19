@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Noto_Sans, Geist } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/hooks/useAuth";
@@ -12,9 +12,25 @@ const notoSans = Noto_Sans({
   variable: '--font-noto-sans',
 });
 
+export const viewport: Viewport = {
+  themeColor: "#10B981",
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+};
+
 export const metadata: Metadata = {
   title: "UdyamMitra - Business Management",
-  description: "Comprehensive desktop-first business management web application.",
+  description: "Comprehensive precision business management and accounting PWA.",
+  applicationName: "UdyamMitra",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "UdyamMitra",
+  },
+  formatDetection: {
+    telephone: true,
+  },
 };
 
 export default function RootLayout({

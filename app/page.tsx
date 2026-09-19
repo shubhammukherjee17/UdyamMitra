@@ -1,10 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Play, ArrowRight, Activity, Check, CreditCard, ShieldCheck, FileText, Blocks, Zap, QrCode, X as XIcon } from 'lucide-react';
+import { Play, ArrowRight, Activity, Check, CreditCard, ShieldCheck, FileText, Blocks, Zap, QrCode, X as XIcon, Sparkles } from 'lucide-react';
 import { LandingNavBar } from '@/components/layout/LandingNavBar';
 import Image from 'next/image';
-import logo from '@/app/icon.png';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
@@ -370,7 +369,9 @@ export default function LandingPage() {
       <footer className="bg-[#111310] py-8 border-t border-white/[0.08] px-6">
         <div className="max-w-5xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4 text-center md:text-left">
           <div className="flex items-center gap-2.5">
-            <Image src={logo} alt="UdyamMitra Logo" width={26} height={26} className="rounded-lg object-contain" />
+            <div className="w-6 h-6 rounded-lg flex items-center justify-center bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+              <Sparkles className="h-3.5 w-3.5" />
+            </div>
             <span className="font-heading font-bold text-white text-base">UdyamMitra</span>
           </div>
 

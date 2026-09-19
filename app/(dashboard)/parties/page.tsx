@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Party } from '@/types';
@@ -11,6 +11,11 @@ import { sendWhatsAppReminder } from '@/utils/whatsapp';
 import { ContactExportModal } from '@/components/parties/ContactExportModal';
 import { ContactImportModal } from '@/components/parties/ContactImportModal';
 import { generateVCard, downloadVCardFile } from '@/lib/export/vcard';
+import {
+  isNativeContactPickerSupported,
+  openNativeContactPicker,
+  ParsedContactDraft
+} from '@/lib/import/vcardParser';
 
 export default function PartiesPage() {
   const { parties, isLoading, deleteParty, addParty } = useMasterDataStore();
@@ -19,6 +24,27 @@ export default function PartiesPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [canUseNativePicker, setCanUseNativePicker] = useState(false);
+  const [importedNativeContacts, setImportedNativeContacts] = useState<ParsedContactDraft[]>([]);
+
+  useEffect(() => {
+    setCanUseNativePicker(isNativeContactPickerSupported());
+  }, []);
+
+  const handleDirectNativePhoneImport = async () => {
+    try {
+      const contacts = await openNativeContactPicker('customer', true);
+      if (contacts && contacts.length > 0) {
+        setImportedNativeContacts(contacts);
+        setIsImportModalOpen(true);
+      }
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        addNotification(err.message || 'Failed to open phone contacts', 'warning');
+        setIsImportModalOpen(true);
+      }
+    }
+  };
 
   const filteredParties = parties.filter(p =>
     p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -40,8 +66,21 @@ export default function PartiesPage() {
           <p className="text-sm font-medium text-zinc-400 mt-1">Manage your customers and vendors.</p>
         </div>
         <div className="flex items-center gap-3 w-full sm:w-auto">
+          {canUseNativePicker && (
+            <button
+              onClick={handleDirectNativePhoneImport}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-heading font-semibold px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-sm text-sm"
+              title="Open native device address book directly (PWA)"
+            >
+              <Smartphone className="h-4 w-4" />
+              <span>Import from Phone</span>
+            </button>
+          )}
           <button
-            onClick={() => setIsImportModalOpen(true)}
+            onClick={() => {
+              setImportedNativeContacts([]);
+              setIsImportModalOpen(true);
+            }}
             className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 font-heading font-semibold px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-sm text-sm"
           >
             <Upload className="h-4 w-4 text-emerald-400" />
@@ -168,7 +207,11 @@ export default function PartiesPage() {
 
       <ContactImportModal
         isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
+        onClose={() => {
+          setIsImportModalOpen(false);
+          setImportedNativeContacts([]);
+        }}
+        initialContacts={importedNativeContacts}
         existingParties={parties}
         addParty={addParty}
         onImportSuccess={(count) => {
