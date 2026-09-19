@@ -6,12 +6,15 @@ import { Menu, X, Sparkles } from 'lucide-react';
 import { LandingNavAuth } from './LandingNavAuth';
 import { motion, AnimatePresence } from 'framer-motion';
 
+import { BrandLogo } from '@/components/ui/BrandLogo';
+
 export function LandingNavBar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const navLinks = [
     { name: 'Product', href: '#product' },
     { name: 'Features', href: '#features' },
+    { name: 'Editions', href: '#editions' },
     { name: 'Demo', href: '#demo' },
     { name: 'Pricing', href: '#pricing' },
   ];
@@ -19,12 +22,7 @@ export function LandingNavBar() {
   return (
     <nav className="sticky top-0 z-50 border-b border-white/5 bg-[#0a0a0a]/80 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <span className="font-bold text-xl tracking-tight text-white">UdyamMitra</span>
-        </div>
+        <BrandLogo variant="website" size="md" href="/" priority glow />
         {/* Desktop Links */}
         <div className="hidden md:flex items-center gap-8">
           {navLinks.map((link) => (

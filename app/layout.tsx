@@ -23,6 +23,16 @@ export const metadata: Metadata = {
   title: "UdyamMitra - Business Management",
   description: "Comprehensive precision business management and accounting PWA.",
   applicationName: "UdyamMitra",
+  icons: {
+    icon: [
+      { url: "/icon.png", sizes: "192x192", type: "image/png" },
+      { url: "/favicon.png", sizes: "32x32", type: "image/png" },
+    ],
+    shortcut: "/favicon.png",
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

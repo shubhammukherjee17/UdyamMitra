@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowLeft, Code, Database, Lock, Zap } from 'lucide-react';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export const metadata = {
   title: 'API Documentation | UdyamMitra',
@@ -10,12 +11,7 @@ export default function ApiDocsPage() {
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white selection:bg-emerald-500/30 selection:text-white font-sans flex flex-col">
       <header className="p-6 border-b border-white/10 flex items-center justify-between z-10 relative bg-[#0a0a0a]">
-        <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
-          <div className="w-8 h-8 rounded bg-emerald-500 flex items-center justify-center">
-            <div className="w-2.5 h-2.5 bg-black rounded-sm"></div>
-          </div>
-          <span className="font-bold text-xl tracking-tight">UdyamMitra</span>
-        </Link>
+        <BrandLogo variant="website" size="md" href="/" priority />
         <Link href="/" className="text-sm font-semibold text-slate-400 hover:text-white flex items-center gap-2 transition-colors">
           <ArrowLeft className="w-4 h-4" /> Back to Home
         </Link>

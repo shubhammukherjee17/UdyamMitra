@@ -12,6 +12,8 @@ import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from 'recharts';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { QRCodeSVG } from 'qrcode.react';
 import { AnimatePresence } from 'framer-motion';
+import { BrandLogo } from '@/components/ui/BrandLogo';
+import { DesignEditionsShowcase } from '@/components/landing/DesignEditionsShowcase';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -67,6 +69,20 @@ export default function LandingPage() {
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(255,255,255,0.03)_0%,_transparent_70%)] pointer-events-none"></div>
 
           <div className="relative z-10 max-w-4xl mx-auto flex flex-col items-center mt-12">
+            <motion.div
+              initial={{ y: 10, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ delay: 0.35, duration: 0.6 }}
+              className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border border-emerald-500/25 bg-emerald-950/30 text-emerald-400 font-mono text-xs mb-4 shadow-sm backdrop-blur-md"
+            >
+              <span className="inline-flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#FF9933] inline-block" />
+                <span className="w-1.5 h-1.5 rounded-full bg-white inline-block" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#138808] inline-block" />
+              </span>
+              <span className="font-semibold tracking-wide uppercase text-[11px]">Finance · Compliance · Growth · Together</span>
+            </motion.div>
+
             <motion.div
               initial={{ y: 10, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -344,6 +360,9 @@ export default function LandingPage() {
           </div>
         </section>
 
+        {/* --- DESIGN EDITIONS SHOWCASE --- */}
+        <DesignEditionsShowcase />
+
         {/* --- PRICING SECTION --- */}
         <PricingSection />
 
@@ -365,13 +384,13 @@ export default function LandingPage() {
       </main>
 
       {/* FOOTER */}
-      <footer className="bg-[#111310] py-8 border-t border-white/[0.08] px-6">
-        <div className="max-w-5xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4 text-center md:text-left">
-          <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-lg flex items-center justify-center bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-              <Sparkles className="h-3.5 w-3.5" />
-            </div>
-            <span className="font-heading font-bold text-white text-base">UdyamMitra</span>
+      <footer className="bg-[#111310] py-10 border-t border-white/[0.08] px-6">
+        <div className="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center gap-6 text-center md:text-left">
+          <div className="flex flex-col sm:flex-row items-center gap-4">
+            <BrandLogo variant="website" size="sm" href="/" priority />
+            <span className="text-xs text-zinc-500 hidden sm:inline-block border-l border-zinc-800 pl-4">
+              Finance. Compliance. Growth. Together. — Empowering India&apos;s Businesses
+            </span>
           </div>
 
           <div className="flex flex-wrap justify-center items-center gap-4 sm:gap-6 font-mono text-xs sm:text-sm text-[#9A9C97]">

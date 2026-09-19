@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { auth } from '@/lib/firebase/config';
 import { setDocument, addDocument } from '@/lib/firebase/firestore';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export default function SignUpPage() {
   const router = useRouter();
@@ -94,22 +95,14 @@ export default function SignUpPage() {
 
       {/* Top Header for Mobile */}
       <div className="lg:hidden p-6 bg-[#0a0a0a] border-b border-zinc-800 flex justify-between items-center">
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-md bg-emerald-500 flex items-center justify-center">
-            <div className="w-2 h-2 bg-zinc-950 rounded-[2px]"></div>
-          </div>
-          <span className="font-bold text-lg tracking-tight text-white">UdyamMitra</span>
-        </div>
+        <BrandLogo variant="website" size="sm" href="/" priority />
         <Link href="/login" className="text-sm font-semibold text-zinc-400 hover:text-white transition-colors">Login</Link>
       </div>
 
       {/* Left Panel */}
       <div className="hidden lg:flex w-[35%] bg-[#111] border-r border-zinc-800/80 p-12 flex-col relative shadow-xl z-10">
-        <div className="flex items-center gap-2 mb-20 text-white">
-          <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center shadow-sm">
-            <div className="w-3 h-3 bg-zinc-950 rounded-sm"></div>
-          </div>
-          <span className="font-bold text-xl tracking-tight">UdyamMitra</span>
+        <div className="mb-16 text-white">
+          <BrandLogo variant="website" size="lg" href="/" priority glow />
         </div>
 
         <div className="flex-1">

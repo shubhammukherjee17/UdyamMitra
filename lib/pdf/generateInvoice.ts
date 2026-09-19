@@ -30,7 +30,7 @@ export async function generateInvoicePDF(
     const pageHeight = doc.internal.pageSize.getHeight();
 
     // Define Colors
-    const brandRed: [number, number, number] = [222, 59, 59];
+    const brandEmerald: [number, number, number] = [16, 185, 129];
     const textGray: [number, number, number] = [120, 120, 120];
     const textDark: [number, number, number] = [40, 40, 40];
 
@@ -39,7 +39,7 @@ export async function generateInvoicePDF(
         doc.triangle(x1, y1, x2, y2, x3, y3, 'F');
     };
 
-    // Helper to draw the Brand Logo (Red Hexagon + White Cursor)
+    // Helper to draw the Brand Logo (Emerald Hexagon + White Leaf Emblem)
     const drawDefaultLogo = (x: number, y: number, size: number = 8) => {
         const hexPoints = [];
         for (let i = 0; i < 6; i++) {
@@ -50,8 +50,8 @@ export async function generateInvoicePDF(
             });
         }
         
-        // Draw red hexagon using 4 triangles
-        doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
+        // Draw emerald rounded hexagon
+        doc.setFillColor(brandEmerald[0], brandEmerald[1], brandEmerald[2]);
         drawTriangle(hexPoints[0].x, hexPoints[0].y, hexPoints[1].x, hexPoints[1].y, hexPoints[2].x, hexPoints[2].y);
         drawTriangle(hexPoints[0].x, hexPoints[0].y, hexPoints[2].x, hexPoints[2].y, hexPoints[3].x, hexPoints[3].y);
         drawTriangle(hexPoints[0].x, hexPoints[0].y, hexPoints[3].x, hexPoints[3].y, hexPoints[4].x, hexPoints[4].y);
@@ -105,7 +105,7 @@ export async function generateInvoicePDF(
         doc.setTextColor(20, 20, 20);
         doc.text(words[0], textX, 21);
         const firstWidth = doc.getTextWidth(words[0]) + 1.5;
-        doc.setTextColor(brandRed[0], brandRed[1], brandRed[2]);
+        doc.setTextColor(brandEmerald[0], brandEmerald[1], brandEmerald[2]);
         doc.text(words.slice(1).join(' '), textX + firstWidth, 21);
     } else {
         doc.setTextColor(20, 20, 20);
@@ -351,10 +351,10 @@ export async function generateInvoicePDF(
     doc.setTextColor(120, 120, 120);
     doc.text(addrText, pageWidth / 2, addrY, { align: 'center' });
 
-    // Draw small red pin icon left of address text
+    // Draw small emerald pin icon left of address text
     const addrWidth = doc.getTextWidth(addrText);
     const pinX = pageWidth / 2 - (addrWidth / 2) - 4;
-    doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
+    doc.setFillColor(brandEmerald[0], brandEmerald[1], brandEmerald[2]);
     doc.ellipse(pinX, addrY - 1, 0.7, 0.7, 'F');
     // Draw pin triangle using doc.triangle
     doc.triangle(pinX - 0.7, addrY - 1, pinX + 0.7, addrY - 1, pinX, addrY, 'F');
@@ -391,20 +391,20 @@ export async function generateInvoicePDF(
 
     // 1. Phone
     const phoneText = businessProfile?.phone || '000 0000 00000';
-    doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
+    doc.setFillColor(brandEmerald[0], brandEmerald[1], brandEmerald[2]);
     doc.ellipse(14, footerY - 1, 1.4, 1.4, 'F');
     doc.text(phoneText, 17, footerY);
 
     // 2. Email (Center)
     const emailText = (businessProfile?.email || 'yourname@email.com').toLowerCase();
-    doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
+    doc.setFillColor(brandEmerald[0], brandEmerald[1], brandEmerald[2]);
     doc.ellipse(pageWidth / 2 - 3, footerY - 1, 1.4, 1.4, 'F');
     doc.text(emailText, pageWidth / 2, footerY, { align: 'center' });
 
     // 3. Website / UPI (Right)
     const webText = businessProfile?.upiId || 'yourwebsitename.com';
     const webWidth = doc.getTextWidth(webText);
-    doc.setFillColor(brandRed[0], brandRed[1], brandRed[2]);
+    doc.setFillColor(brandEmerald[0], brandEmerald[1], brandEmerald[2]);
     doc.ellipse(pageWidth - 14 - webWidth - 3, footerY - 1, 1.4, 1.4, 'F');
     doc.text(webText, pageWidth - 14, footerY, { align: 'right' });
 

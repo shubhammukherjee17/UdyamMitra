@@ -11,15 +11,15 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: '#10B981',
     icons: [
       {
-        src: '/next.svg',
+        src: '/icon.png',
         sizes: '192x192',
-        type: 'image/svg+xml',
+        type: 'image/png',
         purpose: 'any'
       },
       {
-        src: '/next.svg',
+        src: '/logos/Mobile.png',
         sizes: '512x512',
-        type: 'image/svg+xml',
+        type: 'image/png',
         purpose: 'maskable'
       }
     ]

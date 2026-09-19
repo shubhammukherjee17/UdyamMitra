@@ -6,6 +6,7 @@ import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 
 import { auth } from '@/lib/firebase/config';
 import { Loader2, Check } from 'lucide-react';
 import Link from 'next/link';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -50,11 +51,8 @@ export default function LoginPage() {
       {/* Left Dark Panel */}
       <div className="hidden lg:flex lg:w-[45%] bg-[#111] border-r border-white/5 text-white p-12 flex-col relative overflow-hidden">
         {/* Logo */}
-        <div className="flex items-center gap-2 mb-20 relative z-10">
-          <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center shadow-sm">
-            <div className="w-3 h-3 bg-zinc-950 rounded-sm"></div>
-          </div>
-          <span className="font-bold text-xl tracking-tight">UdyamMitra</span>
+        <div className="mb-16 relative z-10">
+          <BrandLogo variant="website" size="lg" href="/" priority glow />
         </div>
 
         <div className="relative z-10 max-w-lg">
@@ -94,6 +92,10 @@ export default function LoginPage() {
       {/* Right Light Panel */}
       <div className="flex-1 flex flex-col items-center justify-center p-6 lg:p-12 relative">
         <div className="w-full max-w-[440px]">
+          {/* Mobile-only Logo */}
+          <div className="lg:hidden flex justify-center mb-8">
+            <BrandLogo variant="website" size="md" href="/" priority />
+          </div>
 
           {/* Top Toggle */}
           <div className="flex bg-white/5 p-1.5 rounded-xl mb-12 border border-zinc-800">
