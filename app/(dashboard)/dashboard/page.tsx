@@ -13,7 +13,7 @@ import {
   Filter
 } from 'lucide-react';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { AreaChart, Area, PieChart, Pie, Cell, BarChart, Bar, Legend, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
@@ -344,22 +344,31 @@ export default function DashboardPage() {
           </div>
 
           {/* Month Selector Dropdown (Shown when Month-by-Month is selected) */}
-          {timeframe === 'month_select' && (
-            <div className="flex items-center gap-2 bg-[#2A2D28] px-3 py-1.5 rounded-full border border-white/10">
-              <Calendar className="w-3.5 h-3.5 text-[#54D68C]" />
-              <select
-                value={selectedMonthOffset}
-                onChange={(e) => setSelectedMonthOffset(Number(e.target.value))}
-                className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+          <AnimatePresence>
+            {timeframe === 'month_select' && (
+              <motion.div
+                key="month-selector"
+                initial={{ opacity: 0, width: 0, scale: 0.9 }}
+                animate={{ opacity: 1, width: 'auto', scale: 1 }}
+                exit={{ opacity: 0, width: 0, scale: 0.9 }}
+                transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.8 }}
+                className="flex items-center gap-2 bg-[#2A2D28] px-3 py-1.5 rounded-full border border-white/10 overflow-hidden whitespace-nowrap"
               >
-                {monthOptions.map((m) => (
-                  <option key={m.offset} value={m.offset} className="bg-[#111310] text-white">
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+                <Calendar className="w-3.5 h-3.5 text-[#54D68C] shrink-0" />
+                <select
+                  value={selectedMonthOffset}
+                  onChange={(e) => setSelectedMonthOffset(Number(e.target.value))}
+                  className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+                >
+                  {monthOptions.map((m) => (
+                    <option key={m.offset} value={m.offset} className="bg-[#111310] text-white">
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
