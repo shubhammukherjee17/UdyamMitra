@@ -257,13 +257,27 @@ button, input, select, textarea {
 }
 
 /* Hide number input spinners globally */
-input[type=number]::-webkit-inner-spin-button, 
-input[type=number]::-webkit-outer-spin-button { 
-  -webkit-appearance: none; 
-  margin: 0; 
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 input[type=number] {
-  -moz-appearance: textfield; 
+  -moz-appearance: textfield;
+}
+
+/* Native <select> dropdown options — force dark surface + light text site-wide.
+   Without this the OS renders options as low-contrast gray-on-gray. */
+select option {
+  background-color: #141714;
+  color: #EAEAE6;
+}
+select option:checked,
+select option:hover,
+select option:focus {
+  background-color: #33D17A;
+  color: #062E1B;
+  font-weight: 600;
 }
 
 /* Custom Scrollbar styling */
