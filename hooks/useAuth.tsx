@@ -199,7 +199,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         : null
     );
 
-    setBusiness({ id: newBusinessId, ...newBusinessData } as any);
+    setBusiness({ id: newBusinessId, ...newBusinessData } as Business);
 
     return newBusinessId;
   };
@@ -209,6 +209,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return ind === 'clinic' || ind === 'hospital' || ind === 'healthcare' || ind === 'polyclinic';
   }, [business?.industry]);
 
+  const isPremium = useMemo(() => {
+    if (!profile) return false;
+    return profile.plan !== 'free' || (typeof profile.trialExpiresAt === 'number' && profile.trialExpiresAt > Date.now());
+  }, [profile?.plan, profile?.trialExpiresAt]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -217,7 +222,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         business,
         loading,
         businessId: profile?.currentBusinessId || null,
-        isPremium: profile ? profile.plan !== 'free' || profile.trialExpiresAt > Date.now() : false,
+        isPremium,
         isClinic,
         logout,
         updateCurrentBusiness,

@@ -1,4 +1,4 @@
-const apiKey = process.env.NVIDIA_API_KEY || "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";
+const apiKey = process.env.NVIDIA_API_KEY || "";
 
 // Tiny 1x1 red PNG base64
 const tinyImageBase64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

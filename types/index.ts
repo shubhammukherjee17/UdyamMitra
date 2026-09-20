@@ -12,7 +12,7 @@ export interface Business {
   upiId?: string;
   logoBase64?: string;
   signatureBase64?: string;
-  createdAt: Timestamp;
+  createdAt: Timestamp | string;
 }
 
 export interface UserProfile {

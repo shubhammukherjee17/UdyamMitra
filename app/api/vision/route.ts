@@ -96,6 +96,9 @@ export async function POST(req: Request) {
     const scanMode = mode || 'document'; // 'document', 'item', or 'bulk_items'
     
     const apiKey = getAIApiKey();
+    if (!apiKey) {
+      return NextResponse.json({ error: 'AI Vision / OCR service unconfigured. Missing NVIDIA_API_KEY.' }, { status: 503 });
+    }
     if (!dataUrl) return NextResponse.json({ error: 'No image or document file data provided.' }, { status: 400 });
 
 

@@ -34,6 +34,11 @@ export async function POST(req: Request) {
 
     // 2. REMOTE AI PATH: For open-ended or complex conversational reasoning
     const apiKey = getAIApiKey();
+    if (!apiKey) {
+      return NextResponse.json({ 
+        reply: "⚠️ AI Assistant is operating in local context mode. For open-ended reasoning, please configure NVIDIA_API_KEY in your server environment." 
+      });
+    }
 
     const systemContent = `${CHAT_ASSISTANT_PROMPT}
 

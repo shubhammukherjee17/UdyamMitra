@@ -48,6 +48,9 @@ export async function POST(req: Request) {
     }
 
     const apiKey = getAIApiKey();
+    if (!apiKey) {
+      return NextResponse.json({ reply: "⚠️ Tax Assistant is currently offline. Please configure NVIDIA_API_KEY in your server environment." });
+    }
 
 
     const messages: { role: string; content: string }[] = [

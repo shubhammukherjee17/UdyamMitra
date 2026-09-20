@@ -1,0 +1,49 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isBusinessMember(businessId) {
+      return isAuthenticated() && (
+        firestore.exists(/databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid)) ||
+        (firestore.exists(/databases/(default)/documents/businesses/$(businessId)) &&
+         firestore.get(/databases/(default)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid)
+      );
+    }
+    
+    function isBusinessAdmin(businessId) {
+      return isAuthenticated() && (
+        (firestore.exists(/databases/(default)/documents/businesses/$(businessId)) &&
+         firestore.get(/databases/(default)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid) ||
+        (firestore.exists(/databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid)) &&
+         firestore.get(/databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.role in ['owner', 'admin'])
+      );
+    }
+    
+    // Business-scoped assets: logos, signatures, receipts, patient docs
+    match /businesses/{businessId}/{allPaths=**} {
+      allow read: if isBusinessMember(businessId);
+      allow write: if isBusinessMember(businessId)
+        && request.resource.size < 10 * 1024 * 1024 // 10MB limit
+        && request.resource.contentType.matches('image/.*|application/pdf|text/csv');
+      allow delete: if isBusinessAdmin(businessId);
+    }
+    
+    // User personal profile uploads (avatars)
+    match /users/{userId}/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && request.auth.uid == userId
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Default deny for unmatched storage paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

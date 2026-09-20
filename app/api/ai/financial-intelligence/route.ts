@@ -17,6 +17,9 @@ export async function POST(req: Request) {
     }
 
     const apiKey = getAIApiKey();
+    if (!apiKey) {
+      return NextResponse.json({ error: 'AI service unconfigured. Please set NVIDIA_API_KEY on the server.' }, { status: 503 });
+    }
 
 
     const payload = {
