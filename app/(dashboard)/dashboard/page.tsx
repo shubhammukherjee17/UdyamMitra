@@ -13,6 +13,7 @@ import {
   Filter
 } from 'lucide-react';
 import Link from 'next/link';
+import { motion } from 'framer-motion';
 import { AreaChart, Area, PieChart, Pie, Cell, BarChart, Bar, Legend, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
@@ -317,24 +318,29 @@ export default function DashboardPage() {
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
           {/* Timeframe Buttons */}
           <div className="flex bg-[#2A2D28]/60 p-1 rounded-full border border-white/[0.08]">
-            <button
-              onClick={() => setTimeframe('this_month')}
-              className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${timeframe === 'this_month' ? 'bg-[#33D17A] text-[#062E1B] shadow-sm' : 'text-[#9A9C97] hover:text-white'}`}
-            >
-              This Month
-            </button>
-            <button
-              onClick={() => setTimeframe('month_select')}
-              className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${timeframe === 'month_select' ? 'bg-[#33D17A] text-[#062E1B] shadow-sm' : 'text-[#9A9C97] hover:text-white'}`}
-            >
-              Month-by-Month
-            </button>
-            <button
-              onClick={() => setTimeframe('all_time')}
-              className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${timeframe === 'all_time' ? 'bg-[#33D17A] text-[#062E1B] shadow-sm' : 'text-[#9A9C97] hover:text-white'}`}
-            >
-              All Time / Total
-            </button>
+            {([
+              { value: 'this_month', label: 'This Month' },
+              { value: 'month_select', label: 'Month-by-Month' },
+              { value: 'all_time', label: 'All Time / Total' },
+            ] as const).map((tf) => {
+              const isActive = timeframe === tf.value;
+              return (
+                <button
+                  key={tf.value}
+                  onClick={() => setTimeframe(tf.value)}
+                  className={`relative px-4 py-1.5 rounded-full text-xs font-bold transition-colors duration-200 focus:outline-none ${isActive ? 'text-[#062E1B]' : 'text-[#9A9C97] hover:text-white'}`}
+                >
+                  {isActive && (
+                    <motion.div
+                      layoutId="timeframe-active-pill"
+                      transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.8 }}
+                      className="absolute inset-0 rounded-full bg-[#33D17A] shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{tf.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Month Selector Dropdown (Shown when Month-by-Month is selected) */}
