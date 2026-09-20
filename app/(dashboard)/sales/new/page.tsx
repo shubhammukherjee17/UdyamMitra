@@ -183,25 +183,39 @@ export default function NewSalePage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-24">
-      <div className="flex items-center gap-4">
-        <button
-          onClick={() => router.back()}
-          className="p-2 text-slate-400 hover:text-white hover:bg-white/5 rounded-full transition"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </button>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-3">
-            <span className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
-              <span className="w-3 h-3 bg-emerald-400 rounded-sm"></span>
-            </span>
-            {editId ? 'Edit Sale Invoice' : 'New Sale Invoice'}
-          </h1>
+    <div className="max-w-5xl mx-auto space-y-6 pb-32 sm:pb-24">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            className="p-2 text-slate-400 hover:text-white hover:bg-white/5 rounded-full transition"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-3">
+              <span className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
+                <span className="w-3 h-3 bg-emerald-400 rounded-sm"></span>
+              </span>
+              {editId ? 'Edit Sale Invoice' : 'New Sale Invoice'}
+            </h1>
+          </div>
         </div>
+
+        {/* Quick Header Save on Mobile */}
+        <button
+          type="submit"
+          form="sales-form"
+          disabled={isSubmitting}
+          className="sm:hidden px-4 py-2 flex items-center gap-1.5 text-xs font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all shadow-sm active:scale-95"
+        >
+          <Save className="h-3.5 w-3.5" />
+          {isSubmitting ? '...' : (editId ? 'Update' : 'Save')}
+        </button>
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      <form id="sales-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         {/* Header Details */}
         <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 relative">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10">
@@ -433,23 +447,33 @@ export default function NewSalePage() {
         </div>
 
         {/* Action Bar */}
-        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-[#0a0a0a]/90 backdrop-blur-md border-t border-zinc-800/80 p-4 flex justify-end shadow-lg z-40">
-          <div className="flex gap-4 w-full md:w-auto max-w-7xl mx-auto md:mx-0 px-6">
-            <button
-              type="button"
-              onClick={() => router.back()}
-              className="flex-1 md:flex-none px-6 py-2.5 text-sm font-semibold text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-xl hover:bg-zinc-800 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex-1 md:flex-none px-8 py-2.5 flex items-center justify-center gap-2 text-sm font-semibold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all active:scale-[0.98] shadow-sm"
-            >
-              <Save className="h-4 w-4" />
-              {isSubmitting ? 'Saving...' : (editId ? 'Update Invoice' : 'Save Invoice')}
-            </button>
+        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-[#0a0a0a]/95 backdrop-blur-xl border-t border-zinc-800/80 p-3 sm:p-4 z-50 shadow-2xl">
+          <div className="flex items-center justify-between gap-3 max-w-7xl mx-auto px-2 sm:px-6">
+            {/* Mobile Grand Total preview */}
+            <div className="flex flex-col sm:hidden">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400">Grand Total</span>
+              <span className="text-base font-bold text-white leading-tight">
+                ₹{grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5 sm:gap-4 ml-auto w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                onClick={() => router.back()}
+                className="px-4 sm:px-6 py-2.5 text-xs sm:text-sm font-semibold text-zinc-300 bg-zinc-900 border border-zinc-800 rounded-xl hover:bg-zinc-800 transition-colors active:scale-95"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="flex-1 sm:flex-none px-6 sm:px-8 py-2.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all active:scale-[0.98] shadow-[0_0_20px_rgba(84,214,140,0.25)]"
+              >
+                <Save className="h-4 w-4" />
+                {isSubmitting ? 'Saving...' : (editId ? 'Update Invoice' : 'Save Invoice')}
+              </button>
+            </div>
           </div>
         </div>
       </form>

@@ -20,6 +20,16 @@ const bottomNavItems = [
 export function BottomNav({ onMenuClick }: BottomNavProps) {
   const pathname = usePathname();
 
+  // Hide bottom tab bar on dedicated creation/editing form routes that dock their own bottom action bars
+  const isFormActionPage = 
+    pathname.includes('/new') ||
+    pathname.includes('/import') ||
+    Boolean(pathname.match(/\/(parties|inventory|banking)\/[^/]+$/));
+
+  if (isFormActionPage) {
+    return null;
+  }
+
   return (
     <div className="fixed bottom-3 inset-x-3 sm:bottom-5 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] z-40 lg:hidden pointer-events-none">
       <div className="relative w-full">
