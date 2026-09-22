@@ -79,7 +79,7 @@ Specialized clinical ERP module purpose-built for medical practices, doctors, an
 | **Styling & Design** | [Tailwind CSS 4](https://tailwindcss.com/), Custom Emerald Dark Design Tokens |
 | **State Management** | [Zustand 5](https://github.com/pmndrs/zustand) with persistent storage |
 | **Backend & Database**| [Google Firebase 12.9](https://firebase.google.com/) (Auth, Firestore, Cloud Storage) |
-| **Artificial Intelligence**| [NVIDIA NIM Microservices](https://build.nvidia.com/), Gemini Vision AI |
+| **Artificial Intelligence**| [NVIDIA NIM Microservices](https://build.nvidia.com/) — chat, tax Q&A, vision OCR & transaction extraction |
 | **OCR & Vision** | [Tesseract.js](https://tesseract.projectnaptha.com/) for client-side text extraction |
 | **Document Generation**| [jsPDF](https://github.com/parallax/jsPDF), [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable), [XLSX](https://sheetjs.com/), [PapaParse](https://www.papaparse.com/) |
 | **Animations & Charts**| [Recharts](https://recharts.org/), [Framer Motion](https://www.framer.com/motion/), [GSAP](https://greensock.com/), [Lenis](https://lenis.darkroom.engineering/) |
@@ -146,36 +146,55 @@ UdyamMitra/
 │   │   └── signup/page.tsx            # Google Sign-Up + 2-Step Business Onboarding
 │   ├── (dashboard)/
 │   │   ├── dashboard/page.tsx         # Executive KPI & Sales Overview
-│   │   ├── sales/                     # Invoices, Quotations & Sales Entry
-│   │   ├── purchases/                 # Vendor Bills & Purchase Orders
-│   │   ├── inventory/                 # Multi-Godown Stock & Transfers
+│   │   ├── sales/                     # Invoices, Quotations, Payments & Sales Entry
+│   │   ├── purchases/                 # Vendor Bills, Purchase Orders & Imports
+│   │   ├── inventory/                 # Multi-Godown Stock, Transfers & Imports
 │   │   ├── parties/                   # Customers & Vendors Ledgers
 │   │   ├── banking/                   # Bank Accounts & Cash In Hand
 │   │   ├── expenses/                  # Operating & Clinical Expenses
-│   │   ├── clinic/                    # Clinic & Hospital Financial System
-│   │   ├── reports/                   # P&L, GST Liability, Stock Valuation
+│   │   ├── clinic/                    # Clinic & Hospital Financial System (billing, doctors, patients, GST, audit)
+│   │   ├── reports/                   # P&L, GST Liability, Stock Valuation & Saved Reports
 │   │   ├── settings/                  # Multi-Business Switching & Profiles
-│   │   ├── tools/                     # AI Tax Assistant & OCR Scanner
+│   │   ├── support/                   # In-App Support
+│   │   ├── tools/                     # AI Insights, Tax Assistant & Margin Calculator
 │   │   └── layout.tsx                 # Protected Workspace Shell
-│   ├── api/                           # Serverless Next.js API Routes (NIM AI, Gemini)
+│   ├── (marketing)/                   # Public Pages: GST Guide, Help, Security, Legal
+│   ├── api/                           # Serverless Route Handlers (NVIDIA NIM AI + Vision)
+│   │   ├── chat/                      # Conversational AI Financial Analyst
+│   │   ├── tax-assistant/             # GST & Tax Q&A
+│   │   ├── vision/                    # Receipt/Bill OCR + Vision Parsing
+│   │   └── ai/                        # Transaction Extraction & Financial Intelligence
+│   ├── share/report/[id]/             # Public Shareable Report Links
 │   ├── globals.css                    # Tailwind CSS 4 Design Tokens
 │   └── page.tsx                       # Modern Marketing & Landing Page
 ├── components/
 │   ├── ai/                            # ChatAssistant, OCR Receipt Scanner
 │   ├── clinic/                        # Clinical Invoicing & Doctor Modals
+│   ├── inventory/                     # Stock & Godown UI
+│   ├── parties/                       # Customer & Vendor UI
 │   ├── layout/                        # Sidebar, TopNav, BottomNav (Mobile)
-│   └── ui/                            # BrandLogo, StatCards, Input Primitives
+│   └── ui/                            # BrandLogo, StatCards, Input Primitives & skiper-ui
 ├── hooks/
 │   ├── useAuth.tsx                    # Authentication & Active Business Context
 │   └── useSystemNotifications.ts      # Web Notification Hooks
 ├── lib/
-│   ├── firebase/                      # Client Config, Firestore Helpers, Storage
+│   ├── ai/                            # NIM Config, Prompts, Local Chat Engine
+│   ├── firebase/                      # Client Config & Firestore Helpers
+│   ├── import/                        # vCard & Contact Spreadsheet Parsers
+│   ├── export/                        # vCard & Contact Spreadsheet Export
 │   └── pdf/                           # High-Resolution Invoice PDF Generator
-├── store/
+├── store/                             # Zustand Stores (persisted)
 │   ├── useMasterDataStore.ts          # Inventory, Parties & Godown State
-│   └── useTransactionStore.ts         # Transactions, Drafts & Ledger State
+│   ├── useTransactionStore.ts         # Transactions, Drafts & Ledger State
+│   ├── useBankStore.ts                # Bank Accounts & Cash Balances
+│   ├── useExpenseStore.ts             # Operating & Clinical Expenses
+│   ├── useClinicStore.ts              # Clinic Patients, Doctors & Billing
+│   ├── useReportStore.ts              # Saved & Shared Reports
+│   └── useNotificationStore.ts        # In-App Notifications
 ├── types/
-│   └── index.ts                       # Shared TypeScript Interfaces
+│   ├── index.ts                       # Shared TypeScript Interfaces
+│   └── clinic.ts                      # Clinic Domain Types
+├── utils/                             # WhatsApp, Number-to-Words & Export Helpers
 ├── firestore.rules                    # Enterprise Security Rules & Audit Guards
 ├── clinic-feature.md                  # Detailed Healthcare OS Documentation
 └── README.md                          # Project Documentation
@@ -218,9 +237,9 @@ NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID="your_messaging_sender_id"
 NEXT_PUBLIC_FIREBASE_APP_ID="your_app_id"
 NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID="G-XXXXXXXXXX"
 
-# AI Services (Optional for Local OCR/AI features)
+# AI Services — powers Chat Analyst, Tax Assistant, Vision OCR & transaction extraction
+# Server-side only; never exposed to the client bundle.
 NVIDIA_API_KEY="nvapi-your_nvidia_nim_api_key"
-GEMINI_API_KEY="your_gemini_api_key"
 ```
 
 ### 3. Deploy Firestore Security Rules
