@@ -5,20 +5,28 @@ import { usePathname } from 'next/navigation';
 import { Home, BarChart2, ShoppingCart, Package, Menu } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/hooks/useAuth';
+import { ModulePermissions } from '@/types';
 
 interface BottomNavProps {
   onMenuClick: () => void;
 }
 
-const bottomNavItems = [
-  { name: 'Home', href: '/dashboard', icon: Home },
-  { name: 'Sales', href: '/sales', icon: BarChart2 },
-  { name: 'Purchases', href: '/purchases', icon: ShoppingCart },
-  { name: 'Items', href: '/inventory', icon: Package },
+const allBottomNavItems: { name: string; href: string; icon: typeof Home; module: keyof ModulePermissions | null }[] = [
+  { name: 'Home', href: '/dashboard', icon: Home, module: null },
+  { name: 'Sales', href: '/sales', icon: BarChart2, module: 'sales' },
+  { name: 'Purchases', href: '/purchases', icon: ShoppingCart, module: 'purchases' },
+  { name: 'Items', href: '/inventory', icon: Package, module: 'inventory' },
 ];
 
 export function BottomNav({ onMenuClick }: BottomNavProps) {
   const pathname = usePathname();
+  const { checkPermission } = useAuth();
+
+  const bottomNavItems = allBottomNavItems.filter((item) => {
+    if (!item.module) return true;
+    return checkPermission(item.module, 'view');
+  });
 
   // Hide bottom tab bar on dedicated creation/editing form routes that dock their own bottom action bars
   const isFormActionPage = 

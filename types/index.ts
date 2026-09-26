@@ -1,4 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
+export * from './team';
+import { BusinessRole } from './team';
 
 export interface Business {
   id: string; // Document ID
@@ -21,7 +23,7 @@ export interface UserProfile {
   email: string;
   phone?: string;
   currentBusinessId: string;
-  businesses: { businessId: string, role: 'owner' | 'admin' | 'staff' }[];
+  businesses: { businessId: string; role: BusinessRole | 'admin' | 'staff' }[];
   plan: 'free' | 'starter' | 'professional';
   trialExpiresAt: number; // timestamp
   onboardingCompleted?: boolean;

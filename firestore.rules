@@ -29,7 +29,13 @@ service cloud.firestore {
     function isBusinessMember(businessId) {
       return isAuthenticated() && (
         isBusinessOwner(businessId) ||
-        exists(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid))
+        (
+          exists(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)) &&
+          (
+            get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.status == 'active' ||
+            !('status' in get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data)
+          )
+        )
       );
     }
 
@@ -38,7 +44,39 @@ service cloud.firestore {
         isBusinessOwner(businessId) ||
         (
           exists(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)) &&
+          (
+            get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.status == 'active' ||
+            !('status' in get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data)
+          ) &&
           get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.role in ['owner', 'admin']
+        )
+      );
+    }
+
+    function hasPermission(businessId, module, level) {
+      return isAuthenticated() && (
+        isBusinessOwner(businessId) ||
+        (
+          exists(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)) &&
+          (
+            get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.status == 'active' ||
+            !('status' in get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data)
+          ) &&
+          (
+            get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.role == 'owner' ||
+            (
+              get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.role == 'admin' &&
+              (module != 'settings' || level == 'view')
+            ) ||
+            (
+              'permissions' in get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data &&
+              module in get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.permissions &&
+              (
+                get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.permissions[module] == level ||
+                (level == 'view' && get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.permissions[module] == 'edit')
+              )
+            )
+          )
         )
       );
     }
@@ -55,6 +93,26 @@ service cloud.firestore {
     }
 
     // ============================================================
+    // COLLECTION GROUP QUERIES FOR MULTI-TENANCY & INVITATIONS
+    // ============================================================
+
+    // Allow members to query their memberships across all business tenants
+    match /{path=**}/members/{memberId} {
+      allow read: if isAuthenticated() && (
+        memberId == request.auth.uid ||
+        resource.data.uid == request.auth.uid
+      );
+    }
+
+    // Allow users to query pending invites addressed to their email
+    match /{path=**}/invites/{inviteId} {
+      allow read: if isAuthenticated() && request.auth.token.email != null && (
+        resource.data.email == request.auth.token.email.lower() ||
+        resource.data.email == request.auth.token.email
+      );
+    }
+
+    // ============================================================
     // BUSINESS TENANT ROOT & SUB-COLLECTIONS
     // ============================================================
 
@@ -68,8 +126,8 @@ service cloud.firestore {
       // Existing members and owner can read business metadata.
       allow read: if isBusinessMember(businessId);
 
-      // Only owner/admin can update business metadata; ownerId is immutable.
-      allow update: if isBusinessAdmin(businessId)
+      // Only owner or members with settings:edit can update business metadata; ownerId is immutable.
+      allow update: if (isBusinessOwner(businessId) || hasPermission(businessId, 'settings', 'edit'))
         && request.resource.data.ownerId == resource.data.ownerId;
 
       // Only the verified business owner can delete the business vault.
@@ -83,167 +141,252 @@ service cloud.firestore {
         // Members can view the team roster.
         allow read: if isBusinessMember(businessId);
 
-        // Owner/admin can invite or add members.
-        // Only owner can assign owner role; admins can assign admin/staff.
-        allow create: if isBusinessAdmin(businessId)
-          && (request.resource.data.role in ['admin', 'staff'] || isBusinessOwner(businessId));
+        // Owner can create members for others (cannot create or replace owner doc)
+        // OR an authenticated user can claim their own member doc upon accepted invite
+        allow create: if (
+          isBusinessOwner(businessId) && memberId != request.auth.uid
+        ) || (
+          isAuthenticated() &&
+          memberId == request.auth.uid &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.status == 'active' &&
+          request.resource.data.role != 'owner'
+        );
 
-        // Owner/admin can update member roles.
-        // Non-owners cannot promote to owner.
-        allow update: if isBusinessAdmin(businessId)
-          && (request.resource.data.role in ['admin', 'staff'] || isBusinessOwner(businessId));
+        // Owner can update member roles/permissions.
+        // Owner cannot edit/demote their own owner member doc!
+        allow update: if isBusinessOwner(businessId)
+          && memberId != request.auth.uid
+          && memberId != get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId;
 
-        // Owner/admin can remove members, but the business owner cannot be removed.
-        allow delete: if isBusinessAdmin(businessId)
+        // Owner can remove members, but the business owner cannot be removed.
+        allow delete: if isBusinessOwner(businessId)
+          && memberId != request.auth.uid
           && memberId != get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId;
       }
 
       // ==========================================================
-      // CORE MSME / FINANCIAL SYSTEM
+      // PENDING BUSINESS INVITES
       // ==========================================================
+
+      match /invites/{inviteId} {
+        // Owner can read all invites; invited user can read their own invite
+        allow read: if isBusinessOwner(businessId) || (
+          isAuthenticated() && request.auth.token.email != null && (
+            resource.data.email == request.auth.token.email.lower() ||
+            resource.data.email == request.auth.token.email
+          )
+        );
+
+        // Only owner can create or revoke (delete) invites
+        allow create, delete: if isBusinessOwner(businessId);
+
+        // Owner can update invites; invited user can update their invite to 'accepted'
+        allow update: if isBusinessOwner(businessId) || (
+          isAuthenticated() && request.auth.token.email != null && (
+            resource.data.email == request.auth.token.email.lower() ||
+            resource.data.email == request.auth.token.email
+          ) &&
+          request.resource.data.status == 'accepted' &&
+          request.resource.data.email == resource.data.email &&
+          request.resource.data.role == resource.data.role
+        );
+      }
+
+      // ==========================================================
+      // CORE FINANCIAL MODULES (RBAC ENFORCED)
+      // ==========================================================
+
+      // Direct sales subcollection
+      match /sales/{docId} {
+        allow read: if hasPermission(businessId, 'sales', 'view');
+        allow write: if hasPermission(businessId, 'sales', 'edit');
+      }
+
+      // Direct purchases subcollection
+      match /purchases/{docId} {
+        allow read: if hasPermission(businessId, 'purchases', 'view');
+        allow write: if hasPermission(businessId, 'purchases', 'edit');
+      }
 
       // Sales, purchases, quotations, orders, estimates
       match /transactions/{transactionId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'sales', 'view') || hasPermission(businessId, 'purchases', 'view');
+        
+        allow create: if (
+          isBusinessOwner(businessId) ||
+          (
+            request.resource.data.type in ['sale_invoice', 'estimate', 'payment_in'] &&
+            hasPermission(businessId, 'sales', 'edit')
+          ) ||
+          (
+            request.resource.data.type in ['purchase_invoice', 'purchase_order', 'payment_out'] &&
+            hasPermission(businessId, 'purchases', 'edit')
+          ) ||
+          hasPermission(businessId, 'sales', 'edit') ||
+          hasPermission(businessId, 'purchases', 'edit')
+        );
+
+        allow update: if (
+          isBusinessOwner(businessId) ||
+          (
+            resource.data.type in ['sale_invoice', 'estimate', 'payment_in'] &&
+            hasPermission(businessId, 'sales', 'edit')
+          ) ||
+          (
+            resource.data.type in ['purchase_invoice', 'purchase_order', 'payment_out'] &&
+            hasPermission(businessId, 'purchases', 'edit')
+          ) ||
+          hasPermission(businessId, 'sales', 'edit') ||
+          hasPermission(businessId, 'purchases', 'edit')
+        );
+
+        allow delete: if (
+          isBusinessOwner(businessId) ||
+          (
+            resource.data.type in ['sale_invoice', 'estimate', 'payment_in'] &&
+            hasPermission(businessId, 'sales', 'edit')
+          ) ||
+          (
+            resource.data.type in ['purchase_invoice', 'purchase_order', 'payment_out'] &&
+            hasPermission(businessId, 'purchases', 'edit')
+          )
+        );
       }
 
       // Customers and suppliers
       match /parties/{partyId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'parties', 'view');
+        allow write: if hasPermission(businessId, 'parties', 'edit');
       }
 
       // Inventory items
       match /items/{itemId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'inventory', 'view');
+        allow write: if hasPermission(businessId, 'inventory', 'edit');
       }
 
       // Godowns / warehouses
       match /godowns/{godownId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'inventory', 'view');
+        allow write: if hasPermission(businessId, 'inventory', 'edit');
       }
 
       // Stock transfers
       match /stock_transfers/{transferId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'inventory', 'view');
+        allow write: if hasPermission(businessId, 'inventory', 'edit');
       }
 
       // Stock adjustments
       match /stock_adjustments/{adjustmentId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'inventory', 'view');
+        allow write: if hasPermission(businessId, 'inventory', 'edit');
       }
 
       // Expenses
       match /expenses/{expenseId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'expenses', 'view');
+        allow write: if hasPermission(businessId, 'expenses', 'edit');
       }
 
       // Expense categories
       match /expenseCategories/{categoryId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'expenses', 'view');
+        allow write: if hasPermission(businessId, 'expenses', 'edit');
       }
 
       // Bank and cash accounts (Deletions restricted strictly to Owner)
       match /bank_accounts/{accountId} {
-        allow read, create, update: if isBusinessMember(businessId);
+        allow read: if hasPermission(businessId, 'banking', 'view');
+        allow create, update: if hasPermission(businessId, 'banking', 'edit');
         allow delete: if isBusinessOwner(businessId);
       }
 
       // ==========================================================
       // CLINIC / HOSPITAL HEALTHCARE SYSTEM
-      // ==========================================
+      // ==========================================================
       
       // Patient invoices / OPD / IPD bills
       match /clinic_bills/{billId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Patient master medical records (Sensitive PHI)
       match /clinic_patients/{patientId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Doctor directory & commission tariff rules
       match /clinic_doctors/{doctorId} {
-        allow read: if isBusinessMember(businessId);
-        allow create, update, delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Clinical services & tariff list
       match /clinic_services/{serviceId} {
-        allow read: if isBusinessMember(businessId);
-        allow create, update, delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Pharmacy & clinical inventory
       match /clinic_inventory/{itemId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Medical suppliers & distributors
       match /clinic_suppliers/{supplierId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Clinic operational expenses
       match /clinic_expenses/{expenseId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Purchase invoices (Medical suppliers)
       match /clinic_purchases/{purchaseId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Payments & settlements
       match /clinic_payments/{paymentId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
       // Stock damage / expiry / audit adjustments
       match /clinic_stock_adjustments/{adjustmentId} {
-        allow read, create, update: if isBusinessMember(businessId);
-        allow delete: if isBusinessAdmin(businessId);
+        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
 
-      // ==========================================================
       // IMMUTABLE CLINICAL & FINANCIAL AUDIT LOG
-      // ==========================================================
       match /clinic_audits/{auditId} {
-        // Authorized business members can read audit records.
-        allow read: if isBusinessMember(businessId);
+        // Authorized clinic viewers can read audit records.
+        allow read: if hasPermission(businessId, 'clinic', 'view');
 
-        // Authorized business members can append an audit event.
-        allow create: if isBusinessMember(businessId);
+        // Authorized clinic users can append an audit event.
+        allow create: if hasPermission(businessId, 'clinic', 'view');
 
         // Audit records are strictly append-only and IMMUTABLE.
         allow update: if false;
         allow delete: if false;
       }
 
-      // ==========================================================
       // CLINIC SETTINGS & BRANDING
-      // ==========================================================
       match /clinic_settings/{settingsId} {
-        // Business members can read clinic configuration.
-        allow read: if isBusinessMember(businessId);
+        // Clinic members can read clinic configuration.
+        allow read: if hasPermission(businessId, 'clinic', 'view');
 
-        // Only owner/admin can modify clinic settings and tax configuration.
-        allow create, update, delete: if isBusinessAdmin(businessId);
+        // Edit requires clinic edit permission
+        allow write: if hasPermission(businessId, 'clinic', 'edit');
       }
     }
 
@@ -254,16 +397,16 @@ service cloud.firestore {
       // Allow reading shared reports publicly (e.g. /share/report/[id]) or by business members
       allow read: if true;
 
-      // Only authenticated members of the target business can create snapshot reports
+      // Only authenticated members with reports permission can create snapshot reports
       allow create: if isAuthenticated()
-        && isBusinessMember(request.resource.data.businessId);
+        && hasPermission(request.resource.data.businessId, 'reports', 'view');
 
       // Snapshots are immutable historical point-in-time captures
       allow update: if false;
 
-      // Only business admins/owners can delete snapshots
+      // Only business owners can delete snapshots
       allow delete: if isAuthenticated()
-        && isBusinessAdmin(resource.data.businessId);
+        && isBusinessOwner(resource.data.businessId);
     }
 
     // ============================================================

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth, usePermission } from '@/hooks/useAuth';
 import { getDocument } from '@/lib/firebase/firestore';
 import { generateInvoicePDF } from '@/lib/pdf/generateInvoice';
 import { ArrowLeft, Download, Printer, QrCode, Share2, Edit } from 'lucide-react';
@@ -19,6 +19,7 @@ export default function InvoiceViewPage() {
   const params = useParams();
   const router = useRouter();
   const { profile } = useAuth();
+  const canEditSales = usePermission('sales', 'edit');
   const { transactions, isLoading, updateTransaction } = useTransactionStore();
   const { parties, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
   const [isGenerating, setIsGenerating] = useState(false);
@@ -123,7 +124,7 @@ export default function InvoiceViewPage() {
           >
             <Printer className="w-4 h-4" /> Print
           </button>
-          {(invoice.status === 'draft' || invoice.status === 'unpaid') && (
+          {canEditSales && (invoice.status === 'draft' || invoice.status === 'unpaid') && (
             <Link 
               href={`/sales/new?editId=${invoice.id}`}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-[#121c17] hover:bg-[#1a231f] text-white border border-[#1a231f] px-4 py-2.5 rounded-lg transition-colors text-sm font-bold"
@@ -444,13 +445,15 @@ export default function InvoiceViewPage() {
               </div>
             </div>
 
-            <button 
-              onClick={handleRecordPayment}
-              disabled={balanceDue <= 0}
-              className="w-full mt-6 bg-emerald-500 text-zinc-950 hover:bg-emerald-400 py-2.5 rounded-lg text-sm font-semibold transition-all active:scale-[0.98] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {balanceDue <= 0 ? 'Fully Paid' : 'Record Payment'}
-            </button>
+            {canEditSales && (
+              <button 
+                onClick={handleRecordPayment}
+                disabled={balanceDue <= 0}
+                className="w-full mt-6 bg-emerald-500 text-zinc-950 hover:bg-emerald-400 py-2.5 rounded-lg text-sm font-semibold transition-all active:scale-[0.98] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {balanceDue <= 0 ? 'Fully Paid' : 'Record Payment'}
+              </button>
+            )}
           </div>
           
           {/* UPI Payment Gateway / QR Code */}

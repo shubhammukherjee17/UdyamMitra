@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth, usePermission } from '@/hooks/useAuth';
 import { Item } from '@/types';
 import NumberFlow from '@number-flow/react';
 import { Plus, Search, Edit, Trash2, X, AlertTriangle, ArrowRightLeft, Database, Upload } from 'lucide-react';
@@ -16,6 +16,7 @@ type InventoryTab = 'items' | 'godowns' | 'transfers';
 export default function InventoryPage() {
   const { items, godowns, isLoading, deleteItem, adjustStock, setBusinessId } = useMasterDataStore();
   const { businessId } = useAuth();
+  const canEditInventory = usePermission('inventory', 'edit');
   const { addNotification } = useNotificationStore();
   const router = useRouter();
 
@@ -112,11 +113,11 @@ export default function InventoryPage() {
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Inventory</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Manage your products, services, godowns, and stock levels.</p>
         </div>
-        {activeTab === 'items' && (
-          <div className="flex gap-2">
+        {activeTab === 'items' && canEditInventory && (
+          <div className="flex items-center gap-3">
             <button
               onClick={() => router.push('/inventory/import')}
-              className="flex items-center gap-2 bg-white/[0.05] border border-white/[0.1] text-white font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-white/[0.1] transition-all active:scale-[0.98] shadow-sm"
+              className="flex items-center gap-2 bg-white/[0.05] hover:bg-white/[0.08] text-white font-heading font-semibold px-4 py-2.5 rounded-xl border border-white/[0.08] transition-all active:scale-[0.98] shadow-sm text-sm"
             >
               <Upload className="h-4 w-4" /> Import Items
             </button>
@@ -248,24 +249,28 @@ export default function InventoryPage() {
                         )}
                       </td>
                       <td className="px-6 py-4">
-                        <div className="flex items-center justify-end gap-1">
-                          {item.type === 'product' && (
-                            <>
-                              <button onClick={() => openAdjModal(item, 'add')} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Restock">
-                                <Plus className="h-4 w-4" />
-                              </button>
-                              <button onClick={() => openAdjModal(item, 'reduce')} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Adjust Stock">
-                                <ArrowRightLeft className="h-4 w-4" />
-                              </button>
-                            </>
-                          )}
-                          <button onClick={() => router.push(`/inventory/${item.id}`)} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Edit Details">
-                            <Edit className="h-4 w-4" />
-                          </button>
-                          <button onClick={() => handleDelete(item.id, item.name)} className="text-zinc-500 hover:text-red-500 p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Delete Item">
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
+                        {canEditInventory ? (
+                          <div className="flex items-center justify-end gap-1">
+                            {item.type === 'product' && (
+                              <>
+                                <button onClick={() => openAdjModal(item, 'add')} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Restock">
+                                  <Plus className="h-4 w-4" />
+                                </button>
+                                <button onClick={() => openAdjModal(item, 'reduce')} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Adjust Stock">
+                                  <ArrowRightLeft className="h-4 w-4" />
+                                </button>
+                              </>
+                            )}
+                            <button onClick={() => router.push(`/inventory/${item.id}`)} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Edit Details">
+                              <Edit className="h-4 w-4" />
+                            </button>
+                            <button onClick={() => handleDelete(item.id, item.name)} className="text-zinc-500 hover:text-red-500 p-2 transition-colors rounded-lg hover:bg-white/[0.04]" title="Delete Item">
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="text-right text-[11px] font-mono text-zinc-600">Read-Only</div>
+                        )}
                       </td>
                     </tr>
                   ))}

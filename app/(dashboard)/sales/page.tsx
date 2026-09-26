@@ -6,12 +6,13 @@ import NumberFlow from '@number-flow/react';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { Plus, Search, Eye, Download, IndianRupee } from 'lucide-react';
 import { format } from 'date-fns';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth, usePermission } from '@/hooks/useAuth';
 import { getDocument } from '@/lib/firebase/firestore';
 import { Business } from '@/types';
 
 export default function SalesPage() {
   const { profile } = useAuth();
+  const canEditSales = usePermission('sales', 'edit');
   const [business, setBusiness] = useState<Business | null>(null);
   const { transactions, isLoading } = useTransactionStore();
   const [searchTerm, setSearchTerm] = useState('');
@@ -45,12 +46,14 @@ export default function SalesPage() {
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Sales Invoices</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Create, manage, and track your customer invoices.</p>
         </div>
-        <Link
-          href="/sales/new"
-          className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
-        >
-          <Plus className="h-4 w-4 stroke-[2.5]" /> Create Invoice
-        </Link>
+        {canEditSales && (
+          <Link
+            href="/sales/new"
+            className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" /> Create Invoice
+          </Link>
+        )}
       </div>
 
       {/* KPI Cards */}

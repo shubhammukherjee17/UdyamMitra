@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useAuth, NewBusinessInput } from '@/hooks/useAuth';
 import {
   Save,
@@ -12,13 +13,23 @@ import {
   ShieldCheck,
   X,
   Stethoscope,
-  Briefcase
+  Briefcase,
+  Users
 } from 'lucide-react';
 import { getDocument, updateDocument } from '@/lib/firebase/firestore';
 import { Business } from '@/types';
 
 export default function SettingsPage() {
-  const { profile, business: currentBusiness, updateCurrentBusiness, createNewBusiness } = useAuth();
+  const { 
+    profile, 
+    business: currentBusiness, 
+    updateCurrentBusiness, 
+    createNewBusiness,
+    isOwner,
+    canManageTeam,
+    checkPermission,
+    activeBusinessRole
+  } = useAuth();
   const [business, setBusiness] = useState<Business | null>(null);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -240,6 +251,40 @@ export default function SettingsPage() {
           <span>Business settings updated and saved to database successfully!</span>
         </div>
       )}
+
+      {/* Team Access & RBAC Section */}
+      <div className="p-5 rounded-2xl bg-[#141714] border border-white/[0.08] shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[#54D68C]/15 border border-[#54D68C]/30 flex items-center justify-center text-[#54D68C] shrink-0">
+            <Users className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="font-heading font-bold text-sm text-white">Team Members & Role Access</h2>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#54D68C]/10 text-[#54D68C] border border-[#54D68C]/20 font-bold">
+                Multi-User Vault
+              </span>
+            </div>
+            <p className="text-xs text-[#9A9C97] mt-0.5">
+              Add employees, assign roles (Manager, Accountant, Billing, Storekeeper), and configure granular permissions.
+            </p>
+          </div>
+        </div>
+
+        {canManageTeam ? (
+          <Link
+            href="/settings/team"
+            className="flex items-center gap-2 bg-[#54D68C]/10 hover:bg-[#54D68C]/20 text-[#54D68C] border border-[#54D68C]/30 text-xs font-semibold px-4 py-2.5 rounded-xl transition-all shrink-0 active:scale-[0.98]"
+          >
+            <span>Manage Team & Roles</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        ) : (
+          <span className="text-[11px] font-mono text-zinc-500 py-1.5 px-3 rounded-lg bg-white/[0.03] border border-white/[0.05]">
+            Role: <span className="text-white capitalize">{activeBusinessRole?.replace('_', ' ')}</span>
+          </span>
+        )}
+      </div>
 
       {/* Business Workspace Switcher Cards */}
       {allBusinesses.length > 1 && (

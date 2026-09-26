@@ -7,6 +7,7 @@ import { useTransactionStore } from '@/store/useTransactionStore';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { ChatAssistant } from '@/components/ai/ChatAssistant';
 import { useSystemNotifications } from '@/hooks/useSystemNotifications';
+import { PermissionGuard } from '@/components/auth/PermissionGuard';
 
 export default function AppLayout({
   children,
@@ -27,7 +28,9 @@ export default function AppLayout({
 
   return (
     <>
-      <DashboardLayout>{children}</DashboardLayout>
+      <DashboardLayout>
+        <PermissionGuard>{children}</PermissionGuard>
+      </DashboardLayout>
       <ChatAssistant />
     </>
   );

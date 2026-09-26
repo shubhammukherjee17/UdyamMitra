@@ -1,0 +1,171 @@
+import nodemailer from 'nodemailer';
+
+export interface SendInviteEmailParams {
+  to: string;
+  roleTitle: string;
+  businessName: string;
+  inviterName?: string;
+  appUrl?: string;
+}
+
+export function isSmtpConfigured(): boolean {
+  return !!(
+    (process.env.SMTP_USER || process.env.EMAIL_USER) &&
+    (process.env.SMTP_PASS || process.env.EMAIL_PASS)
+  );
+}
+
+export function createMailerTransport() {
+  const host = process.env.SMTP_HOST || 'smtp.gmail.com';
+  const port = parseInt(process.env.SMTP_PORT || '465', 10);
+  const secure = process.env.SMTP_SECURE !== 'false' && (port === 465 || !process.env.SMTP_SECURE);
+  const user = process.env.SMTP_USER || process.env.EMAIL_USER;
+  const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
+
+  if (!user || !pass) {
+    throw new Error('SMTP credentials are not configured. Please set SMTP_USER and SMTP_PASS in your .env file.');
+  }
+
+  // Create reusable transporter object using custom or Gmail SMTP
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure, // true for 465, false for other ports
+    auth: {
+      user: user.trim(),
+      pass: pass.trim(),
+    },
+    tls: {
+      // Do not fail on invalid certs in development
+      rejectUnauthorized: process.env.NODE_ENV === 'production',
+    },
+  });
+}
+
+export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
+  const { to, roleTitle, businessName, inviterName, appUrl } = params;
+
+  if (!isSmtpConfigured()) {
+    return {
+      success: false,
+      configured: false,
+      error: 'SMTP credentials missing in .env (SMTP_USER / SMTP_PASS)',
+    };
+  }
+
+  const transporter = createMailerTransport();
+  const baseUrl = appUrl || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const loginUrl = `${baseUrl}/login?email=${encodeURIComponent(to)}`;
+  const senderEmail = process.env.SMTP_USER || process.env.EMAIL_USER || 'no-reply@udyammitra.app';
+  const fromHeader = process.env.SMTP_FROM || `"UdyamMitra" <${senderEmail}>`;
+
+  const htmlContent = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Invitation to join ${businessName} on UdyamMitra</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0d0f0d; color: #f4f4f5; margin: 0; padding: 24px; }
+    .container { max-width: 580px; margin: 0 auto; background-color: #141714; border: 1px solid #27272a; border-radius: 16px; overflow: hidden; }
+    .header { padding: 32px 32px 24px 32px; background: linear-gradient(180deg, rgba(16,185,129,0.12) 0%, rgba(16,185,129,0) 100%); border-bottom: 1px solid #27272a; }
+    .brand { font-size: 20px; font-weight: 800; color: #10b981; letter-spacing: -0.5px; }
+    .badge { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; background: rgba(16,185,129,0.15); color: #34d399; border: 1px solid rgba(16,185,129,0.3); border-radius: 9999px; padding: 3px 10px; margin-left: 8px; }
+    .content { padding: 32px; }
+    h1 { font-size: 22px; font-weight: 700; color: #ffffff; margin-top: 0; margin-bottom: 12px; }
+    p { font-size: 14px; line-height: 1.6; color: #a1a1aa; margin: 0 0 16px 0; }
+    .card { background-color: #1a1e1a; border: 1px solid #2e342e; border-radius: 12px; padding: 20px; margin: 24px 0; }
+    .card-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; }
+    .card-row:last-child { margin-bottom: 0; }
+    .card-label { color: #71717a; }
+    .card-value { color: #f4f4f5; font-weight: 600; }
+    .btn-container { text-align: center; margin: 32px 0 24px 0; }
+    .btn { display: inline-block; background-color: #10b981; color: #09090b !important; text-decoration: none; font-weight: 700; font-size: 14px; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 14px rgba(16,185,129,0.3); }
+    .instructions { background-color: rgba(255,255,255,0.02); border-left: 3px solid #10b981; padding: 14px 16px; margin: 20px 0; font-size: 13px; color: #d4d4d8; }
+    .footer { padding: 24px 32px; border-top: 1px solid #27272a; text-align: center; font-size: 11px; color: #71717a; }
+    .footer a { color: #10b981; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div style="display: flex; align-items: center;">
+        <span class="brand">UdyamMitra</span>
+        <span class="badge">Enterprise Team</span>
+      </div>
+    </div>
+    <div class="content">
+      <h1>Team Invitation</h1>
+      <p>
+        Hello, <strong>${inviterName || 'The business administrator'}</strong> has invited you to join 
+        <strong style="color: #ffffff;">${businessName}</strong> on UdyamMitra with dedicated team access.
+      </p>
+
+      <div class="card">
+        <div style="margin-bottom: 8px;">
+          <span style="color: #a1a1aa; font-size: 12px;">Business Vault:</span>
+          <div style="color: #ffffff; font-size: 16px; font-weight: 700; margin-top: 2px;">${businessName}</div>
+        </div>
+        <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #2e342e;">
+          <span style="color: #a1a1aa; font-size: 12px;">Assigned Role:</span>
+          <div style="color: #34d399; font-size: 15px; font-weight: 700; margin-top: 2px;">${roleTitle}</div>
+        </div>
+      </div>
+
+      <div class="instructions">
+        <strong>Important:</strong> Sign in with this invited email address (<strong>${to}</strong>). Your team privileges are automatically unlocked upon sign-in.
+      </div>
+
+      <div class="btn-container">
+        <a href="${loginUrl}" class="btn" target="_blank">Accept Invitation & Sign In</a>
+      </div>
+
+      <p style="font-size: 12px; color: #71717a; text-align: center;">
+        Or copy and paste this link in your browser:<br>
+        <span style="color: #10b981; word-break: break-all;">${loginUrl}</span>
+      </p>
+    </div>
+    <div class="footer">
+      <p style="margin: 0;">Sent via UdyamMitra Business Suite &bull; Secure Multi-User Enterprise RBAC</p>
+      <p style="margin: 4px 0 0 0;">If you were not expecting this invitation, you can safely ignore this email.</p>
+    </div>
+  </div>
+</body>
+</html>
+  `.trim();
+
+  const textContent = `
+You've been invited to join ${businessName} on UdyamMitra!
+
+Role: ${roleTitle}
+Invited By: ${inviterName || 'Business Owner'}
+
+To accept and access your team workspace, sign in with your email (${to}) at:
+${loginUrl}
+
+Your role permissions will be activated automatically upon login.
+`.trim();
+
+  try {
+    const info = await transporter.sendMail({
+      from: fromHeader,
+      to,
+      subject: `Invitation: Join ${businessName} as ${roleTitle} on UdyamMitra`,
+      text: textContent,
+      html: htmlContent,
+    });
+
+    return {
+      success: true,
+      configured: true,
+      messageId: info.messageId,
+    };
+  } catch (error: any) {
+    console.error('Failed to send invite email via SMTP:', error);
+    return {
+      success: false,
+      configured: true,
+      error: error.message || 'SMTP delivery failed',
+    };
+  }
+}

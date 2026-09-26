@@ -18,11 +18,25 @@ class MockSecurityRulesEngine {
 
   seedBusiness(businessId, ownerId) {
     this.businesses.set(businessId, { id: businessId, ownerId });
-    this.members.set(`${businessId}_${ownerId}`, { role: 'owner', joinedAt: new Date().toISOString() });
+    this.members.set(`${businessId}_${ownerId}`, { 
+      role: 'owner', 
+      status: 'active',
+      permissions: {
+        sales: 'edit', purchases: 'edit', inventory: 'edit', parties: 'edit',
+        banking: 'edit', expenses: 'edit', clinic: 'edit', reports: 'view',
+        settings: 'edit', aiTools: 'edit'
+      },
+      joinedAt: new Date().toISOString() 
+    });
   }
 
-  seedMember(businessId, uid, role) {
-    this.members.set(`${businessId}_${uid}`, { role, joinedAt: new Date().toISOString() });
+  seedMember(businessId, uid, role, permissions = {}, status = 'active') {
+    this.members.set(`${businessId}_${uid}`, { 
+      role, 
+      status, 
+      permissions, 
+      joinedAt: new Date().toISOString() 
+    });
   }
 
   // Helper implementations from firestore.rules
@@ -39,7 +53,43 @@ class MockSecurityRulesEngine {
   isBusinessMember(businessId, auth) {
     if (!this.isAuthenticated(auth)) return false;
     if (this.isBusinessOwner(businessId, auth)) return true;
-    return this.members.has(`${businessId}_${auth.uid}`);
+    const m = this.members.get(`${businessId}_${auth.uid}`);
+    return m ? (m.status === 'active') : false;
+  }
+
+  hasPermission(businessId, module, level, auth) {
+    if (!this.isAuthenticated(auth)) return false;
+    if (this.isBusinessOwner(businessId, auth)) return true;
+    const m = this.members.get(`${businessId}_${auth.uid}`);
+    if (!m || m.status !== 'active') return false;
+    if (m.role === 'owner') return true;
+    const perms = m.permissions || {};
+    const modLevel = perms[module];
+    if (!modLevel || modLevel === 'none') return false;
+    if (level === 'view') {
+      return modLevel === 'view' || modLevel === 'edit';
+    }
+    return modLevel === 'edit';
+  }
+
+  canCreateMember(businessId, targetUid, targetRole, auth) {
+    if (!this.isBusinessOwner(businessId, auth)) return false;
+    if (targetUid === auth.uid) return false;
+    return true;
+  }
+
+  canUpdateMember(businessId, targetUid, newRole, auth) {
+    if (!this.isBusinessOwner(businessId, auth)) return false;
+    const biz = this.businesses.get(businessId);
+    if (targetUid === biz?.ownerId) return false; // Owner cannot be demoted
+    return true;
+  }
+
+  canDeleteMember(businessId, targetUid, auth) {
+    if (!this.isBusinessOwner(businessId, auth)) return false;
+    const biz = this.businesses.get(businessId);
+    if (targetUid === biz?.ownerId) return false; // Owner cannot be removed
+    return true;
   }
 
   getMemberRole(businessId, auth) {
@@ -244,3 +294,72 @@ test('--- Security Suite 6: Immutable Audit Logs ---', async (t) => {
     assert.strictEqual(engine.canDeleteAudit('biz_alpha', { uid: 'owner_a' }), false);
   });
 });
+
+test('--- Security Suite 7: Team Access & RBAC Permissions Matrix ---', async (t) => {
+  const engine = new MockSecurityRulesEngine();
+  engine.seedBusiness('biz_rbac', 'owner_x');
+  engine.seedMember('biz_rbac', 'manager_x', 'manager', {
+    sales: 'edit', purchases: 'edit', inventory: 'edit', parties: 'edit',
+    banking: 'edit', expenses: 'edit', clinic: 'edit', reports: 'view',
+    settings: 'view', aiTools: 'edit'
+  });
+  engine.seedMember('biz_rbac', 'billing_x', 'billing_executive', {
+    sales: 'edit', purchases: 'none', inventory: 'view', parties: 'edit',
+    banking: 'none', expenses: 'none', clinic: 'none', reports: 'none',
+    settings: 'none', aiTools: 'none'
+  });
+  engine.seedMember('biz_rbac', 'viewer_x', 'custom', {
+    sales: 'view', purchases: 'none', inventory: 'none', parties: 'none',
+    banking: 'none', expenses: 'none', clinic: 'none', reports: 'none',
+    settings: 'none', aiTools: 'none'
+  });
+  engine.seedMember('biz_rbac', 'store_x', 'storekeeper', {
+    sales: 'none', purchases: 'edit', inventory: 'edit', parties: 'view',
+    banking: 'none', expenses: 'none', clinic: 'none', reports: 'none',
+    settings: 'none', aiTools: 'none'
+  });
+  engine.seedMember('biz_rbac', 'revoked_x', 'manager', {
+    sales: 'edit', purchases: 'edit'
+  }, 'revoked');
+
+  await t.test('Owner can create, update, and delete members', () => {
+    assert.strictEqual(engine.canCreateMember('biz_rbac', 'new_emp', 'billing_executive', { uid: 'owner_x' }), true);
+    assert.strictEqual(engine.canUpdateMember('biz_rbac', 'billing_x', 'accountant', { uid: 'owner_x' }), true);
+    assert.strictEqual(engine.canDeleteMember('biz_rbac', 'billing_x', { uid: 'owner_x' }), true);
+  });
+
+  await t.test('Non-owner manager CANNOT create, update, or delete members', () => {
+    assert.strictEqual(engine.canCreateMember('biz_rbac', 'new_emp', 'billing_executive', { uid: 'manager_x' }), false);
+    assert.strictEqual(engine.canUpdateMember('biz_rbac', 'billing_x', 'accountant', { uid: 'manager_x' }), false);
+    assert.strictEqual(engine.canDeleteMember('biz_rbac', 'billing_x', { uid: 'manager_x' }), false);
+  });
+
+  await t.test('Member with sales: view can read but not write to sales', () => {
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'sales', 'view', { uid: 'viewer_x' }), true);
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'sales', 'edit', { uid: 'viewer_x' }), false);
+  });
+
+  await t.test('Member with sales: none gets PERMISSION_DENIED on read and write', () => {
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'sales', 'view', { uid: 'store_x' }), false);
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'sales', 'edit', { uid: 'store_x' }), false);
+  });
+
+  await t.test('Manager cannot edit settings', () => {
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'settings', 'edit', { uid: 'manager_x' }), false);
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'settings', 'view', { uid: 'manager_x' }), true);
+  });
+
+  await t.test('Owner cannot be removed or demoted via their own members doc', () => {
+    assert.strictEqual(engine.canUpdateMember('biz_rbac', 'owner_x', 'manager', { uid: 'owner_x' }), false);
+    assert.strictEqual(engine.canDeleteMember('biz_rbac', 'owner_x', { uid: 'owner_x' }), false);
+    assert.strictEqual(engine.canDeleteMember('biz_rbac', 'owner_x', { uid: 'manager_x' }), false);
+  });
+
+  await t.test('Revoked member loses all access immediately', () => {
+    assert.strictEqual(engine.isBusinessMember('biz_rbac', { uid: 'revoked_x' }), false);
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'sales', 'view', { uid: 'revoked_x' }), false);
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'sales', 'edit', { uid: 'revoked_x' }), false);
+    assert.strictEqual(engine.hasPermission('biz_rbac', 'purchases', 'edit', { uid: 'revoked_x' }), false);
+  });
+});
+

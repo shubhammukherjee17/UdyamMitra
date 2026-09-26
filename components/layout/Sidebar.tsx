@@ -31,24 +31,29 @@ interface SidebarProps {
 
 export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
   const pathname = usePathname();
-  const { logout, profile, isClinic } = useAuth();
+  const { logout, profile, isClinic, checkPermission, canManageTeam, isOwner } = useAuth();
 
   const navItems = useMemo(() => {
-    return [
-      { name: 'Home', href: '/dashboard', icon: Home },
-      ...(isClinic ? [{ name: 'Clinic Workspace', href: '/clinic', icon: Stethoscope }] : []),
-      { name: 'Sales', href: '/sales', icon: BarChart2 },
-      { name: 'Purchases', href: '/purchases', icon: ShoppingCart },
-      { name: 'Orders', href: '/purchases/orders', icon: ClipboardList },
-      { name: 'Expenses', href: '/expenses', icon: IndianRupee },
-      { name: 'Parties', href: '/parties', icon: Users },
-      { name: 'Items', href: '/inventory', icon: Package },
-      { name: 'Reports', href: '/reports', icon: FileText },
-      { name: 'AI Insights', href: '/tools/ai-insights', icon: Sparkles },
-      { name: 'Margin Calculator', href: '/tools/margin-calculator', icon: Calculator },
-      { name: 'Tax Assistant', href: '/tools/tax-assistant', icon: Landmark },
+    const rawItems: { name: string; href: string; icon: typeof Home; module: keyof import('@/types').ModulePermissions | null }[] = [
+      { name: 'Home', href: '/dashboard', icon: Home, module: null },
+      ...(isClinic ? [{ name: 'Clinic Workspace', href: '/clinic', icon: Stethoscope, module: 'clinic' as const }] : []),
+      { name: 'Sales', href: '/sales', icon: BarChart2, module: 'sales' },
+      { name: 'Purchases', href: '/purchases', icon: ShoppingCart, module: 'purchases' },
+      { name: 'Orders', href: '/purchases/orders', icon: ClipboardList, module: 'purchases' },
+      { name: 'Expenses', href: '/expenses', icon: IndianRupee, module: 'expenses' },
+      { name: 'Parties', href: '/parties', icon: Users, module: 'parties' },
+      { name: 'Items', href: '/inventory', icon: Package, module: 'inventory' },
+      { name: 'Reports', href: '/reports', icon: FileText, module: 'reports' },
+      { name: 'AI Insights', href: '/tools/ai-insights', icon: Sparkles, module: 'aiTools' },
+      { name: 'Margin Calculator', href: '/tools/margin-calculator', icon: Calculator, module: 'aiTools' },
+      { name: 'Tax Assistant', href: '/tools/tax-assistant', icon: Landmark, module: 'aiTools' },
     ];
-  }, [isClinic]);
+
+    return rawItems.filter(item => {
+      if (!item.module) return true;
+      return checkPermission(item.module, 'view');
+    });
+  }, [isClinic, checkPermission]);
 
   useEffect(() => {
     setIsOpen(false);
@@ -109,20 +114,46 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
 
         {/* Action & Utility Group */}
         <div className="p-4 space-y-4">
-          <Link
-            href="/sales/new"
-            className="flex w-full items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-heading font-bold text-sm px-4 py-3 rounded-xl transition-all active:scale-[0.98] shadow-sm group min-h-[44px]"
-          >
-            <Plus className="h-4 w-4 stroke-[3] group-hover:scale-110 transition-transform" />
-            <span>New Transaction</span>
-          </Link>
+          {(checkPermission('sales', 'edit') || checkPermission('purchases', 'edit')) && (
+            <Link
+              href="/sales/new"
+              className="flex w-full items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-heading font-bold text-sm px-4 py-3 rounded-xl transition-all active:scale-[0.98] shadow-sm group min-h-[44px]"
+            >
+              <Plus className="h-4 w-4 stroke-[3] group-hover:scale-110 transition-transform" />
+              <span>New Transaction</span>
+            </Link>
+          )}
 
           {/* M3 Hairline Divider & Utility Group */}
-          <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-2 px-2">
-            <Link href="/settings" className="flex items-center gap-3 py-2 px-3 rounded-full text-[13px] font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05] transition-colors">
-              <Settings className="w-4 h-4 text-[#9A9C97]" />
-              <span>Settings</span>
-            </Link>
+          <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-1.5 px-2">
+            {canManageTeam && (
+              <Link 
+                href="/settings/team" 
+                className={cn(
+                  "flex items-center gap-3 py-2 px-3 rounded-full text-[13px] font-medium transition-colors",
+                  pathname.startsWith('/settings/team')
+                    ? "bg-emerald-500/15 text-emerald-400 font-bold"
+                    : "text-[#9A9C97] hover:text-white hover:bg-white/[0.05]"
+                )}
+              >
+                <Users className="w-4 h-4 text-emerald-400" />
+                <span>Team & Access</span>
+              </Link>
+            )}
+            {checkPermission('settings', 'view') && (
+              <Link 
+                href="/settings" 
+                className={cn(
+                  "flex items-center gap-3 py-2 px-3 rounded-full text-[13px] font-medium transition-colors",
+                  pathname === '/settings'
+                    ? "bg-emerald-500/15 text-emerald-400 font-bold"
+                    : "text-[#9A9C97] hover:text-white hover:bg-white/[0.05]"
+                )}
+              >
+                <Settings className="w-4 h-4 text-[#9A9C97]" />
+                <span>Settings</span>
+              </Link>
+            )}
             <Link href="/support" className="flex items-center gap-3 py-2 px-3 rounded-full text-[13px] font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05] transition-colors">
               <HelpCircle className="w-4 h-4 text-[#9A9C97]" />
               <span>Support</span>
