@@ -8,37 +8,104 @@ export interface SendInviteEmailParams {
   appUrl?: string;
 }
 
+/**
+ * Resolves the canonical base URL for production and development.
+ * In production, it guarantees that no 'localhost' URL is ever sent to recipients.
+ */
+export function resolveBaseUrl(explicitUrl?: string): string {
+  const isProd = process.env.NODE_ENV === 'production' || !!process.env.VERCEL;
+  const canonicalProdUrl = 'https://udyammitra.vercel.app';
+
+  // 1. If explicit URL was provided (e.g. from browser window.location.origin)
+  if (explicitUrl) {
+    try {
+      const parsed = new URL(explicitUrl);
+      const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '0.0.0.0';
+      if (!isProd || !isLocal) {
+        return parsed.origin;
+      }
+    } catch {
+      // Invalid URL format, continue to fallbacks
+    }
+  }
+
+  // 2. Explicit environment variables
+  if (process.env.NEXT_PUBLIC_APP_URL) {
+    const envUrl = process.env.NEXT_PUBLIC_APP_URL.trim();
+    if (!isProd || (!envUrl.includes('localhost') && !envUrl.includes('127.0.0.1'))) {
+      return envUrl.replace(/\/+$/, '');
+    }
+  }
+
+  // 3. Vercel deployment system variables
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim().replace(/\/+$/, '')}`;
+  }
+  if (process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL.trim().replace(/\/+$/, '')}`;
+  }
+
+  // 4. Default based on environment
+  if (isProd) {
+    return canonicalProdUrl;
+  }
+
+  return 'http://localhost:3000';
+}
+
 export function isSmtpConfigured(): boolean {
-  return !!(
-    (process.env.SMTP_USER || process.env.EMAIL_USER) &&
-    (process.env.SMTP_PASS || process.env.EMAIL_PASS)
-  );
+  const user = process.env.SMTP_USER || process.env.EMAIL_USER;
+  const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
+  return !!(user && user.trim() && pass && pass.trim());
 }
 
 export function createMailerTransport() {
-  const host = process.env.SMTP_HOST || 'smtp.gmail.com';
-  const port = parseInt(process.env.SMTP_PORT || '465', 10);
-  const secure = process.env.SMTP_SECURE !== 'false' && (port === 465 || !process.env.SMTP_SECURE);
-  const user = process.env.SMTP_USER || process.env.EMAIL_USER;
-  const pass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
+  const rawUser = process.env.SMTP_USER || process.env.EMAIL_USER || '';
+  const rawPass = process.env.SMTP_PASS || process.env.EMAIL_PASS || '';
+
+  const user = rawUser.trim();
+  // Strip all whitespaces (crucial for Google 16-character App Passwords copied as 'xxxx xxxx xxxx xxxx')
+  const pass = rawPass.trim().replace(/\s+/g, '');
 
   if (!user || !pass) {
-    throw new Error('SMTP credentials are not configured. Please set SMTP_USER and SMTP_PASS in your .env file.');
+    throw new Error('SMTP credentials are not configured. Please set SMTP_USER and SMTP_PASS in your environment.');
   }
 
-  // Create reusable transporter object using custom or Gmail SMTP
+  const host = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+  const port = parseInt(process.env.SMTP_PORT || '465', 10);
+  const secure = process.env.SMTP_SECURE !== 'false' && (port === 465 || !process.env.SMTP_SECURE);
+  const isGmail = host === 'smtp.gmail.com' || user.toLowerCase().endsWith('@gmail.com');
+
+  // When connecting to Gmail, use Nodemailer's built-in 'gmail' service adapter for maximum serverless reliability
+  if (isGmail) {
+    return nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user,
+        pass,
+      },
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 20000,
+    });
+  }
+
+  // Standard Custom SMTP (e.g. AWS SES, SendGrid, Postmark, custom domain)
   return nodemailer.createTransport({
     host,
     port,
-    secure, // true for 465, false for other ports
+    secure,
     auth: {
-      user: user.trim(),
-      pass: pass.trim(),
+      user,
+      pass,
     },
     tls: {
-      // Do not fail on invalid certs in development
       rejectUnauthorized: process.env.NODE_ENV === 'production',
+      minVersion: 'TLSv1.2',
     },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 20000,
   });
 }
 
@@ -49,14 +116,14 @@ export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
     return {
       success: false,
       configured: false,
-      error: 'SMTP credentials missing in .env (SMTP_USER / SMTP_PASS)',
+      error: 'SMTP credentials missing in environment (SMTP_USER / SMTP_PASS)',
     };
   }
 
   const transporter = createMailerTransport();
-  const baseUrl = appUrl || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const baseUrl = resolveBaseUrl(appUrl);
   const loginUrl = `${baseUrl}/login?email=${encodeURIComponent(to)}`;
-  const senderEmail = process.env.SMTP_USER || process.env.EMAIL_USER || 'no-reply@udyammitra.app';
+  const senderEmail = (process.env.SMTP_USER || process.env.EMAIL_USER || 'no-reply@udyammitra.app').trim();
   const fromHeader = process.env.SMTP_FROM || `"UdyamMitra" <${senderEmail}>`;
 
   const htmlContent = `
@@ -65,6 +132,7 @@ export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
 <head>
   <meta charset="utf-8">
   <title>Invitation to join ${businessName} on UdyamMitra</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0d0f0d; color: #f4f4f5; margin: 0; padding: 24px; }
     .container { max-width: 580px; margin: 0 auto; background-color: #141714; border: 1px solid #27272a; border-radius: 16px; overflow: hidden; }
@@ -75,15 +143,10 @@ export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
     h1 { font-size: 22px; font-weight: 700; color: #ffffff; margin-top: 0; margin-bottom: 12px; }
     p { font-size: 14px; line-height: 1.6; color: #a1a1aa; margin: 0 0 16px 0; }
     .card { background-color: #1a1e1a; border: 1px solid #2e342e; border-radius: 12px; padding: 20px; margin: 24px 0; }
-    .card-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px; }
-    .card-row:last-child { margin-bottom: 0; }
-    .card-label { color: #71717a; }
-    .card-value { color: #f4f4f5; font-weight: 600; }
     .btn-container { text-align: center; margin: 32px 0 24px 0; }
     .btn { display: inline-block; background-color: #10b981; color: #09090b !important; text-decoration: none; font-weight: 700; font-size: 14px; padding: 14px 32px; border-radius: 12px; box-shadow: 0 4px 14px rgba(16,185,129,0.3); }
     .instructions { background-color: rgba(255,255,255,0.02); border-left: 3px solid #10b981; padding: 14px 16px; margin: 20px 0; font-size: 13px; color: #d4d4d8; }
     .footer { padding: 24px 32px; border-top: 1px solid #27272a; text-align: center; font-size: 11px; color: #71717a; }
-    .footer a { color: #10b981; text-decoration: none; }
   </style>
 </head>
 <body>
@@ -117,12 +180,16 @@ export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
       </div>
 
       <div class="btn-container">
-        <a href="${loginUrl}" class="btn" target="_blank">Accept Invitation & Sign In</a>
+        <a href="${baseUrl}" class="btn" target="_blank">Open UdyamMitra Website</a>
       </div>
 
-      <p style="font-size: 12px; color: #71717a; text-align: center;">
-        Or copy and paste this link in your browser:<br>
-        <span style="color: #10b981; word-break: break-all;">${loginUrl}</span>
+      <p style="font-size: 13px; color: #a1a1aa; text-align: center; margin: 16px 0 8px 0;">
+        Or open the website directly in your browser:<br>
+        <a href="${baseUrl}" target="_blank" style="color: #10b981; font-weight: 700; text-decoration: underline; word-break: break-all;">${baseUrl}</a>
+      </p>
+
+      <p style="font-size: 11px; color: #71717a; text-align: center; margin-top: 12px;">
+        Direct Sign-In: <a href="${loginUrl}" target="_blank" style="color: #34d399; text-decoration: underline;">${loginUrl}</a>
       </p>
     </div>
     <div class="footer">
@@ -140,10 +207,11 @@ You've been invited to join ${businessName} on UdyamMitra!
 Role: ${roleTitle}
 Invited By: ${inviterName || 'Business Owner'}
 
-To accept and access your team workspace, sign in with your email (${to}) at:
-${loginUrl}
+Open the website directly to accept and access your team workspace:
+${baseUrl}
 
-Your role permissions will be activated automatically upon login.
+Sign in with your email (${to}) to automatically activate your team permissions.
+Direct sign-in link: ${loginUrl}
 `.trim();
 
   try {
@@ -159,6 +227,7 @@ Your role permissions will be activated automatically upon login.
       success: true,
       configured: true,
       messageId: info.messageId,
+      loginUrl,
     };
   } catch (error: any) {
     console.error('Failed to send invite email via SMTP:', error);
@@ -166,6 +235,7 @@ Your role permissions will be activated automatically upon login.
       success: false,
       configured: true,
       error: error.message || 'SMTP delivery failed',
+      loginUrl,
     };
   }
 }

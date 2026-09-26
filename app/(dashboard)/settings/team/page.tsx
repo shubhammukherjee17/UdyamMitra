@@ -202,6 +202,7 @@ export default function TeamManagementPage() {
 
       // Dispatch invitation email via API
       try {
+        const currentOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
         const res = await fetch('/api/team/invite', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -210,6 +211,7 @@ export default function TeamManagementPage() {
             roleTitle: roleMeta.title,
             businessName: business.name,
             inviterName: user.displayName || user.email || 'Business Owner',
+            appUrl: currentOrigin,
           }),
         });
 
@@ -252,6 +254,7 @@ export default function TeamManagementPage() {
 
     try {
       const roleMeta = ROLE_DESCRIPTIONS[invite.role] || ROLE_DESCRIPTIONS.custom;
+      const currentOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
       const res = await fetch('/api/team/invite', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -260,6 +263,7 @@ export default function TeamManagementPage() {
           roleTitle: roleMeta.title,
           businessName: business.name,
           inviterName: user?.displayName || user?.email || 'Business Owner',
+          appUrl: currentOrigin,
         }),
       });
 
@@ -292,9 +296,10 @@ export default function TeamManagementPage() {
 
   const handleOpenInGmail = (invite: BusinessInvite) => {
     const roleMeta = ROLE_DESCRIPTIONS[invite.role] || ROLE_DESCRIPTIONS.custom;
-    const loginUrl = `${window.location.origin}/login?email=${encodeURIComponent(invite.email)}`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://udyammitra.vercel.app';
+    const websiteUrl = origin;
     const subject = `Invitation: Join ${business?.name || 'Our Business'} on UdyamMitra`;
-    const body = `Hello,\n\nYou have been invited by ${user?.displayName || user?.email || 'the owner'} to join the team for ${business?.name || 'our business'} on UdyamMitra as ${roleMeta.title}.\n\nTo accept and access the business workspace:\n1. Open: ${loginUrl}\n2. Sign in with your email (${invite.email})\n\nYour permissions will be activated automatically upon login.\n\nWelcome aboard,\nUdyamMitra Team`;
+    const body = `Hello,\n\nYou have been invited by ${user?.displayName || user?.email || 'the owner'} to join the team for ${business?.name || 'our business'} on UdyamMitra as ${roleMeta.title}.\n\nTo accept and access your team workspace, open our website directly:\n${websiteUrl}\n\nSign in with your email (${invite.email}) to automatically activate your team permissions.\n\nWelcome aboard,\nUdyamMitra Team`;
 
     const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
       invite.email
@@ -387,7 +392,8 @@ export default function TeamManagementPage() {
   };
 
   const handleCopyInviteInstructions = (invite: BusinessInvite) => {
-    const text = `You've been invited to join ${business?.name || 'our business'} on UdyamMitra as ${invite.role.replace('_', ' ')}!\n\nPlease sign in with your email (${invite.email}) at: ${window.location.origin}/login\nYour team access will be automatically linked upon sign-in.`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://udyammitra.vercel.app';
+    const text = `You've been invited to join ${business?.name || 'our business'} on UdyamMitra as ${invite.role.replace('_', ' ')}!\n\nPlease open our website directly at: ${origin}\nSign in with your email (${invite.email}) to automatically link your team access.`;
     navigator.clipboard.writeText(text);
     if (invite.id) {
       setCopiedInviteId(invite.id);
