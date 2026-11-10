@@ -303,4 +303,7 @@ Distributed under the **MIT License**. See `LICENSE` for more information.
 
 <div align="center">
   <sub>Built with ❤️ for Indian MSMEs, Doctors & Entrepreneurs.</sub>
+ <div>
+  <sub>by Shubham Mukherjee</sub>
+ </div>
 </div>
