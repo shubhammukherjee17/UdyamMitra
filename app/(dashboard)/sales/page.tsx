@@ -117,9 +117,9 @@ export default function SalesPage() {
         ) : filteredSales.length === 0 ? (
           <div className="p-16 text-center text-zinc-500">
             <p className="font-medium mb-3">No invoices found.</p>
-            <Link href="/sales/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
+            {canEditSales && <Link href="/sales/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
               Create your first invoice
-            </Link>
+            </Link>}
           </div>
         ) : (
           <div className="overflow-x-auto">

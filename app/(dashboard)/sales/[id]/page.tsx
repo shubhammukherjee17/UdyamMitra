@@ -25,7 +25,7 @@ export default function InvoiceViewPage() {
   const [isGenerating, setIsGenerating] = useState(false);
 
   const invoiceId = params.id as string;
-  const invoice = transactions.find(t => t.id === invoiceId);
+  const invoice = transactions.find(t => t.id === invoiceId && t.type === 'sale_invoice');
   const balanceDue = invoice ? invoice.grandTotal - invoice.amountPaid : 0;
   
   const [business, setBusiness] = useState<Business | null>(null);

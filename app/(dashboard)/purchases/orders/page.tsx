@@ -3,12 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useTransactionStore } from '@/store/useTransactionStore';
+import { usePermission } from '@/hooks/useAuth';
 import NumberFlow from '@number-flow/react';
 import { Plus, Search, Eye, FileDiff } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function PurchaseOrdersPage() {
   const { transactions, isLoading } = useTransactionStore();
+  const canEditPurchases = usePermission('purchases', 'edit');
   const [searchTerm, setSearchTerm] = useState('');
 
   const purchaseOrders = transactions.filter(t => t.type === 'purchase_order');
@@ -25,12 +27,12 @@ export default function PurchaseOrdersPage() {
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Purchase Orders (PO)</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Track and manage orders placed with vendors.</p>
         </div>
-        <Link
+        {canEditPurchases && <Link
           href="/purchases/orders/new"
           className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
         >
           <Plus className="h-4 w-4 stroke-[2.5]" /> Create PO
-        </Link>
+        </Link>}
       </div>
 
       <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
@@ -52,9 +54,9 @@ export default function PurchaseOrdersPage() {
         ) : filteredOrders.length === 0 ? (
           <div className="p-16 text-center text-zinc-500 font-medium">
             <p className="mb-3">No purchase orders found.</p>
-            <Link href="/purchases/orders/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
+            {canEditPurchases && <Link href="/purchases/orders/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
               Create your first PO
-            </Link>
+            </Link>}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -98,7 +100,7 @@ export default function PurchaseOrdersPage() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-1">
-                        {order.status !== 'fully_billed' && order.status !== 'cancelled' && (
+                        {canEditPurchases && order.status !== 'fully_billed' && order.status !== 'cancelled' && (
                           <Link
                             href={`/purchases/new?fromPo=${order.id}`}
                             className="text-brand-primary hover:text-brand-primary/80 inline-flex items-center gap-1 border border-brand-primary/20 bg-brand-primary/10 px-2.5 py-1 rounded-md uppercase text-[9px] font-mono font-semibold tracking-[0.2em] transition-colors"

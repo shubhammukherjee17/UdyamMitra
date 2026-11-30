@@ -3,19 +3,21 @@
 import React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth, usePermission } from '@/hooks/useAuth';
-import { ModulePermissions, PermissionLevel } from '@/types';
-import { ShieldAlert, ArrowLeft, Lock, Loader2 } from 'lucide-react';
+import { ModulePermissions } from '@/types';
+import { ArrowLeft, Lock, Loader2 } from 'lucide-react';
 
 interface PermissionGuardProps {
   children: React.ReactNode;
 }
 
 // Mapping of route prefix to module permission requirement
-const ROUTE_PERMISSION_MAP: { prefix: string; module: keyof ModulePermissions; level: 'view' | 'edit' }[] = [
+type RoutePermission = { module: keyof ModulePermissions; level: 'view' | 'edit' };
+const ROUTE_PERMISSION_MAP: (RoutePermission & { prefix: string })[] = [
   { prefix: '/settings/team', module: 'settings', level: 'edit' }, // Owner/Admin team management only
   { prefix: '/sales/new', module: 'sales', level: 'edit' },
   { prefix: '/sales', module: 'sales', level: 'view' },
   { prefix: '/purchases/new', module: 'purchases', level: 'edit' },
+  { prefix: '/purchases/import', module: 'purchases', level: 'edit' },
   { prefix: '/purchases/orders/new', module: 'purchases', level: 'edit' },
   { prefix: '/purchases', module: 'purchases', level: 'view' },
   { prefix: '/inventory/new', module: 'inventory', level: 'edit' },
@@ -29,6 +31,13 @@ const ROUTE_PERMISSION_MAP: { prefix: string; module: keyof ModulePermissions; l
   { prefix: '/tools', module: 'aiTools', level: 'view' }
 ];
 
+function getRoutePermission(pathname: string): RoutePermission | undefined {
+  if (/^\/sales\/[^/]+\/payment\/new$/.test(pathname)) return { module: 'sales', level: 'edit' };
+  return ROUTE_PERMISSION_MAP.find(
+    ({ prefix }) => pathname === prefix || pathname.startsWith(prefix + '/'),
+  );
+}
+
 export function PermissionGuard({ children }: PermissionGuardProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -39,11 +48,7 @@ export function PermissionGuard({ children }: PermissionGuardProps) {
     return <>{children}</>;
   }
 
-  // Find matching route constraint (most specific match first)
-  const matchingRule = ROUTE_PERMISSION_MAP
-    .slice()
-    .sort((a, b) => b.prefix.length - a.prefix.length)
-    .find((rule) => pathname === rule.prefix || pathname.startsWith(rule.prefix + '/'));
+  const matchingRule = getRoutePermission(pathname);
 
   if (!matchingRule) {
     return <>{children}</>;

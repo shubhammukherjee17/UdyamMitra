@@ -123,8 +123,9 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && request.resource.data.ownerId == request.auth.uid;
 
-      // Existing members and owner can read business metadata.
-      allow read: if isBusinessMember(businessId);
+      // Members open known businesses. Owners discover theirs with an ownerId query.
+      allow get: if isBusinessMember(businessId);
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
 
       // Only owner or members with settings:edit can update business metadata; ownerId is immutable.
       allow update: if (isBusinessOwner(businessId) || hasPermission(businessId, 'settings', 'edit'))
@@ -211,47 +212,22 @@ service cloud.firestore {
 
       // Sales, purchases, quotations, orders, estimates
       match /transactions/{transactionId} {
-        allow read: if hasPermission(businessId, 'sales', 'view') || hasPermission(businessId, 'purchases', 'view');
-        
-        allow create: if (
-          isBusinessOwner(businessId) ||
-          (
-            request.resource.data.type in ['sale_invoice', 'estimate', 'payment_in'] &&
-            hasPermission(businessId, 'sales', 'edit')
-          ) ||
-          (
-            request.resource.data.type in ['purchase_invoice', 'purchase_order', 'payment_out'] &&
-            hasPermission(businessId, 'purchases', 'edit')
-          ) ||
-          hasPermission(businessId, 'sales', 'edit') ||
-          hasPermission(businessId, 'purchases', 'edit')
-        );
+        // Keep these type groups aligned with lib/transactions/access.ts.
+        function canAccessTransaction(data, level) {
+          return (
+            data.type in ['sale_invoice', 'estimate', 'payment_in'] &&
+            hasPermission(businessId, 'sales', level)
+          ) || (
+            data.type in ['purchase_invoice', 'purchase_order', 'payment_out'] &&
+            hasPermission(businessId, 'purchases', level)
+          );
+        }
 
-        allow update: if (
-          isBusinessOwner(businessId) ||
-          (
-            resource.data.type in ['sale_invoice', 'estimate', 'payment_in'] &&
-            hasPermission(businessId, 'sales', 'edit')
-          ) ||
-          (
-            resource.data.type in ['purchase_invoice', 'purchase_order', 'payment_out'] &&
-            hasPermission(businessId, 'purchases', 'edit')
-          ) ||
-          hasPermission(businessId, 'sales', 'edit') ||
-          hasPermission(businessId, 'purchases', 'edit')
-        );
-
-        allow delete: if (
-          isBusinessOwner(businessId) ||
-          (
-            resource.data.type in ['sale_invoice', 'estimate', 'payment_in'] &&
-            hasPermission(businessId, 'sales', 'edit')
-          ) ||
-          (
-            resource.data.type in ['purchase_invoice', 'purchase_order', 'payment_out'] &&
-            hasPermission(businessId, 'purchases', 'edit')
-          )
-        );
+        allow read: if isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'view');
+        allow create: if canAccessTransaction(request.resource.data, 'edit');
+        allow update: if request.resource.data.get('type', null) == resource.data.get('type', null) &&
+          (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit'));
+        allow delete: if isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit');
       }
 
       // Customers and suppliers

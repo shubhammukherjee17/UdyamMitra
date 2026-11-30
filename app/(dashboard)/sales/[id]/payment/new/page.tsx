@@ -23,7 +23,7 @@ export default function RecordPaymentPage() {
   const { addNotification } = useNotificationStore();
   const [initLoading, setInitLoading] = useState(true);
 
-  const invoice = transactions.find(t => t.id === invoiceId);
+  const invoice = transactions.find(t => t.id === invoiceId && t.type === 'sale_invoice');
   const balanceDue = invoice ? invoice.grandTotal - invoice.amountPaid : 0;
 
   const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm<PaymentFormData>({

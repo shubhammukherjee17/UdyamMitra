@@ -1,39 +1,26 @@
-# UdyamMitra Team Access & RBAC Testing Guide
+# UdyamMitra Testing Guide
 
-This document details both the automated Firestore Security Rules test suite and the manual QA verification checklist for team access, invitations, and role-based permissions in UdyamMitra.
+## 1. Local test workflow
 
----
-
-## 1. Automated Security Rules Testing
-
-### 1.1 Live Firebase Emulator Test Suite
-The security rules test suite runs against the official Firebase Firestore emulator using `@firebase/rules-unit-testing` and Node's native test runner (`node:test`).
+Use Node.js 24, npm, and Java 17. Start from the repository root with port 8080 available. The first emulator run downloads Firebase CLI 14.27.0 and its Firestore emulator.
 
 ```bash
-# Run all emulator-based Firestore rules unit tests
+npm ci
+npm run test:all
+```
+
+Run either part separately when diagnosing a failure.
+
+```bash
+npm test
 npm run test:rules
 ```
 
-Or run directly via `npx`:
-```bash
-npx firebase-tools emulators:exec --only firestore "node --test tests/firestore-rules/team-access.test.mjs"
-```
+`npm test` runs the top-level contact, clinic, chat, and security simulation suites. `npm run test:rules` uses the repository's Firestore rules via `@firebase/rules-unit-testing`.
 
-#### What is covered in `tests/firestore-rules/team-access.test.mjs`:
-- ✅ **Owner Privileges**: Owner can create, update, and delete member documents; non-owner manager or staff cannot.
-- ✅ **Read-Only Enforcement**: A member with `sales: 'view'` can read invoices but write attempts are rejected with `PERMISSION_DENIED`.
-- ✅ **Default-Deny**: A member with `sales: 'none'` gets `PERMISSION_DENIED` on both read and write attempts.
-- ✅ **Settings Boundary**: A `manager` role cannot edit settings (cannot invite, modify, or remove other members).
-- ✅ **Owner Immutability Defense**: An owner cannot be removed or demoted via their own `members` doc, nor can any other member demote them.
-- ✅ **Revocation Immediacy**: When a member document has `status: 'revoked'`, all read and write permissions across all business subcollections are immediately denied.
+The rules suite uses the demo project `demo-udyammitra-rbac-test` and requires a loopback emulator. It needs no Firebase credentials or `.env.local`. Each test resets and seeds only the demo project. The [fixtures](tests/fixtures/firestore.mjs) include an owner and staff permission variants, a separate business, and a clinic with an authorized staff member and synthetic patient data. The runner runs emulator test files sequentially to prevent one file from resetting another file's fixtures.
 
-### 1.2 Fast In-Memory CI Test Suite
-An in-memory simulation engine executes in milliseconds without requiring the Firebase emulator to start:
-
-```bash
-# Run fast in-memory security rules test suite
-npm test
-```
+The emulator suite checks team roster permissions, owner protection, revocation, direct `sales` permissions, and cross-business and clinic isolation. It also tests the application's shared `transactions` collection with owner, sales-only, purchases-only, read-only, and revoked roles. The tests use the same transaction type groups as the app's Firestore queries and cover all six supported types.
 
 ---
 
@@ -81,18 +68,8 @@ Follow this checklist using two different browser sessions (e.g., standard brows
      - "Return to Dashboard" action button.
   3. Confirm the page does not crash, flash blank, or expose raw data.
 
-- [ ] **Step 4: Database-Level Rule Enforcement (Devtools Test)**
-  1. In the employee's browser, open Developer Tools Console (`F12`).
-  2. Attempt a raw Firestore write to a restricted collection:
-     ```js
-     // Paste in browser console
-     const { getFirestore, doc, setDoc } = await import('firebase/firestore');
-     const db = getFirestore();
-     await setDoc(doc(db, 'businesses/YOUR_BUSINESS_ID/purchases/hack1'), { amount: 10000 });
-     ```
-  3. Confirm that Firestore rejects the write with:
-     `FirebaseError: Missing or insufficient permissions.`
-  4. This proves that security is enforced by database rules, not just by hiding UI elements.
+- [ ] **Step 4. Shared transaction permissions**
+  Run `npm run test:rules` to verify the database boundary. For the signed-in check, open **Sales**, **Purchases**, and **Purchase Orders** using an owner, a sales-only member, a purchases-only member, and read-only members. Verify that the permitted lists show their documents, restricted routes display **Permission Denied**, and read-only members cannot open payment recording, bill import, or order creation. Revoke sales access while the sales list is open and confirm that the list is removed.
 
 - [ ] **Step 5: Real-Time Role Elevation**
   1. Return to the Owner's browser window at `/settings/team`.

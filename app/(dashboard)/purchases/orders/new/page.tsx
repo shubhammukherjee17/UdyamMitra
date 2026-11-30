@@ -26,14 +26,13 @@ type POFormData = {
 export default function NewPurchaseOrderPage() {
   const router = useRouter();
   const { parties, items: inventoryItems, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
-  const { addTransaction, setBusinessId: setBusinessIdTx } = useTransactionStore();
+  const { addTransaction } = useTransactionStore();
   const { businessId } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     setBusinessIdMaster(businessId);
-    setBusinessIdTx(businessId);
-  }, [businessId, setBusinessIdMaster, setBusinessIdTx]);
+  }, [businessId, setBusinessIdMaster]);
 
   // We show vendors for purchase orders
   const vendors = parties.filter(p => p.type === 'vendor');

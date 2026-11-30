@@ -38,15 +38,14 @@ export default function NewPurchasePage() {
   const editId = searchParams.get('editId');
 
   const { parties, items: inventoryItems, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
-  const { transactions, addTransaction, updateTransaction, setBusinessId: setBusinessIdTx } = useTransactionStore();
+  const { transactions, addTransaction, updateTransaction } = useTransactionStore();
   const { businessId } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
 
   useEffect(() => {
     setBusinessIdMaster(businessId);
-    setBusinessIdTx(businessId);
-  }, [businessId, setBusinessIdMaster, setBusinessIdTx]);
+  }, [businessId, setBusinessIdMaster]);
 
   // We show vendors for purchases
   const vendors = parties.filter(p => p.type === 'vendor');

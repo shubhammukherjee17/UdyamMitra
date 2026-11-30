@@ -32,7 +32,8 @@ function MetricCard({ title, val, subtext, icon, positive }: { title: string, va
 
 export default function TaxAssistantPage() {
   const { items } = useMasterDataStore();
-  const { transactions, businessId } = useTransactionStore();
+  const { transactions } = useTransactionStore();
+  const { businessId } = useAuth();
 
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([{

@@ -1,14 +1,21 @@
 import { create } from 'zustand';
 import { Transaction } from '@/types';
 import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
+import { transactionTypesForScope, type TransactionReadScope } from '@/lib/transactions/access';
+import { where } from 'firebase/firestore';
 import { useMasterDataStore } from './useMasterDataStore';
+
+interface TransactionAccess {
+  businessId: string;
+  scope: TransactionReadScope;
+}
 
 interface TransactionState {
   transactions: Transaction[];
   isLoading: boolean;
-  businessId: string | null;
+  access: TransactionAccess | null;
 
-  setBusinessId: (id: string | null) => void;
+  setAccess: (access: TransactionAccess | null) => void;
   fetchTransactions: () => Promise<void>;
 
   addTransaction: (transaction: Omit<Transaction, 'id'>) => Promise<string>;
@@ -32,38 +39,38 @@ const cleanUndefined = <T>(obj: T): T => {
 export const useTransactionStore = create<TransactionState>((set, get) => ({
   transactions: [],
   isLoading: false,
-  businessId: null,
+  access: null,
 
-  setBusinessId: (id) => {
-    set({ businessId: id });
-    if (id) {
-      get().fetchTransactions();
-    } else {
-      set({ transactions: [] });
-    }
+  setAccess: (access) => {
+    if (get().access === access) return;
+    set({ access, transactions: [], isLoading: Boolean(access) });
+    if (access) void get().fetchTransactions();
   },
 
   fetchTransactions: async () => {
-    const { businessId } = get();
-    if (!businessId) return;
+    const { access } = get();
+    if (!access) return;
 
     set({ isLoading: true });
     try {
-      // Sorting desc by date by getting them all and sorting locally if index is missing, 
-      // or rely on firestore orderBy if indexes are correct
-      const data = await getCollection<Transaction>(`businesses/${businessId}/transactions`);
+      const constraints = access.scope === 'owner'
+        ? []
+        : [where('type', 'in', transactionTypesForScope(access.scope))];
+      const data = await getCollection<Transaction>(`businesses/${access.businessId}/transactions`, constraints);
       data.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-      set({ transactions: data, isLoading: false });
+      if (get().access === access) set({ transactions: data, isLoading: false });
     } catch (error) {
+      if (get().access !== access) return;
       console.error("Error fetching transactions:", error);
-      set({ isLoading: false });
+      set({ transactions: [], isLoading: false });
     }
   },
 
   addTransaction: async (data) => {
-    const { businessId, transactions } = get();
-    if (!businessId) throw new Error("No business selected");
+    const { access } = get();
+    if (!access) throw new Error("No transaction access");
+    const { businessId } = access;
 
     // Determine status from amount paid
     let status: Transaction['status'] = data.status || 'draft';
@@ -114,13 +121,15 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     }
 
     const newTx = { id: docId, ...newTxData } as Transaction;
-    set({ transactions: [newTx, ...transactions] });
+    if (get().access === access) {
+      set((state) => ({ transactions: [newTx, ...state.transactions] }));
+    }
     return docId;
   },
 
   updateTransaction: async (id, updates) => {
-    const { businessId, transactions } = get();
-    if (!businessId) throw new Error("No business selected");
+    const { access, transactions } = get();
+    if (!access) throw new Error("No transaction access");
 
     const existing = transactions.find(t => t.id === id);
     if (!existing) throw new Error("Transaction not found");
@@ -139,22 +148,24 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       lastModifiedAt: new Date().toISOString()
     });
 
-    await updateDocument(`businesses/${businessId}/transactions`, id, finalUpdates);
+    await updateDocument(`businesses/${access.businessId}/transactions`, id, finalUpdates);
 
-    set({
-      transactions: transactions.map(t => t.id === id ? { ...t, ...finalUpdates } : t)
-    });
+    if (get().access === access) {
+      set((state) => ({
+        transactions: state.transactions.map(t => t.id === id ? { ...t, ...finalUpdates } : t)
+      }));
+    }
   },
 
   deleteTransaction: async (id) => {
-    const { businessId, transactions } = get();
-    if (!businessId) throw new Error("No business selected");
+    const { access } = get();
+    if (!access) throw new Error("No transaction access");
 
-    await deleteDocument(`businesses/${businessId}/transactions`, id);
+    await deleteDocument(`businesses/${access.businessId}/transactions`, id);
 
-    set({
-      transactions: transactions.filter(t => t.id !== id)
-    });
+    if (get().access === access) {
+      set((state) => ({ transactions: state.transactions.filter(t => t.id !== id) }));
+    }
   },
 
   convertPoToInvoice: async (poId) => {
