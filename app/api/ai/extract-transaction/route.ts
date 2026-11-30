@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { TRANSACTION_EXTRACTION_PROMPT } from '@/lib/ai/prompts';
 import { getAIApiKey } from '@/lib/ai/config';
+import { NVIDIA_CHAT_MODEL } from '@/lib/ai/reply';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ export async function POST(req: Request) {
 
 
     const payload = {
-      model: "meta/llama-3.2-11b-vision-instruct",
+      model: NVIDIA_CHAT_MODEL,
       messages: [
         {
           role: 'system',

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { PDFParse } from 'pdf-parse';
 import Tesseract from 'tesseract.js';
 import { getAIApiKey } from '@/lib/ai/config';
+import { NVIDIA_CHAT_MODEL } from '@/lib/ai/reply';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,7 +60,7 @@ Do NOT include markdown wrapping, code blocks, or extra text.`;
   }
 
   const payload = {
-    model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    model: NVIDIA_CHAT_MODEL,
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: `Extract details from this text:\n\n${text}` }

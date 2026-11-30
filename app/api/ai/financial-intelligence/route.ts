@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { FINANCIAL_INTELLIGENCE_PROMPT } from '@/lib/ai/prompts';
 import { getAIApiKey } from '@/lib/ai/config';
+import { NVIDIA_CHAT_MODEL } from '@/lib/ai/reply';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ export async function POST(req: Request) {
 
 
     const payload = {
-      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+      model: NVIDIA_CHAT_MODEL,
       messages: [
         { role: 'system', content: FINANCIAL_INTELLIGENCE_PROMPT },
         { role: 'user', content: "Here are the transactions:\n" + JSON.stringify(transactions) }
