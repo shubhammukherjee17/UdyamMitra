@@ -1,4 +1,4 @@
-import { Party } from '@/types';
+import type { Party } from '@/types';
 
 export type VCardNameFormat = 'original' | 'prefix_type' | 'suffix_type' | 'suffix_app' | 'custom';
 
@@ -111,7 +111,7 @@ export function generateVCard(party: Party, options: VCardExportOptions = {}): s
   if (options.includeGstinInNote !== false && party.gstin) {
     notes.push(`GSTIN: ${party.gstin}`);
   }
-  if (options.includeBalanceInNote !== false && typeof party.currentBalance === 'number') {
+  if (options.includeBalanceInNote !== false && party.balanceAvailable !== false && typeof party.currentBalance === 'number') {
     const balanceStatus = party.currentBalance > 0 ? 'To Pay' : party.currentBalance < 0 ? 'To Receive' : 'Settled';
     notes.push(`Balance: ₹${Math.abs(party.currentBalance).toFixed(2)} (${balanceStatus})`);
   }

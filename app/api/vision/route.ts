@@ -3,11 +3,23 @@ import { PDFParse } from 'pdf-parse';
 import Tesseract from 'tesseract.js';
 import { getAIApiKey } from '@/lib/ai/config';
 import { NVIDIA_CHAT_MODEL } from '@/lib/ai/reply';
+import { z } from 'zod';
+import { aiBusinessId, AiRequestError, requireAiRequest } from '@/lib/ai/workspaceRequest';
+import { requestNvidia } from '@/lib/ai/nvidia';
 
 export const dynamic = 'force-dynamic';
 
+const input = z.object({
+  businessId: aiBusinessId,
+  fileBase64: z.string().min(1).optional(),
+  imageBase64: z.string().min(1).optional(),
+  mode: z.enum(['document', 'item', 'bulk_items']).default('document'),
+}).strict().refine((value) => Boolean(value.fileBase64) !== Boolean(value.imageBase64));
+const permittedMime = /^(?:image\/(?:jpeg|png|webp|gif|bmp|tiff|heic|heif|avif)|application\/(?:pdf|csv|vnd\.ms-excel)|text\/(?:csv|plain))$/i;
+const maxPdfPages = 15;
 
 async function extractFromText(text: string, apiKey: string, mode: string = 'document'): Promise<string> {
+  if (text.length > 48_000) throw new AiRequestError(413, 'The document contains too much text for an AI scan.');
   let systemPrompt = '';
   if (mode === 'bulk_items') {
     systemPrompt = `You are an intelligent product catalog parser.
@@ -69,19 +81,11 @@ Do NOT include markdown wrapping, code blocks, or extra text.`;
     temperature: 0.1
   };
 
-  const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
-    },
-    body: JSON.stringify(payload)
-  });
+  const response = await requestNvidia(apiKey, payload);
 
   if (!response.ok) {
-    const errText = await response.text();
-    console.error("NVIDIA API Text Extraction Failed:", errText);
-    throw new Error('NVIDIA Text Extraction Failed');
+    console.warn('Document extraction provider returned', response.status);
+    throw new AiRequestError(502, 'The document extraction service could not complete the scan.');
   }
 
   const data = await response.json();
@@ -92,48 +96,50 @@ Do NOT include markdown wrapping, code blocks, or extra text.`;
 
 export async function POST(req: Request) {
   try {
-    const { fileBase64, imageBase64, mode } = await req.json();
-    const dataUrl = fileBase64 || imageBase64;
-    const scanMode = mode || 'document'; // 'document', 'item', or 'bulk_items'
-    
+    const { fileBase64, imageBase64, mode: scanMode } = await requireAiRequest(req, 'vision', input, ({ mode }) => ({
+      module: mode === 'document' ? 'purchases' : 'inventory',
+      level: 'edit',
+    }));
+    const dataUrl = fileBase64 ?? imageBase64 ?? '';
+    const comma = dataUrl.indexOf(',');
+    const mime = comma >= 0 ? /^data:([a-z\d./+-]+);base64$/i.exec(dataUrl.slice(0, comma))?.[1] : 'image/jpeg';
+    if (!mime || !permittedMime.test(mime)) throw new AiRequestError(415, 'Unsupported document type.');
+    const mimeType = mime.toLowerCase();
+    const base64Data = dataUrl.slice(comma + 1);
+    const unpadded = base64Data.replace(/={1,2}$/, '');
+    if (!unpadded || /[^a-z\d+/]/i.test(unpadded) || unpadded.length % 4 === 1 ||
+      (unpadded.length !== base64Data.length && base64Data.length % 4 !== 0)) {
+      throw new AiRequestError(400, 'The document data is not valid base64.');
+    }
     const apiKey = getAIApiKey();
     if (!apiKey) {
       return NextResponse.json({ error: 'AI Vision / OCR service unconfigured. Missing NVIDIA_API_KEY.' }, { status: 503 });
     }
-    if (!dataUrl) return NextResponse.json({ error: 'No image or document file data provided.' }, { status: 400 });
-
-
-    const base64Data = dataUrl.split(',')[1] || dataUrl;
-    const mimeType = dataUrl.match(/[^:]\w+\/[\w-+\d.]+(?=;|,)/)?.[0] || 'image/jpeg';
     const imageBuffer = Buffer.from(base64Data, 'base64');
 
     // 1. PDF Document Handler
-    if (mimeType === 'application/pdf' || dataUrl.startsWith('data:application/pdf')) {
+    if (mimeType === 'application/pdf') {
+      const parser = new PDFParse({ data: imageBuffer });
       try {
-        const parser = new PDFParse({ data: imageBuffer });
-        const pdfData = await parser.getText();
-        await parser.destroy();
+        const pdfData = await parser.getText({ first: maxPdfPages });
+        if (pdfData.total > maxPdfPages) throw new AiRequestError(413, 'Scan PDFs with 15 pages or fewer.');
 
         if (pdfData && pdfData.text && pdfData.text.trim().length > 10) {
           const resultText = await extractFromText(pdfData.text, apiKey, scanMode);
           return NextResponse.json({ result: resultText });
         }
       } catch (e: unknown) {
-        console.warn("PDF text parsing warning, falling back to OCR engine:", e);
+        if (e instanceof AiRequestError) throw e;
+        console.warn('PDF text parsing failed, falling back to OCR.');
+      } finally {
+        await parser.destroy();
       }
     }
 
     // 2. CSV / Plain Text Handler
     if (mimeType === 'text/csv' || mimeType.includes('csv') || mimeType === 'application/vnd.ms-excel' || mimeType.startsWith('text/')) {
-      try {
-        const textContent = imageBuffer.toString('utf-8');
-        const resultText = await extractFromText(textContent, apiKey, scanMode);
-        return NextResponse.json({ result: resultText });
-      } catch (e: unknown) {
-        console.error("CSV/Text Extraction Error:", e);
-        const errorMsg = e instanceof Error ? e.message : String(e);
-        return NextResponse.json({ error: `CSV Processing Failed: ${errorMsg}` }, { status: 500 });
-      }
+      const resultText = await extractFromText(imageBuffer.toString('utf-8'), apiKey, scanMode);
+      return NextResponse.json({ result: resultText });
     }
 
     // 3. Primary Method: NVIDIA Vision Multimodal API
@@ -165,14 +171,7 @@ export async function POST(req: Request) {
         temperature: 0.1
       };
 
-      const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify(payload)
-      });
+      const response = await requestNvidia(apiKey, payload);
 
       if (response.ok) {
         const data = await response.json();
@@ -185,8 +184,8 @@ export async function POST(req: Request) {
       } else {
         console.warn("NVIDIA Vision API status:", response.status, "Initiating Tesseract OCR fallback...");
       }
-    } catch (visionErr) {
-      console.warn("NVIDIA Vision API exception, initiating OCR fallback:", visionErr);
+    } catch {
+      console.warn('NVIDIA Vision request failed, falling back to OCR.');
     }
 
     // 4. Fallback Method: Tesseract OCR + NVIDIA Nemotron Structuring
@@ -197,12 +196,14 @@ export async function POST(req: Request) {
         return NextResponse.json({ result: resultText });
       }
     } catch (ocrErr) {
-      console.error("Tesseract OCR fallback failed:", ocrErr);
+      if (ocrErr instanceof AiRequestError) throw ocrErr;
+      console.warn('OCR fallback failed.');
     }
 
     return NextResponse.json({ error: 'Could not extract legible text from image/label. Please upload a clear document/photo.' }, { status: 422 });
 
   } catch (error) {
+    if (error instanceof AiRequestError) return error.toResponse();
     console.error("Vision API Route Error:", error);
     return NextResponse.json({ error: 'Internal Server Error while scanning document' }, { status: 500 });
   }

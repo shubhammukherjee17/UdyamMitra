@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { useStockSubmission } from '@/hooks/useStockSubmission';
+import { stockAt, type ItemDetails } from '@/lib/inventory/stock';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Item } from '@/types';
 import { ArrowLeft, Save, Percent, TrendingUp } from 'lucide-react';
@@ -13,7 +15,8 @@ const PRESET_MARGINS = [10, 15, 20, 25, 30, 40, 50];
 export default function EditInventoryItemPage() {
   const router = useRouter();
   const params = useParams();
-  const { items, godowns, updateItem, adjustStock, isLoading } = useMasterDataStore();
+  const { items, godowns, isLoading } = useMasterDataStore();
+  const { submitStock, saving } = useStockSubmission();
   const { addNotification } = useNotificationStore();
   const [initLoading, setInitLoading] = useState(true);
   const [isCustomPriceMode, setIsCustomPriceMode] = useState(false);
@@ -98,26 +101,9 @@ export default function EditInventoryItemPage() {
           salePercent: initialSalePercent ?? 20
         });
         
-        // Initialize stock values
-        const initialStock: { [godownId: string]: number } = {};
-        
-        if (godowns.length > 0) {
-          godowns.forEach(g => {
-            initialStock[g.id] = 0;
-          });
-          
-          if (item.stockByGodown) {
-            item.stockByGodown.forEach(s => {
-              initialStock[s.godownId] = s.quantity;
-            });
-          }
-          
-          const godownsStockSum = (item.stockByGodown || []).reduce((acc, s) => acc + s.quantity, 0);
-          initialStock[''] = item.currentStock - godownsStockSum;
-        } else {
-          initialStock[''] = item.currentStock;
-        }
-        
+        const initialStock = Object.fromEntries(
+          ['', ...godowns.map(({ id }) => id)].map((id) => [id, stockAt(item, id)]),
+        );
         setStockValues(initialStock);
         setOriginalStockValues(initialStock);
         setInitLoading(false);
@@ -129,44 +115,22 @@ export default function EditInventoryItemPage() {
   }, [isLoading, items, itemId, reset, router, addNotification, godowns]);
 
   const onSubmit = async (data: Omit<Item, 'id' | 'currentStock'>) => {
+    const details: ItemDetails = {
+      type: data.type, name: data.name, description: data.description, unit: data.unit,
+      purchasePrice: data.purchasePrice, salePrice: data.salePrice, salePercent: data.salePercent ?? 20,
+      taxRate: data.taxRate, lowStockAlertLimit: data.lowStockAlertLimit,
+    };
+    const counts = data.type === 'product'
+      ? Object.entries(stockValues)
+          .filter(([id, quantity]) => quantity !== originalStockValues[id])
+          .map(([godownId, quantity]) => ({ godownId, quantity }))
+      : [];
     try {
-      await updateItem(itemId, data);
-      
-      if (data.type === 'product') {
-        const adjustmentPromises: Promise<void>[] = [];
-        
-        Object.keys(stockValues).forEach(godownId => {
-          const originalQty = originalStockValues[godownId] ?? 0;
-          const newQty = stockValues[godownId] ?? 0;
-          const delta = newQty - originalQty;
-          
-          if (delta !== 0) {
-            const finalType = delta > 0 ? 'add' : 'reduce';
-            const finalQty = Math.abs(delta);
-            
-            adjustmentPromises.push(
-              adjustStock(
-                itemId,
-                finalType,
-                finalQty,
-                'Direct Edit (Item Details)',
-                'Stock updated via Edit Item page',
-                godownId || undefined
-              )
-            );
-          }
-        });
-        
-        if (adjustmentPromises.length > 0) {
-          await Promise.all(adjustmentPromises);
-        }
-      }
-      
+      if (!await submitStock({ kind: 'edit', itemId, details, counts })) return;
       addNotification('Item updated successfully', 'success');
       router.push('/inventory');
     } catch (error) {
-      console.error("Error saving item:", error);
-      addNotification("Failed to update item.", 'error');
+      addNotification(error instanceof Error ? error.message : 'Failed to update item.', 'error');
     }
   };
 
@@ -425,9 +389,9 @@ export default function EditInventoryItemPage() {
                             <label className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">{g.name} Stock</label>
                             <input
                               type="number"
-                              min="0"
+                              min="0" step="any"
                               value={stockValues[g.id] ?? 0}
-                              onChange={e => setStockValues(prev => ({ ...prev, [g.id]: parseInt(e.target.value) || 0 }))}
+                              onChange={e => setStockValues(prev => ({ ...prev, [g.id]: Number(e.target.value) }))}
                               className="w-full px-4 py-3 bg-[#0a0c0e] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium shadow-sm"
                             />
                           </div>
@@ -437,8 +401,9 @@ export default function EditInventoryItemPage() {
                           <input
                             type="number"
                             min="0"
+                            step="any"
                             value={stockValues[''] ?? 0}
-                            onChange={e => setStockValues(prev => ({ ...prev, '': parseInt(e.target.value) || 0 }))}
+                            onChange={e => setStockValues(prev => ({ ...prev, '': Number(e.target.value) }))}
                             className="w-full px-4 py-3 bg-[#0a0c0e] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium shadow-sm"
                           />
                         </div>
@@ -449,8 +414,9 @@ export default function EditInventoryItemPage() {
                         <input
                           type="number"
                           min="0"
+                          step="any"
                           value={stockValues[''] ?? 0}
-                          onChange={e => setStockValues(prev => ({ ...prev, '': parseInt(e.target.value) || 0 }))}
+                          onChange={e => setStockValues(prev => ({ ...prev, '': Number(e.target.value) }))}
                           className="w-full px-4 py-3 bg-[#0a0c0e] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium shadow-sm"
                         />
                       </div>
@@ -475,7 +441,7 @@ export default function EditInventoryItemPage() {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || saving}
               className="px-6 py-2.5 flex items-center gap-2 text-sm font-semibold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all shadow-sm active:scale-[0.98]"
             >
               <Save className="h-4 w-4" />

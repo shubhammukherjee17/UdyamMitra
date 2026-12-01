@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { 
   collection, 
-  getDocs, 
+  Timestamp,
   doc, 
   setDoc, 
   updateDoc, 
@@ -20,6 +20,7 @@ import {
   ModulePermissions,
   ROLE_PRESETS,
   ROLE_DESCRIPTIONS,
+  TEAM_INVITE_EMAIL,
   MODULE_LABELS,
   getDefaultPermissionsForRole,
   OWNER_PERMISSIONS
@@ -157,154 +158,94 @@ export default function TeamManagementPage() {
     }
   };
 
-  const handleSendInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!business?.id || !user) return;
+  const requestDelivery = async (inviteId: string, mode: 'send' | 'compose') => {
+    if (!business?.id || !user) throw new Error('Sign in to manage invitations.');
+    const token = await user.getIdToken();
+    const response = await fetch('/api/team/invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ businessId: business.id, inviteId, mode }),
+    });
+    const result = await response.json() as {
+      success: boolean; configured?: boolean; gmailComposeUrl?: string; loginUrl?: string; error?: string;
+    };
+    if (!response.ok && !result.gmailComposeUrl) throw new Error(result.error || 'Invitation delivery is unavailable.');
+    return result;
+  };
 
-    const normalizedEmail = inviteEmail.toLowerCase().trim();
-    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+  const showDeliveryResult = (email: string, result: Awaited<ReturnType<typeof requestDelivery>>) => {
+    if (result.success) {
+      showNotification('Invitation email sent to ' + email + '.', 'success');
+    } else {
+      setSmtpModalInfo({
+        isOpen: true, email, gmailComposeUrl: result.gmailComposeUrl,
+        reason: result.error || 'Open Gmail to send this invitation manually.',
+      });
+    }
+  };
+
+  const handleSendInvite = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!business?.id || !user || isSendingInvite) return;
+    const email = inviteEmail.toLowerCase().trim();
+    if (email.length > 254 || !TEAM_INVITE_EMAIL.test(email)) {
       showNotification('Please enter a valid email address.', 'error');
       return;
     }
-
-    // Check if already an active member
-    const existingMember = members.find((m) => m.email.toLowerCase() === normalizedEmail);
-    if (existingMember) {
-      showNotification(`User with email ${normalizedEmail} is already in the team roster.`, 'error');
+    if (members.some((member) => member.email.toLowerCase() === email)) {
+      showNotification('This account is already on the team roster.', 'error');
+      return;
+    }
+    if (invites.some((invite) => invite.id === email && invite.status === 'pending'
+      && invite.expiresAtUtc?.toMillis() && invite.expiresAtUtc.toMillis() > Date.now())) {
+      showNotification('A pending invitation already exists. Use the existing invitation to resend it.', 'error');
       return;
     }
 
     setIsSendingInvite(true);
+    let saved = false;
     try {
       const permissions = inviteRole === 'custom' ? customPermissions : getDefaultPermissionsForRole(inviteRole);
-      
-      // Calculate 7 days expiry
-      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-      const inviteRef = doc(collection(db, `businesses/${business.id}/invites`));
-      await setDoc(inviteRef, {
-        email: normalizedEmail,
-        role: inviteRole,
-        permissions,
-        invitedBy: user.uid,
-        businessId: business.id,
-        businessName: business.name,
-        createdAt: new Date().toISOString(),
-        expiresAt,
-        status: 'pending'
+      const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      await setDoc(doc(db, 'businesses', business.id, 'invites', email), {
+        email, role: inviteRole, permissions, invitedBy: user.uid, businessId: business.id,
+        businessName: business.name, createdAt: new Date().toISOString(),
+        expiresAt: expiry.toISOString(), expiresAtUtc: Timestamp.fromDate(expiry), status: 'pending',
       });
-
-      const roleMeta = ROLE_DESCRIPTIONS[inviteRole] || ROLE_DESCRIPTIONS.custom;
+      saved = true;
       setIsInviteModalOpen(false);
       setInviteEmail('');
       setInviteRole('billing_executive');
       setCustomPermissions(getDefaultPermissionsForRole('billing_executive'));
-
-      // Dispatch invitation email via API
-      try {
-        const currentOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
-        const res = await fetch('/api/team/invite', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: normalizedEmail,
-            roleTitle: roleMeta.title,
-            businessName: business.name,
-            inviterName: user.displayName || user.email || 'Business Owner',
-            appUrl: currentOrigin,
-          }),
-        });
-
-        const data = await res.json();
-        if (data.success) {
-          showNotification(`Invitation created & email sent to ${normalizedEmail}!`, 'success');
-        } else if (!data.configured) {
-          setSmtpModalInfo({
-            isOpen: true,
-            email: normalizedEmail,
-            gmailComposeUrl: data.gmailComposeUrl,
-            reason: 'SMTP email credentials are not yet configured in .env',
-          });
-          showNotification(`Invite recorded! Click "Open in Gmail" to dispatch invitation.`, 'error');
-        } else {
-          setSmtpModalInfo({
-            isOpen: true,
-            email: normalizedEmail,
-            gmailComposeUrl: data.gmailComposeUrl,
-            reason: data.message || data.error,
-          });
-          showNotification(`Invite recorded, but email failed: ${data.error || data.message}`, 'error');
-        }
-      } catch (err: unknown) {
-        console.warn('Email dispatch call failed:', err);
-        showNotification(`Invitation created for ${normalizedEmail}.`, 'success');
-      }
-    } catch (err: unknown) {
-      console.error('Error creating invite:', err);
-      showNotification((err as Error).message || 'Failed to create invite.', 'error');
+      showDeliveryResult(email, await requestDelivery(email, 'send'));
+    } catch (error: unknown) {
+      showNotification(saved
+        ? 'Invitation saved. ' + (error instanceof Error ? error.message : 'Email delivery is unavailable.')
+        : 'Could not save the invitation. Refresh the roster and try again.', 'error');
     } finally {
       setIsSendingInvite(false);
     }
   };
 
   const handleResendInviteEmail = async (invite: BusinessInvite) => {
-    if (!invite.email || !business?.name) return;
-    const inviteKey = invite.id || invite.email;
-    setResendingInviteId(inviteKey);
-
+    if (!invite.id) return;
+    setResendingInviteId(invite.id);
     try {
-      const roleMeta = ROLE_DESCRIPTIONS[invite.role] || ROLE_DESCRIPTIONS.custom;
-      const currentOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
-      const res = await fetch('/api/team/invite', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: invite.email,
-          roleTitle: roleMeta.title,
-          businessName: business.name,
-          inviterName: user?.displayName || user?.email || 'Business Owner',
-          appUrl: currentOrigin,
-        }),
-      });
-
-      const data = await res.json();
-      if (data.success) {
-        showNotification(`Invitation email successfully dispatched to ${invite.email}!`, 'success');
-      } else if (!data.configured) {
-        setSmtpModalInfo({
-          isOpen: true,
-          email: invite.email,
-          gmailComposeUrl: data.gmailComposeUrl,
-          reason: 'SMTP email credentials are not yet configured in .env',
-        });
-        showNotification('SMTP not set up in .env. Click "Open in Gmail" to send immediately.', 'error');
-      } else {
-        setSmtpModalInfo({
-          isOpen: true,
-          email: invite.email,
-          gmailComposeUrl: data.gmailComposeUrl,
-          reason: data.message || data.error,
-        });
-        showNotification(`Failed to deliver email: ${data.error || data.message}`, 'error');
-      }
-    } catch (err: any) {
-      showNotification(err.message || 'Error delivering email', 'error');
+      showDeliveryResult(invite.email, await requestDelivery(invite.id, 'send'));
+    } catch (error: unknown) {
+      showNotification(error instanceof Error ? error.message : 'Email delivery is unavailable.', 'error');
     } finally {
       setResendingInviteId(null);
     }
   };
 
-  const handleOpenInGmail = (invite: BusinessInvite) => {
-    const roleMeta = ROLE_DESCRIPTIONS[invite.role] || ROLE_DESCRIPTIONS.custom;
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://udyammitra.vercel.app';
-    const websiteUrl = origin;
-    const subject = `Invitation: Join ${business?.name || 'Our Business'} on UdyamMitra`;
-    const body = `Hello,\n\nYou have been invited by ${user?.displayName || user?.email || 'the owner'} to join the team for ${business?.name || 'our business'} on UdyamMitra as ${roleMeta.title}.\n\nTo accept and access your team workspace, open our website directly:\n${websiteUrl}\n\nSign in with your email (${invite.email}) to automatically activate your team permissions.\n\nWelcome aboard,\nUdyamMitra Team`;
-
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
-      invite.email
-    )}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    window.open(gmailUrl, '_blank');
+  const handleOpenInGmail = async (invite: BusinessInvite) => {
+    if (!invite.id) return;
+    try {
+      showDeliveryResult(invite.email, await requestDelivery(invite.id, 'compose'));
+    } catch (error: unknown) {
+      showNotification(error instanceof Error ? error.message : 'Could not prepare an invitation.', 'error');
+    }
   };
 
   const handleOpenEditModal = (member: BusinessMember) => {
@@ -391,13 +332,16 @@ export default function TeamManagementPage() {
     }
   };
 
-  const handleCopyInviteInstructions = (invite: BusinessInvite) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://udyammitra.vercel.app';
-    const text = `You've been invited to join ${business?.name || 'our business'} on UdyamMitra as ${invite.role.replace('_', ' ')}!\n\nPlease open our website directly at: ${origin}\nSign in with your email (${invite.email}) to automatically link your team access.`;
-    navigator.clipboard.writeText(text);
-    if (invite.id) {
+  const handleCopyInviteInstructions = async (invite: BusinessInvite) => {
+    if (!invite.id) return;
+    try {
+      const { loginUrl } = await requestDelivery(invite.id, 'compose');
+      if (!loginUrl) throw new Error('Invitation link is unavailable.');
+      await navigator.clipboard.writeText('Verify your invited email and sign in to UdyamMitra at ' + loginUrl);
       setCopiedInviteId(invite.id);
       setTimeout(() => setCopiedInviteId(null), 2500);
+    } catch (error: unknown) {
+      showNotification(error instanceof Error ? error.message : 'Could not copy the invitation.', 'error');
     }
   };
 
@@ -478,7 +422,7 @@ export default function TeamManagementPage() {
         <div className="text-xs text-zinc-400 space-y-1">
           <p className="font-semibold text-zinc-200">How Team Access Works</p>
           <p className="leading-relaxed">
-            Invite an employee using their Google or work email. When they sign in to UdyamMitra with that exact email address, they will automatically gain access to this business vault with the specific permissions assigned to their role.
+            Invite an employee using their Google or work email. They can accept by verifying that email address and signing in with it.
           </p>
         </div>
       </div>

@@ -2,28 +2,38 @@ import { NextResponse } from 'next/server';
 import { CHAT_ASSISTANT_PROMPT } from '@/lib/ai/prompts';
 import { getAIApiKey } from '@/lib/ai/config';
 import { nvidiaChatPayload, stripModelThinking } from '@/lib/ai/reply';
-import { processLocalQuery, BusinessContext } from '@/lib/ai/localChatEngine';
+import { processLocalQuery } from '@/lib/ai/localChatEngine';
+import { z } from 'zod';
+import { aiBusinessId, aiHistory, aiMessage, AiRequestError, requireAiRequest } from '@/lib/ai/workspaceRequest';
+import { requestNvidia } from '@/lib/ai/nvidia';
 
 export const dynamic = 'force-dynamic';
 
-interface ChatMessage {
-  role: 'model' | 'user' | string;
-  parts?: { text?: string }[];
-}
+const input = z.object({
+  businessId: aiBusinessId,
+  message: aiMessage,
+  history: aiHistory.max(4).optional(),
+  context: z.object({
+    totalParties: z.number().optional(),
+    totalTransactions: z.number().optional(),
+    totalReceivable: z.number().optional(),
+    totalPayable: z.number().optional(),
+    businessName: z.string().optional(),
+    parties: z.array(z.object({
+      name: z.string(), type: z.string(), currentBalance: z.number(),
+    })).max(150).optional(),
+    recentTransactions: z.array(z.object({
+      date: z.string(), type: z.string(), party: z.string(), amount: z.number(), status: z.string(),
+    })).max(15).optional(),
+    inventory: z.array(z.object({
+      name: z.string(), stock: z.number(), price: z.number(), lowStockAlertLimit: z.number().optional(),
+    })).max(150).optional(),
+  }).optional(),
+}).strict();
 
 export async function POST(req: Request) {
   try {
-    const { message, context, history, businessId } = (await req.json()) as {
-      message: string;
-      context?: BusinessContext;
-      history?: ChatMessage[];
-      businessId?: string | null;
-    };
-
-    const userMessage = String(message ?? '').trim();
-    if (!userMessage) {
-      return NextResponse.json({ reply: "Please ask a question about your balances, sales, inventory, or GST." });
-    }
+    const { message: userMessage, context, history } = await requireAiRequest(req, 'chat', input);
 
     // 1. FAST-PATH: Evaluate query locally against live business context
     // This gives instant (< 5ms), 100% accurate answers for dues, balances, sales, inventory, reminders & GST.
@@ -55,8 +65,8 @@ IMPORTANT INSTRUCTIONS:
     ];
 
     if (history && history.length > 0) {
-      history.slice(-4).forEach((msg: ChatMessage) => {
-        const raw = msg.parts?.[0]?.text || '';
+      history.forEach((msg) => {
+        const raw = msg.parts[0].text;
         const content = msg.role === 'model' ? stripModelThinking(raw) : raw.trim();
         if (!content) return;
         messages.push({
@@ -71,34 +81,19 @@ IMPORTANT INSTRUCTIONS:
       content: userMessage
     });
 
-    const headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
-    };
-
     const payload = nvidiaChatPayload(messages);
 
-    // Call remote API with 12s timeout to ensure prompt responsiveness
     let replyText = '';
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
-
-      const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-      clearTimeout(timer);
+      const response = await requestNvidia(apiKey, payload);
 
       if (response.ok) {
         const data = await response.json();
         const raw = data.choices?.[0]?.message?.content || '';
         replyText = stripModelThinking(raw);
       }
-    } catch (err: any) {
-      console.warn("Remote AI fetch timed out or failed; engaging intelligent fallback:", err?.message || err);
+    } catch {
+      console.warn('Chat provider request failed.');
     }
 
     // 3. INTELLIGENT FALLBACK: If remote model was slow or gave empty output
@@ -116,16 +111,15 @@ You can ask me:
 - *"Who owes me money?"* to review customer dues
 - *"What are my total sales?"* to see revenue summaries
 - *"Low stock alert"* to check inventory levels
-- *"Draft reminder for [Name]"* to generate a WhatsApp message
-
-_${!businessId ? 'Tip: Select or create a business profile in the dashboard to access full live ledger synchronization.' : ''}_`;
+- *"Draft reminder for [Name]"* to generate a WhatsApp message`;
     }
 
     return NextResponse.json({ reply: replyText });
-  } catch (error: any) {
+  } catch (error) {
+    if (error instanceof AiRequestError) return error.toResponse();
     console.error("Chat API Route Error:", error);
     return NextResponse.json({
-      reply: "Namaste! I am your UdyamMitra Assistant. How can I help you check your balances, analyze sales, or generate a payment reminder today?"
-    });
+      error: 'Workspace AI is temporarily unavailable.'
+    }, { status: 503 });
   }
 }

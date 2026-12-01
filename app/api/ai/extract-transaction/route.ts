@@ -2,20 +2,16 @@ import { NextResponse } from 'next/server';
 import { TRANSACTION_EXTRACTION_PROMPT } from '@/lib/ai/prompts';
 import { getAIApiKey } from '@/lib/ai/config';
 import { NVIDIA_CHAT_MODEL } from '@/lib/ai/reply';
+import { z } from 'zod';
+import { aiBusinessId, AiRequestError, requireAiRequest } from '@/lib/ai/workspaceRequest';
+import { requestNvidia } from '@/lib/ai/nvidia';
 
 export const dynamic = 'force-dynamic';
+const input = z.object({ businessId: aiBusinessId, text: z.string().trim().min(1).max(4_000) }).strict();
 
 export async function POST(req: Request) {
   try {
-    const { text, businessId } = await req.json();
-
-    if (!businessId) {
-      return NextResponse.json({ error: "Unauthorized Access" }, { status: 401 });
-    }
-
-    if (!text) {
-      return NextResponse.json({ error: "Missing text input" }, { status: 400 });
-    }
+    const { text } = await requireAiRequest(req, 'extract', input);
 
     const apiKey = getAIApiKey();
     if (!apiKey) {
@@ -39,19 +35,11 @@ export async function POST(req: Request) {
       max_tokens: 1024
     };
 
-    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify(payload)
-    });
+    const response = await requestNvidia(apiKey, payload);
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("NVIDIA API Error in extract-transaction:", errorText);
-      return NextResponse.json({ error: 'Failed to process AI request' }, { status: response.status });
+      console.warn('Transaction extraction provider returned', response.status);
+      return NextResponse.json({ error: 'Failed to process AI request' }, { status: 502 });
     }
 
     const data = await response.json();
@@ -63,13 +51,13 @@ export async function POST(req: Request) {
     let parsedData = {};
     try {
       parsedData = JSON.parse(replyText);
-    } catch(e) {
-      console.error("Failed to parse AI output:", replyText, e);
+    } catch {
       return NextResponse.json({ error: "Invalid JSON from AI" }, { status: 500 });
     }
 
     return NextResponse.json({ result: parsedData });
   } catch (error) {
+    if (error instanceof AiRequestError) return error.toResponse();
     console.error("Extract Transaction API Error:", error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }

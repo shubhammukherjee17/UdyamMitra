@@ -2,7 +2,7 @@
 
 ## 1. Local test workflow
 
-Use Node.js 24, npm, and Java 17. Start from the repository root with port 8080 available. The first emulator run downloads Firebase CLI 14.27.0 and its Firestore emulator.
+Use Node.js 24, npm, and Java 17. Start from the repository root with ports 8080 and 9099 available. The first emulator run downloads Firebase CLI 14.27.0 and its Firestore emulator.
 
 ```bash
 npm ci
@@ -14,6 +14,8 @@ Run either part separately when diagnosing a failure.
 ```bash
 npm test
 npm run test:rules
+npm run test:ai
+npm run test:auth
 ```
 
 `npm test` runs the top-level contact, clinic, chat, and security simulation suites. `npm run test:rules` uses the repository's Firestore rules via `@firebase/rules-unit-testing`.
@@ -48,6 +50,77 @@ firebase deploy --only firestore:rules --project PROJECT_ID
 
 [Firebase rules deployment guide](https://firebase.google.com/docs/rules/manage-deploy)
 
+### Invitation checks
+
+The [invitation rules suite](tests/firestore-rules/invitations.test.mjs) exercises verified recipient matching, owner-only creation, duplicate pending invites, expiry, revocation, atomic acceptance, and protection of existing members. Use local Firebase Auth and a loopback SMTP test server for end-to-end email delivery tests.
+
+1. With a verified owner account, open **Settings → Team**, add an employee and check the SMTP test inbox. Repeating an automated send within five minutes returns a cooldown. Test an SMTP failure and confirm the Gmail fallback and retry.
+2. Open the invitation's `/login?team=1` link in a separate session. Sign in or create an account with the invited email, verify that address, and continue. Confirm the assigned role. A new invite-only account should open the invited workspace without creating its own.
+3. Check that a different account, an unverified address, and an expired or canceled invitation cannot claim membership.
+
+Publish the updated app and [Firestore rules](firestore.rules) as a coordinated release. Pending invitations created before checkpoint 05 lack the server-checked expiry timestamp and need to be reissued. Existing team memberships keep their assigned access.
+
+### Cloud AI authorization checks
+
+`npm run test:ai` runs the five production route handlers against local Firebase Auth and Firestore in the demo project `demo-udyammitra-ai-test`. It replaces NVIDIA requests with stub responses and uses synthetic JSON, CSV, PDF, and image data. It checks anonymous and invalid credentials, disabled and revoked accounts, cross-workspace and role denials, authorized calls, oversized inputs, concurrent requests, and provider failures. [AI authorization suite](tests/ai-routes/authorization.test.mjs)
+
+Each account can make up to 24 requests in a one-minute window across workspaces. The per-route limits in that window are 12 for chat, 8 for tax and 8 for extraction, and 4 each for insights and vision. Requests beyond a limit return HTTP 429 with `Retry-After`. Chat, tax, extraction, and insights have JSON limits of 96, 48, 16, and 64 KiB respectively. Vision allows a 4 MiB JSON request, which fits a file just under 3 MiB after encoding. Scan PDFs with up to 15 pages.
+
+The rate-limit collection is server-only under the existing default-deny Firestore rules. Checkpoint 06 requires Firebase Admin credentials on the app server and no additional Firestore rules deployment. The stub suite verifies authorization and request handling. Real provider extraction quality remains part of the Cloud AI and OCR release checks.
+
+### Account recovery and onboarding checks
+
+`npm run test:auth` uses local Firebase Auth and Firestore in the demo project `demo-udyammitra-auth-test`. It covers email signup, mock Google sign-in and resumption, denied writes and retry, concurrent setup, legacy workspace recovery, cross-workspace access, and reset-link use. [Auth integration suite](tests/auth/onboarding.test.mjs)
+
+1. Sign up with an email, complete business details, and confirm the dashboard opens. Sign out and confirm the same account reopens the same workspace. Repeat with Google using the emulator popup.
+2. Reject the first Firestore setup commit. Confirm the account stays signed in, the submitted details remain visible, and completing setup again creates exactly one workspace. For a clinic workspace, check that the owner member, profile, and default clinic settings exist together.
+3. Open **Forgot Password?** from sign-in. Use the reset link printed by the Auth emulator to set a new password. Confirm the original password is rejected, the reset link is single-use, and the new password opens the same workspace. [Firebase Auth emulator guide](https://firebase.google.com/docs/emulator-suite/connect_auth)
+
+Publish the updated `firestore.rules` with the app release. The signup transaction needs the rules that allow the first owner membership and initial clinic settings to be created with a new workspace. The app domain must be on Firebase Auth's Authorized domains list for the reset link to return to sign-in. [Firestore rules](firestore.rules) · [Firebase email action settings](https://firebase.google.com/docs/auth/web/passing-state-in-email-actions)
+
+### Inventory adjustments and godown transfers
+
+`npm run test:rules` runs the stock transaction suite with competing writers, a denied movement write, and retries. The global pool is the total stock minus the quantities assigned to named godowns. Adjustments change the total and the selected location. Transfers change the two named godowns and preserve the total. [Stock movement tests](tests/firestore-rules/stock-movements.test.mjs)
+
+1. Add or reduce a fractional quantity in the global pool and in a godown. Confirm that reductions above the available quantity are rejected. Set an absolute quantity and compare the resulting stock and movement record.
+2. Transfer stock between two godowns. In another session, reduce the same source while the transfer is pending. Confirm that committed requests fit within the source stock and that the overall total reconciles.
+3. Reject a movement write and confirm that stock and history both stay unchanged. Retry the same request and confirm one movement. If the first commit succeeds but the response is lost, retry an unchanged form and confirm it records no duplicate.
+4. Edit quantities for more than one location on the item details page. Reload and compare the saved counts to the movement records.
+
+Publish the updated [Firestore rules](firestore.rules) with the app release. Checkpoint 08 adds inventory-editor access to immutable request receipts in `stock_operations`.
+
+### Sales invoice posting
+
+`npm run test:auth` exercises the sales invoice API with local Auth and Firestore. Test a sales editor who has inventory view access, a sales viewer, and a user from another workspace. Verify that an invalid invoice, insufficient stock, or a rejected write leaves both the invoice and stock unchanged. Retry in the same form and confirm that there is exactly one invoice and one set of stock movements. [Sales invoice tests](tests/auth/sales-invoice.test.mjs)
+
+Confirm that discounts reduce the taxable amount and that the preview and saved invoice round line amounts and tax to two decimal places before summing. Include a service line and repeat a product on two lines. The service leaves stock unchanged, and the product quantities combine. Stock comes from the global pool first, then from existing godowns in document ID order. Editing a posted, unpaid invoice applies only the stock difference. Older invoices whose original deductions cannot be verified keep their existing item quantities.
+
+Release the updated app with [Firestore rules](firestore.rules) and Firebase Admin credentials on the server. Direct Firestore invoice creation and financial edits are blocked so they cannot bypass stock posting. Record invoice payments through the app.
+
+If the default production build fails while resolving Google Fonts in Turbopack, run `npm run build -- --webpack`. Checkpoint 09 passed the production build with that command.
+
+### Invoice payments
+
+`npm run test:auth` verifies initial, partial, and final collections, overpayments, concurrent submissions, rollback, and repeat requests. The payment API uses the current invoice balance and records amounts to the paisa. The invoice update and its linked receipt commit together. [Invoice and payment tests](tests/auth/sales-invoice.test.mjs)
+
+1. Create an invoice with an initial amount received. Verify the linked receipt and the remaining balance.
+2. Open the payment form as a sales editor and submit a partial collection. Repeat with a failed request and a retry after a committed response is lost. Confirm there is one receipt per successful collection.
+3. Reload the invoice, pay the displayed balance, and reload again. Confirm zero due and a disabled payment button. Check that overpayments and requests by a sales viewer or an unrelated user are rejected.
+
+Initial receipts use the invoice date for a new invoice. Collections recorded later use the posting date. The cash inflow report counts linked receipts on their own dates and retains the portion recorded on legacy invoices with no corresponding receipt.
+
+Release the updated rules with the app. The rules block direct invoice balance changes and direct writes to linked sales receipts. [Firestore rules](firestore.rules)
+
+### Customer and supplier balances
+
+`npm test` checks signed balances, linked and legacy payments, aging buckets, date-filtered statements, read scopes, and contact exports. `npm run test:auth` checks the customer credit limit against posted ledger history and competing invoice requests. [Ledger fixtures](tests/party-balances.test.mjs) · [Invoice API tests](tests/auth/sales-invoice.test.mjs)
+
+1. Open a workspace with a customer and a supplier who have opening balances and posted documents. Verify that Parties, Dashboard, and both aging reports agree. In a separate role with sales access only, confirm supplier balances are unavailable.
+2. Post an invoice with an initial payment. Record a later payment, then reload. Compare the customer balance in Parties and Dashboard with receivables aging, the party ledger, and the exported amounts.
+3. Filter the party ledger to a period after the first invoice. Verify the opening row carries prior activity and the closing amount equals that opening balance plus the period entries. Export the statement and compare its closing amount.
+
+Negative balances are amounts to receive and positive balances are amounts to pay. The ledger counts linked receipts on their recorded dates and uses the unlinked portion of older paid totals on the invoice or bill date. Drafts, cancelled documents, estimates, and purchase orders carry no balance. Aging applies linked payments to their document first, then offsets the oldest open amounts with other credits. The app derives balances from the current workspace's permitted transactions and requires no Firestore rules update for this checkpoint.
+
 ---
 
 ## 2. Manual QA Verification Checklist
@@ -77,9 +150,9 @@ Follow this checklist using two different browser sessions (e.g., standard brows
   8. Verify the email appears in the **Pending Invitations** section with status `Pending Sign-In`.
 
 - [ ] **Step 2: Employee Signs In & Auto-Claims Membership**
-  1. In a separate / incognito browser window, navigate to `/login` or `/signup`.
-  2. Sign in with the invited email address (`employee@example.com`).
-  3. Notice that `useAuth` automatically discovers the pending invite in `collectionGroup('invites')`, creates their active `members` record, and switches their active vault to the owner's business.
+  1. In a separate browser session, open the link ending in `/login?team=1`.
+  2. Sign in or create an account with the exact invited email address. Verify that address if prompted.
+  3. Confirm the invite is accepted and the assigned membership appears. An existing user can select the invited workspace in Settings.
   4. Confirm that only permitted navigation items are visible:
      - **Visible**: Home, Sales, Parties, Items (Inventory in read-only).
      - **Hidden**: Purchases, Orders, Expenses, Clinic Workspace, Reports, Banking, Settings.
@@ -122,3 +195,30 @@ Follow this checklist using two different browser sessions (e.g., standard brows
 - [ ] **Step 8: Single-Owner Business Backward Compatibility**
   1. Log into an older or newly created business account with no `members` subcollection.
   2. Confirm the owner retains 100% full access to Sales, Purchases, Inventory, Banking, and Settings without errors.
+
+## Purchase bills and stock receipt
+
+1. Sign in as a purchase editor and post a bill with a product, a service, a named custom line, and an initial payment. Check the bill detail, supplier balance, and inventory from a fresh sign-in. The product quantity should increase in the global pool with one linked stock movement per product. Service and custom lines leave inventory alone.
+2. Post an unpaid bill. Open it from Purchases, increase a product quantity, then reopen the bill and reduce it. Check that the changes use only the difference and that a reduction exceeding the global pool is rejected.
+3. Open the form for the same bill in two sessions. After saving one edit, verify that a submission using the older revision is rejected. Simulate a failed save and a lost response after a commit. Retrying the same submission should leave one bill and one set of stock and payment records.
+4. Review an imported receipt draft. Verify that it stays out of posted totals until saved. In a cash-flow report, verify that each linked payment is counted on its payment date.
+
+Release the app and [Firestore rules](firestore.rules) together. Updated rules restrict direct purchase writes to unpaid drafts and reserve posted purchase bills and linked payment records for the server. The deployed app needs Firebase Admin access for this endpoint. On earlier bills with no verifiable receipt history, financial edits can preserve tracked quantities without receiving them again.
+
+## Purchase order conversion
+
+1. As a purchase editor, open Orders and convert a sent purchase order. Verify the bill carries the vendor, items, and full quantities and that you can adjust bill rates and enter an initial payment.
+2. Save and reload in a second session. The order should show Fully billed and link to its bill. The bill should link back to Orders and the inventory should show the received product quantities once.
+3. Simulate a failed write and a lost response after commit. Retrying the same submission, or converting from a stale tab with a fresh request, must open the original bill without receiving stock or recording a payment again.
+4. For an older order with one posted bill carrying its order link, conversion repairs the missing order link without changing stock or payments. If there is one unposted linked draft, conversion can post it once. Conflicting links require review.
+
+Release the app and [Firestore rules](firestore.rules) together. Only the server may set order conversion state and links. Converted bills cover the full order. Partial fulfillment is tracked in checkpoint 33.
+
+## Expense posting
+
+1. As an expense editor, post a normal expense and verify the category, amount, and payment method after reload. Confirm stock is unchanged. Check that a viewer can read categories and expenses without editing them.
+2. With expense and inventory edit access, record damaged stock in the global pool or a named godown. Verify the server uses the purchase price and records the location, stock movement, and non-cash expense together.
+3. Simulate a failed stock write and a lost response after commit. Retry and check that one expense and one stock deduction remain. Attempt removal with an expense editor who lacks inventory edit access, then with an authorized editor. Stock is restored once to the original location.
+4. Verify that bulk removal checks the whole selection before changing expense or stock records. Older inventory losses without a verifiable movement require manual reconciliation. Missing products or locations also prevent automatic reversal.
+
+Release the app with the updated [Firestore rules](firestore.rules). Expense documents and expense-linked stock movements are written by the server. Category management retains expense-edit permissions. Receipt attachments are tracked in checkpoint 35.

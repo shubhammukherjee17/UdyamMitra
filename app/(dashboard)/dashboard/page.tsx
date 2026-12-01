@@ -15,7 +15,8 @@ import {
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AreaChart, Area, PieChart, Pie, Cell, BarChart, Bar, Legend, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { usePartyBalances } from '@/hooks/usePartyBalances';
+import { isPostedTransaction, partyBalanceTotals } from '@/lib/parties/ledger';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useBankStore } from '@/store/useBankStore';
 import { format, isSameDay, startOfMonth, endOfMonth, isWithinInterval, subMonths } from 'date-fns';
@@ -24,8 +25,9 @@ type IncomeTimeframe = 'this_month' | 'month_select' | 'all_time';
 
 export default function DashboardPage() {
   const { user, profile, logout } = useAuth();
-  const { parties } = useMasterDataStore();
-  const { transactions } = useTransactionStore();
+  const { parties, salesAvailable, purchasesAvailable } = usePartyBalances();
+  const { transactions: records } = useTransactionStore();
+  const transactions = useMemo(() => records.filter((row) => row.type !== 'purchase_invoice' || isPostedTransaction(row)), [records]);
   const { accounts } = useBankStore();
 
   const [timeframe, setTimeframe] = useState<IncomeTimeframe>('this_month');
@@ -67,12 +69,7 @@ export default function DashboardPage() {
 
     // 1. Net Working Capital (Available Cash/Bank + Receivables - Payables)
     const totalBankCash = accounts.reduce((sum, a) => sum + a.currentBalance, 0);
-    const totalReceivables = parties
-      .filter(p => p.type === 'customer' && p.currentBalance < 0)
-      .reduce((sum, p) => sum + Math.abs(p.currentBalance), 0);
-    const totalPayables = parties
-      .filter(p => p.type === 'vendor' && p.currentBalance > 0)
-      .reduce((sum, p) => sum + p.currentBalance, 0);
+    const { totalReceivables, totalPayables } = partyBalanceTotals(parties);
 
     const netWorkingCapital = totalBankCash + totalReceivables - totalPayables;
 
@@ -378,12 +375,14 @@ export default function DashboardPage() {
                 <span className="text-[9px] font-mono text-[#54D68C] bg-[#33D17A]/10 px-2 py-0.5 rounded border border-[#33D17A]/20">Cash + Receivables - Payables</span>
               </div>
               <h2 className="text-2xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white flex items-center tabular-nums overflow-hidden max-w-full truncate">
-                <span>₹</span><NumberFlow value={netWorkingCapital} format={{ notation: 'standard', maximumFractionDigits: 2 }} />
+                {salesAvailable && purchasesAvailable
+                  ? <><span>₹</span><NumberFlow value={netWorkingCapital} format={{ notation: 'standard', maximumFractionDigits: 2 }} /></>
+                  : '—'}
               </h2>
               <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-[#9A9C97] pt-1">
                 <span>Liquid: <strong className="text-white">₹{totalBankCash.toFixed(2)}</strong></span>
-                <span>Receivables: <strong className="text-[#54D68C]">₹{totalReceivables.toFixed(2)}</strong></span>
-                <span>Payables: <strong className="text-orange-400">₹{totalPayables.toFixed(2)}</strong></span>
+                <span>Receivables: <strong className="text-[#54D68C]">{salesAvailable ? `₹${totalReceivables.toFixed(2)}` : '—'}</strong></span>
+                <span>Payables: <strong className="text-orange-400">{purchasesAvailable ? `₹${totalPayables.toFixed(2)}` : '—'}</strong></span>
               </div>
             </div>
             <div className="w-10 h-10 rounded-xl bg-white/[0.03] border border-white/[0.08] flex items-center justify-center z-10">

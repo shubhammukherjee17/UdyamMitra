@@ -1,290 +1,146 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { 
-  ShieldCheck, 
-  ChevronDown, 
-  ArrowRight, 
-  Lock, 
-  MapPin, 
-  Building2, 
-  Check, 
-  Loader2, 
-  CheckCircle2, 
+import {
+  ShieldCheck,
+  ChevronDown,
+  ArrowRight,
+  Lock,
+  MapPin,
+  Building2,
+  Check,
+  Loader2,
+  CheckCircle2,
   AlertCircle,
-  Sparkles
+  Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
-import { 
-  createUserWithEmailAndPassword, 
-  updateProfile, 
-  GoogleAuthProvider, 
-  signInWithPopup, 
-  signOut,
-  User 
-} from 'firebase/auth';
-import { auth } from '@/lib/firebase/config';
-import { setDocument, addDocument, getDocument } from '@/lib/firebase/firestore';
+import { createUserWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { auth, db } from '@/lib/firebase/config';
+import { completeInitialWorkspace, type InitialWorkspaceInput } from '@/lib/firebase/onboarding';
 import { useAuth } from '@/hooks/useAuth';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { UserProfile } from '@/types';
+
+type SignupDraft = InitialWorkspaceInput & { email: string; password: string };
 
 export default function SignUpPage() {
   const router = useRouter();
-  const { user: currentAuthUser, profile, refreshProfile } = useAuth();
+  const { user, profile, business, loading: sessionLoading, refreshProfile, logout } = useAuth();
 
-  const [step, setStep] = useState(1);
-  const [formData, setFormData] = useState({
-    businessName: '',
-    industry: '',
-    gstin: '',
-    adminName: '',
-    phone: '',
-    email: '',
-    password: ''
-  });
-
+  const [requestedStep, setStep] = useState(1);
+  const [draft, setFormData] = useState<Partial<SignupDraft>>({});
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
-  const [googleAuthUser, setGoogleAuthUser] = useState<User | null>(null);
+  const saving = useRef(false);
 
-  // Check existing session on mount
+  const step = user ? Math.min(requestedStep, 2) : requestedStep;
+  const signedInWithGoogle = user?.providerData.some(({ providerId }) => providerId === 'google.com');
+  const complete = Boolean(profile?.currentBusinessId && profile.onboardingCompleted !== false);
+  const ownedWorkspace = business && user?.uid === business.ownerId ? business : null;
+  const formData: SignupDraft = {
+    businessName: draft.businessName ?? ownedWorkspace?.name ?? '',
+    industry: draft.industry ?? ownedWorkspace?.industry ?? '',
+    gstin: draft.gstin ?? ownedWorkspace?.gstin ?? '',
+    adminName: draft.adminName ?? profile?.name ?? user?.displayName ?? '',
+    phone: draft.phone ?? profile?.phone ?? ownedWorkspace?.phone ?? '',
+    email: user?.email ?? draft.email ?? '',
+    password: draft.password ?? '',
+  };
+
   useEffect(() => {
-    if (profile?.currentBusinessId) {
-      router.push('/dashboard');
-      return;
-    }
-
-    const activeUser = googleAuthUser || currentAuthUser || auth.currentUser;
-    if (activeUser && !profile?.currentBusinessId) {
-      setGoogleAuthUser(activeUser);
-      setFormData(prev => ({
-        ...prev,
-        email: activeUser.email || prev.email,
-        adminName: prev.adminName || activeUser.displayName || ''
-      }));
-    }
-  }, [currentAuthUser, profile, router, googleAuthUser]);
+    if (!sessionLoading && complete) router.replace('/dashboard');
+  }, [complete, router, sessionLoading]);
 
   const handleNext = () => {
     setError('');
     setStep(step + 1);
   };
 
-  // Google Sign-Up Handler
   const handleGoogleSignUp = async () => {
     setGoogleLoading(true);
     setError('');
-
     try {
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const user = result.user;
-
-      // Check if user already exists with an established business profile
-      const existingProfile = await getDocument<UserProfile>('users', user.uid);
-      if (existingProfile && existingProfile.currentBusinessId) {
-        await refreshProfile();
-        router.push('/dashboard');
-        return;
-      }
-
-      // User needs to provide business details
-      setGoogleAuthUser(user);
-      setFormData(prev => ({
-        ...prev,
-        email: user.email || prev.email,
-        adminName: prev.adminName || user.displayName || ''
-      }));
-
-      // If business details were already typed on Step 1, advance to Step 2
-      if (formData.businessName && formData.industry) {
-        setStep(2);
-      }
-    } catch (err: unknown) {
-      const message = (err as Error).message || 'Failed to sign up with Google';
-      if (!message.includes('popup-closed-by-user')) {
-        setError(message);
+      await signInWithPopup(auth, new GoogleAuthProvider());
+      if (formData.businessName.trim() && formData.industry) setStep(2);
+    } catch (error) {
+      if ((error as { code?: string })?.code !== 'auth/popup-closed-by-user') {
+        setError('Google sign-in could not be completed. Please try again.');
       }
     } finally {
       setGoogleLoading(false);
     }
   };
 
-  // Switch or disconnect Google account
   const handleSwitchAccount = async () => {
+    setError('');
     try {
-      await signOut(auth);
-      setGoogleAuthUser(null);
-      setFormData(prev => ({
-        ...prev,
-        email: '',
-        adminName: ''
-      }));
+      await logout();
+      setFormData({});
       setStep(1);
-    } catch (err) {
-      console.error('Error signing out:', err);
+    } catch {
+      setError('Could not sign out. Please try again.');
     }
   };
 
-  // Google User Registration Completion
-  const handleCompleteGoogleRegistration = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!googleAuthUser) return;
-
-    if (!formData.businessName || !formData.industry) {
+  const handleCompleteSetup = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving.current || sessionLoading || complete) return;
+    if (!formData.businessName.trim() || !formData.industry) {
       setError('Please provide your business name and industry type.');
       setStep(1);
       return;
     }
-    if (!formData.adminName || !formData.phone) {
+    if (!formData.adminName.trim() || !formData.phone.trim()) {
       setError('Please provide your full name and contact phone number.');
+      setStep(2);
       return;
     }
 
+    saving.current = true;
     setLoading(true);
     setError('');
-
+    let account = auth.currentUser;
     try {
-      const user = googleAuthUser;
-
-      if (formData.adminName && formData.adminName !== user.displayName) {
-        try {
-          await updateProfile(user, { displayName: formData.adminName });
-        } catch (e) {
-          console.warn('Could not update display name:', e);
-        }
+      if (!account) {
+        const credential = await createUserWithEmailAndPassword(auth, formData.email.trim(), formData.password);
+        account = credential.user;
+        setFormData({ ...formData, password: '' });
+        setStep(2);
       }
-
-      // 1. Create Business
-      const businessId = await addDocument('businesses', {
-        name: formData.businessName.trim(),
-        industry: formData.industry,
-        gstin: formData.gstin ? formData.gstin.toUpperCase().trim() : '',
-        phone: formData.phone.trim(),
-        email: user.email || formData.email,
-        address: '',
-        upiId: '',
-        ownerId: user.uid,
-        createdAt: new Date().toISOString()
-      });
-
-      // 2. Create / Update User Profile
-      await setDocument('users', user.uid, {
-        id: user.uid,
-        name: formData.adminName.trim() || user.displayName || 'Business Owner',
-        email: user.email || formData.email,
-        phone: formData.phone.trim(),
-        currentBusinessId: businessId,
-        businesses: [{ businessId, role: 'owner' }],
-        plan: 'free',
-        trialExpiresAt: Date.now() + 30 * 86400000,
-        onboardingCompleted: true
-      });
-
-      // 3. Auto-configure clinic settings if applicable
-      const isClinicIndustry = ['clinic', 'hospital', 'healthcare', 'polyclinic', 'pharmacy'].includes(
-        formData.industry.toLowerCase().trim()
-      );
-
-      if (isClinicIndustry) {
-        await setDocument(`businesses/${businessId}/clinic_settings`, 'general', {
-          clinicName: formData.businessName.trim(),
-          doctorInCharge: formData.adminName.trim() || user.displayName || '',
-          tagline: '',
-          regNumber: '',
-          address: '',
-          phone: formData.phone.trim(),
-          email: user.email || formData.email,
-          gstin: formData.gstin ? formData.gstin.toUpperCase().trim() : '',
-          billPrefix: 'CLN',
-          defaultTaxRate: 0,
-          upiId: '',
-          termsAndConditions: '1. Please retain this bill for all insurance and tax purposes.\n2. Consultations valid for 7 days for review without extra fees.\n3. Pharmacy goods once sold cannot be returned without original batch seal.',
-          activeRole: 'Owner/Admin'
-        });
+      if (auth.currentUser !== account) return;
+      const { completedNow } = await completeInitialWorkspace(db, account, formData);
+      const name = formData.adminName.trim();
+      if (completedNow && auth.currentUser === account && account.displayName !== name) {
+        await updateProfile(account, { displayName: name }).catch(() => {});
       }
-
-      await refreshProfile();
-      router.push('/dashboard');
-    } catch (err: unknown) {
-      console.error(err);
-      setError((err as Error).message || 'Failed to complete registration.');
+      if (auth.currentUser === account) await refreshProfile();
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (account) {
+        setError('Your account is signed in. Workspace setup could not be saved. Try completing setup again.');
+      } else if (code === 'auth/email-already-in-use') {
+        setError('Sign in with this email to resume setup or open your existing workspace.');
+      } else if (code === 'auth/weak-password' || code === 'auth/password-does-not-meet-requirements') {
+        setError('Choose a stronger password and try again.');
+      } else {
+        setError('Could not create your account. Please check your details and try again.');
+      }
     } finally {
+      saving.current = false;
       setLoading(false);
     }
   };
 
-  // Standard Email/Password Registration
-  const handleEmailRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-
-    try {
-      const { user } = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
-      await updateProfile(user, { displayName: formData.adminName });
-
-      // Create Business
-      const businessId = await addDocument('businesses', {
-        name: formData.businessName.trim(),
-        industry: formData.industry,
-        gstin: formData.gstin ? formData.gstin.toUpperCase().trim() : '',
-        phone: formData.phone.trim(),
-        email: formData.email,
-        address: '',
-        upiId: '',
-        ownerId: user.uid,
-        createdAt: new Date().toISOString()
-      });
-
-      // Create User Profile linked to Business
-      await setDocument('users', user.uid, {
-        id: user.uid,
-        name: formData.adminName.trim(),
-        email: formData.email,
-        phone: formData.phone.trim(),
-        currentBusinessId: businessId,
-        businesses: [{ businessId, role: 'owner' }],
-        plan: 'free',
-        trialExpiresAt: Date.now() + 30 * 86400000,
-        onboardingCompleted: true
-      });
-
-      // Clinic auto-configure if healthcare practice
-      const isClinicIndustry = ['clinic', 'hospital', 'healthcare', 'polyclinic', 'pharmacy'].includes(
-        formData.industry.toLowerCase().trim()
-      );
-
-      if (isClinicIndustry) {
-        await setDocument(`businesses/${businessId}/clinic_settings`, 'general', {
-          clinicName: formData.businessName.trim(),
-          doctorInCharge: formData.adminName.trim(),
-          tagline: '',
-          regNumber: '',
-          address: '',
-          phone: formData.phone.trim(),
-          email: formData.email,
-          gstin: formData.gstin ? formData.gstin.toUpperCase().trim() : '',
-          billPrefix: 'CLN',
-          defaultTaxRate: 0,
-          upiId: '',
-          termsAndConditions: '1. Please retain this bill for all insurance and tax purposes.\n2. Consultations valid for 7 days for review without extra fees.\n3. Pharmacy goods once sold cannot be returned without original batch seal.',
-          activeRole: 'Owner/Admin'
-        });
-      }
-
-      await refreshProfile();
-      router.push('/dashboard');
-    } catch (err: unknown) {
-      console.error(err);
-      setError((err as Error).message || 'Failed to register.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  if (sessionLoading || complete) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a] text-emerald-400" role="status">
+        <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" />
+        <span className="sr-only">Loading your account</span>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col lg:flex-row min-h-screen bg-[#0a0a0a] text-white font-sans selection:bg-emerald-500/30 selection:text-emerald-200">
@@ -328,7 +184,7 @@ export default function SignUpPage() {
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 border-4 border-[#111] transition-colors duration-300 ${
                   step >= 2 ? 'bg-emerald-500 text-zinc-950 shadow-sm relative z-10' : 'bg-zinc-800 text-zinc-500 relative z-10'
                 }`}>
-                  {step > 2 || (googleAuthUser && step >= 2) ? <Check className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+                  {step > 2 || (user && step >= 2) ? <Check className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
                 </div>
                 <div className={`${step === 2 ? 'opacity-100' : 'opacity-40'} pt-1 transition-opacity`}>
                   <p className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase mb-1">STEP 02</p>
@@ -339,17 +195,17 @@ export default function SignUpPage() {
                 </div>
               </div>
 
-              {/* Step 3: Different for Google vs Email */}
-              {googleAuthUser ? (
+              {/* Step 3: Existing session or email credentials */}
+              {user ? (
                 <div className="flex gap-6 relative">
                   <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 border-4 border-[#111] bg-emerald-500 text-zinc-950 shadow-sm relative z-10">
                     <Check className="w-4 h-4" />
                   </div>
                   <div className="pt-1 opacity-100">
                     <p className="text-[10px] font-bold tracking-widest text-emerald-400 uppercase mb-1">AUTHENTICATED</p>
-                    <h3 className="font-bold text-white text-lg mb-1">Google Account</h3>
+                    <h3 className="font-bold text-white text-lg mb-1">Signed-in account</h3>
                     <p className="text-sm text-zinc-400 font-medium leading-relaxed truncate max-w-[200px]">
-                      {googleAuthUser.email}
+                      {user.email}
                     </p>
                   </div>
                 </div>
@@ -397,44 +253,44 @@ export default function SignUpPage() {
 
             {/* Error Message Notification */}
             {error && (
-              <div className="bg-red-500/10 text-red-400 p-4 rounded-xl text-sm font-medium border border-red-500/20 mb-6 flex items-start gap-3 animate-in fade-in duration-300">
+              <div role="alert" className="bg-red-500/10 text-red-400 p-4 rounded-xl text-sm font-medium border border-red-500/20 mb-6 flex items-start gap-3 animate-in fade-in duration-300">
                 <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-400" />
                 <div className="flex-1">{error}</div>
               </div>
             )}
 
-            {/* Google Verified Account Card (When logged in via Google) */}
-            {googleAuthUser && (
+            {/* {signedInWithGoogle ? 'Google' : 'Signed in'} Account Card (When logged in via Google) */}
+            {user && (
               <div className="p-4 bg-[#141414] border border-emerald-500/30 rounded-2xl mb-8 flex items-center justify-between shadow-lg shadow-emerald-950/20 backdrop-blur-sm animate-in fade-in slide-in-from-top-2 duration-400">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/20 to-emerald-600/10 border border-emerald-500/30 flex items-center justify-center overflow-hidden shrink-0">
-                    {googleAuthUser.photoURL ? (
+                    {user.photoURL ? (
                       <img 
-                        src={googleAuthUser.photoURL} 
-                        alt={googleAuthUser.displayName || 'Google user'} 
+                        src={user.photoURL}
+                        alt={user.displayName || 'Account avatar'}
                         className="w-full h-full object-cover" 
                       />
                     ) : (
                       <span className="text-emerald-400 font-bold text-sm">
-                        {googleAuthUser.displayName?.charAt(0) || googleAuthUser.email?.charAt(0) || 'G'}
+                        {user.displayName?.charAt(0) || user.email?.charAt(0) || 'U'}
                       </span>
                     )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-bold text-white truncate">
-                        {googleAuthUser.displayName || 'Google Account'}
+                        {user.displayName || 'Signed-in account'}
                       </p>
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
-                        <CheckCircle2 className="w-3 h-3" /> Google Verified
+                        <CheckCircle2 className="w-3 h-3" /> {signedInWithGoogle ? 'Google' : 'Signed in'}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-400 truncate">{googleAuthUser.email}</p>
+                    <p className="text-xs text-zinc-400 truncate">{user.email}</p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={handleSwitchAccount}
+                  onClick={handleSwitchAccount} disabled={loading}
                   className="text-xs font-semibold text-zinc-400 hover:text-white px-3 py-1.5 rounded-lg hover:bg-zinc-800 transition-colors shrink-0 ml-2"
                 >
                   Change
@@ -449,24 +305,24 @@ export default function SignUpPage() {
               <div className="animate-in fade-in slide-in-from-right-4 duration-500">
                 <div className="flex items-center gap-2 mb-2">
                   <span className="text-xs font-bold tracking-widest text-emerald-400 uppercase bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                    Step 1 of {googleAuthUser ? '2' : '3'}
+                    Step 1 of {user ? '2' : '3'}
                   </span>
-                  {googleAuthUser && (
+                  {user && (
                     <span className="text-xs text-zinc-500 font-medium">Business Configuration</span>
                   )}
                 </div>
 
                 <h1 className="text-3xl lg:text-4xl font-bold tracking-tight text-white mb-3">
-                  {googleAuthUser ? 'Tell us about your business' : 'Create your business account'}
+                  {user ? 'Tell us about your business' : 'Create your business account'}
                 </h1>
                 <p className="text-zinc-400 font-medium text-base leading-relaxed mb-8">
-                  {googleAuthUser 
+                  {user
                     ? "Let's configure your business details to customize your invoices, tax calculations, and dashboard experience."
                     : "Sign up with Google for 1-click access, or register with your email address."}
                 </p>
 
-                {/* Google Sign-Up Quick Action (Only show if not already authenticated with Google) */}
-                {!googleAuthUser && (
+                {/* Google Sign-Up Quick Action (Only show if signed out) */}
+                {!user && (
                   <>
                     <button
                       type="button"
@@ -588,7 +444,7 @@ export default function SignUpPage() {
               <div className="animate-in fade-in slide-in-from-right-4 duration-500">
                 <div className="flex items-center gap-2 mb-2">
                   <span className="text-xs font-bold tracking-widest text-emerald-400 uppercase bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                    Step 2 of {googleAuthUser ? '2' : '3'}
+                    Step 2 of {user ? '2' : '3'}
                   </span>
                   <span className="text-xs text-zinc-500 font-medium">Administrator Profile</span>
                 </div>
@@ -627,17 +483,17 @@ export default function SignUpPage() {
                       className="w-full px-4 py-3 bg-[#141414] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 transition-colors placeholder:text-zinc-600 text-white font-medium"
                       placeholder="+91 98765 43210"
                     />
-                    <p className="text-xs text-zinc-500 font-medium">Used for WhatsApp invoice delivery and account recovery alerts.</p>
+                    <p className="text-xs text-zinc-500 font-medium">Used for WhatsApp invoice delivery.</p>
                   </div>
 
-                  {googleAuthUser && (
+                  {user && (
                     <div className="p-4 bg-zinc-900/50 rounded-xl border border-zinc-800 space-y-2 mt-4">
                       <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
                         <Sparkles className="w-4 h-4 text-emerald-400" />
                         <span>Ready to launch</span>
                       </div>
                       <p className="text-xs text-zinc-400 leading-relaxed">
-                        Your account is verified via Google ({googleAuthUser.email}). Once you complete this step, your business workspace will be created.
+                        You are signed in as {user.email}. Complete setup to open your business workspace.
                       </p>
                     </div>
                   )}
@@ -651,11 +507,11 @@ export default function SignUpPage() {
                       Back
                     </button>
 
-                    {googleAuthUser ? (
+                    {user ? (
                       <button
                         type="button"
                         id="complete-google-registration-btn"
-                        onClick={handleCompleteGoogleRegistration}
+                        onClick={handleCompleteSetup}
                         disabled={loading || !formData.adminName.trim() || !formData.phone.trim()}
                         className="w-2/3 flex justify-center flex-1 items-center py-3.5 px-4 rounded-xl text-zinc-950 font-semibold text-sm bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 transition-all active:scale-[0.98] shadow-sm gap-2 group tracking-wide cursor-pointer"
                       >
@@ -689,7 +545,7 @@ export default function SignUpPage() {
             {/* ============================================================ */}
             {/* STEP 3: SECURE ACCOUNT (EMAIL/PASSWORD USERS ONLY) */}
             {/* ============================================================ */}
-            {step === 3 && !googleAuthUser && (
+            {step === 3 && !user && (
               <div className="animate-in fade-in slide-in-from-right-4 duration-500">
                 <div className="flex items-center gap-2 mb-2">
                   <span className="text-xs font-bold tracking-widest text-emerald-400 uppercase bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
@@ -705,13 +561,14 @@ export default function SignUpPage() {
                   Create your login credentials for UdyamMitra.
                 </p>
 
-                <form onSubmit={handleEmailRegister} className="space-y-5">
+                <form onSubmit={handleCompleteSetup} className="space-y-5">
                   <div className="space-y-2">
                     <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase flex gap-1 items-center" htmlFor="admin-email">
                       Admin Email <span className="text-emerald-500 text-base leading-none">*</span>
                     </label>
                     <input
                       id="admin-email"
+                      autoComplete="email"
                       type="email"
                       required
                       value={formData.email}
@@ -727,6 +584,7 @@ export default function SignUpPage() {
                     </label>
                     <input
                       id="admin-password"
+                      autoComplete="new-password"
                       type="password"
                       required
                       value={formData.password}

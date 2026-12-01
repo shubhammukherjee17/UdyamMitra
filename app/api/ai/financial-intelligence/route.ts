@@ -2,20 +2,23 @@ import { NextResponse } from 'next/server';
 import { FINANCIAL_INTELLIGENCE_PROMPT } from '@/lib/ai/prompts';
 import { getAIApiKey } from '@/lib/ai/config';
 import { NVIDIA_CHAT_MODEL } from '@/lib/ai/reply';
+import { z } from 'zod';
+import { aiBusinessId, AiRequestError, requireAiRequest } from '@/lib/ai/workspaceRequest';
+import { requestNvidia } from '@/lib/ai/nvidia';
 
 export const dynamic = 'force-dynamic';
+const input = z.object({
+  businessId: aiBusinessId,
+  transactions: z.array(z.object({
+    type: z.string(), amount: z.number(), partyName: z.string().optional(), date: z.string(),
+    status: z.string().optional(), tags: z.array(z.string()).optional(),
+    category: z.string().optional(), mood: z.string().optional(),
+  })).min(1).max(50),
+}).strict();
 
 export async function POST(req: Request) {
   try {
-    const { transactions, businessId } = await req.json();
-
-    if (!businessId) {
-      return NextResponse.json({ error: "Unauthorized Access" }, { status: 401 });
-    }
-
-    if (!transactions || !Array.isArray(transactions)) {
-      return NextResponse.json({ error: "Missing or invalid transactions input" }, { status: 400 });
-    }
+    const { transactions } = await requireAiRequest(req, 'insights', input);
 
     const apiKey = getAIApiKey();
     if (!apiKey) {
@@ -35,19 +38,11 @@ export async function POST(req: Request) {
       stream: false
     };
 
-    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify(payload)
-    });
+    const response = await requestNvidia(apiKey, payload);
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("NVIDIA API Error in financial-intelligence:", errorText);
-      return NextResponse.json({ error: 'Failed to process AI request' }, { status: response.status });
+      console.warn('Financial intelligence provider returned', response.status);
+      return NextResponse.json({ error: 'Failed to process AI request' }, { status: 502 });
     }
 
     const data = await response.json();
@@ -59,13 +54,13 @@ export async function POST(req: Request) {
     let parsedData = {};
     try {
       parsedData = JSON.parse(replyText);
-    } catch(e) {
-      console.error("Failed to parse", e);
+    } catch {
       return NextResponse.json({ error: "Invalid JSON from AI" }, { status: 500 });
     }
 
     return NextResponse.json({ insights: parsedData });
   } catch (error) {
+    if (error instanceof AiRequestError) return error.toResponse();
     console.error("Financial Intelligence API Error:", error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }

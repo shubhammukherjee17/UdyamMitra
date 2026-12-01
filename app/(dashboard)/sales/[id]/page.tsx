@@ -14,6 +14,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Business } from '@/types';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { numberToWords } from '@/utils/numberToWords';
+import { invoiceBalanceDue } from '@/lib/sales/payment';
 
 export default function InvoiceViewPage() {
   const addNotification = useNotificationStore((state) => state.addNotification);
@@ -21,13 +22,13 @@ export default function InvoiceViewPage() {
   const router = useRouter();
   const { profile } = useAuth();
   const canEditSales = usePermission('sales', 'edit');
-  const { transactions, isLoading, updateTransaction } = useTransactionStore();
+  const { transactions, isLoading } = useTransactionStore();
   const { parties } = useMasterDataStore();
   const [isGenerating, setIsGenerating] = useState(false);
 
   const invoiceId = params.id as string;
   const invoice = transactions.find(t => t.id === invoiceId && t.type === 'sale_invoice');
-  const balanceDue = invoice ? invoice.grandTotal - invoice.amountPaid : 0;
+  const balanceDue = invoice ? invoiceBalanceDue(invoice) : null;
   
   const [business, setBusiness] = useState<Business | null>(null);
 
@@ -56,11 +57,7 @@ export default function InvoiceViewPage() {
   const party = parties.find(p => p.id === invoice.partyId);
 
   const handleRecordPayment = () => {
-    if (balanceDue <= 0) {
-      addNotification('Invoice is already fully paid.', 'info');
-      return;
-    }
-    
+    if (balanceDue === null || balanceDue <= 0 || invoice.status === 'cancelled' || invoice.status === 'paid') return;
     router.push(`/sales/${invoiceId}/payment/new`);
   };
 
@@ -346,7 +343,7 @@ export default function InvoiceViewPage() {
                 <div className="mb-4">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Due:</p>
                   <h1 className="text-3xl font-black text-slate-950 mt-1 tracking-tight">
-                    ₹{(invoice.grandTotal - invoice.amountPaid).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {balanceDue === null ? '—' : '₹' + balanceDue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </h1>
                 </div>
                 
@@ -432,27 +429,27 @@ export default function InvoiceViewPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-sm text-zinc-400">Amount Paid</span>
-                <span className="text-sm font-semibold text-emerald-400">₹{invoice.amountPaid.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                <span className="text-sm font-semibold text-emerald-400">₹{(invoice.amountPaid ?? (invoice.status === 'paid' ? invoice.grandTotal : 0)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-sm text-zinc-400">Balance Due</span>
-                <span className="text-sm font-semibold text-red-400">₹{balanceDue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                <span className="text-sm font-semibold text-red-400">{balanceDue === null ? '—' : '₹' + balanceDue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
               </div>
             </div>
 
             {canEditSales && (
               <button 
                 onClick={handleRecordPayment}
-                disabled={balanceDue <= 0}
+                disabled={balanceDue === null || balanceDue <= 0 || invoice.status === 'cancelled' || invoice.status === 'paid'}
                 className="w-full mt-6 bg-emerald-500 text-zinc-950 hover:bg-emerald-400 py-2.5 rounded-lg text-sm font-semibold transition-all active:scale-[0.98] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {balanceDue <= 0 ? 'Fully Paid' : 'Record Payment'}
+                {invoice.status === 'cancelled' ? 'Cancelled' : balanceDue === null ? 'Balance unavailable' : balanceDue <= 0 || invoice.status === 'paid' ? 'Fully Paid' : 'Record Payment'}
               </button>
             )}
           </div>
           
           {/* UPI Payment Gateway / QR Code */}
-          {balanceDue > 0 && (
+          {balanceDue !== null && balanceDue > 0 && invoice.status !== 'cancelled' && invoice.status !== 'paid' && (
             <div className="bg-[#141414] border border-zinc-800 rounded-xl p-6 shadow-sm flex flex-col items-center text-center">
               <h3 className="text-sm font-semibold text-white mb-1 w-full text-left flex items-center gap-2">
                 <QrCode className="w-4 h-4 text-emerald-400" /> Scan to Pay

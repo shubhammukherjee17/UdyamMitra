@@ -2,8 +2,10 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useAuth } from '@/hooks/useAuth';
+import { postWorkspaceAI } from '@/lib/ai/client';
 import { Sparkles, X, Send, Loader2, Copy, Check, MessageSquare } from 'lucide-react';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
 import { stripModelThinking } from '@/lib/ai/reply';
@@ -44,9 +46,10 @@ Tap any suggestion below or ask a question!`
   const endOfMessagesRef = useRef<HTMLDivElement>(null);
 
   // App Data for Context
-  const { parties, items } = useMasterDataStore();
+  const items = useMasterDataStore((state) => state.items);
+  const { parties } = usePartyBalances();
   const { transactions } = useTransactionStore();
-  const { profile } = useAuth();
+  const { profile, user, businessId } = useAuth();
 
   // Auto-scroll on new messages
   useEffect(() => {
@@ -77,7 +80,7 @@ Tap any suggestion below or ask a question!`
     // Build rich business context
     const context: BusinessContext = {
       totalParties: parties.length,
-      parties: parties.map(p => ({
+      parties: parties.filter(p => p.balanceAvailable).map(p => ({
         id: p.id,
         name: p.name,
         type: p.type,
@@ -114,37 +117,30 @@ Tap any suggestion below or ask a question!`
 
     // 2. REMOTE API / INTENT PIPELINE
     try {
-      const historyToSend = newMessages.slice(1, -1);
-      const businessId = useMasterDataStore.getState().businessId;
-
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: userMessage,
-          context,
-          history: historyToSend,
-          businessId
-        })
+      const history = newMessages.slice(1, -1).slice(-4).map(({ role, parts }) => ({
+        role, parts: [{ text: parts[0].text.slice(0, 6_000) }],
+      }));
+      const data = await postWorkspaceAI('/api/chat', user, businessId, {
+        message: userMessage,
+        context: {
+          ...context,
+          parties: context.parties?.slice(0, 150).map(({ name, type, currentBalance }) => ({ name, type, currentBalance })),
+          inventory: context.inventory?.slice(0, 150),
+        },
+        history,
       });
-
-      if (!response.ok) {
-        throw new Error(`Server returned ${response.status}`);
-      }
-
-      const data = await response.json();
       const reply =
         stripModelThinking(data.reply) ||
         processLocalQuery(userMessage, context) ||
         "I analyzed your records. Let me know if you want to check specific customer balances, sales, or inventory.";
 
       setMessages(prev => [...prev, { role: 'model', parts: [{ text: reply }] }]);
-    } catch (err: any) {
-      console.warn("AI Chat fallback triggered:", err?.message || err);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'The workspace AI request failed.';
       // Seamless fallback so the user NEVER gets an error or empty state
       const fallbackReply =
         processLocalQuery(userMessage, context) ||
-        `**I am here to help!** 
+        `${reason}
 
 You currently have **${parties.length} parties** and **${items.length} catalogue items** recorded in UdyamMitra.
 
@@ -285,6 +281,7 @@ Try asking:
         <div className="p-3 bg-zinc-900/90 border-t border-zinc-800/80">
           <form onSubmit={handleFormSubmit} className="relative flex items-center">
             <input
+              maxLength={4_000}
               type="text"
               value={input}
               onChange={e => setInput(e.target.value)}

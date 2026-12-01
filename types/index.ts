@@ -40,6 +40,7 @@ export interface Party {
   shippingAddress: string;
   openingBalance: number;
   currentBalance: number;
+  balanceAvailable?: boolean; // Set on ledger views based on transaction permissions.
   creditLimit?: number;
   creditDays?: number; // Payment terms: 7/15/30 days
 }
@@ -58,6 +59,7 @@ export interface Item {
   currentStock: number; 
   lowStockAlertLimit: number;
   stockByGodown?: { godownId: string; quantity: number }[];
+  stockRevision?: number;
 }
 
 export interface Godown {
@@ -122,7 +124,11 @@ export interface Transaction {
   bankAccountId?: string | null;
   linkedPurchaseBillId?: string | null;
   linkedInvoiceId?: string | null;
+  paymentSource?: 'at_invoice' | 'collection';
+  recordedBy?: string;
   lastModifiedAt?: string; // ISO String
+  saleRevision?: number;
+  purchaseRevision?: number;
   editHistory?: { date: string; changes: string }[];
   // AI Enhanced Metadata
   tags?: string[];
@@ -150,6 +156,7 @@ export interface Expense {
   lostItemId?: string;
   lostItemName?: string;
   lostQuantity?: number;
+  lostGodownId?: string | null;
 }
 
 export interface ReportSnapshotData {

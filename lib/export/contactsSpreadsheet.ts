@@ -1,4 +1,4 @@
-import { Party } from '@/types';
+import type { Party } from '@/types';
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
 
@@ -8,8 +8,8 @@ export interface ContactExportRow {
   'Phone': string;
   'Email': string;
   'GSTIN': string;
-  'Current Balance (₹)': number;
-  'Balance Status': 'To Receive' | 'To Pay' | 'Settled';
+  'Current Balance (₹)': number | '';
+  'Balance Status': 'To Receive' | 'To Pay' | 'Settled' | 'Unavailable';
   'Opening Balance (₹)': number;
   'Credit Limit (₹)': number | string;
   'Payment Terms (Days)': number | string;
@@ -20,8 +20,8 @@ export interface ContactExportRow {
 export function transformPartiesToExportRows(parties: Party[]): ContactExportRow[] {
   return parties.map((p) => {
     const balance = p.currentBalance || 0;
-    const balanceStatus: 'To Receive' | 'To Pay' | 'Settled' =
-      balance < 0 ? 'To Receive' : balance > 0 ? 'To Pay' : 'Settled';
+    const balanceStatus = p.balanceAvailable === false ? 'Unavailable'
+      : balance < 0 ? 'To Receive' : balance > 0 ? 'To Pay' : 'Settled';
 
     return {
       'Party Name': p.name || '',
@@ -29,7 +29,7 @@ export function transformPartiesToExportRows(parties: Party[]): ContactExportRow
       'Phone': p.phone || '',
       'Email': p.email || '',
       'GSTIN': p.gstin || '',
-      'Current Balance (₹)': Math.abs(balance),
+      'Current Balance (₹)': p.balanceAvailable === false ? '' : Math.abs(balance),
       'Balance Status': balanceStatus,
       'Opening Balance (₹)': p.openingBalance || 0,
       'Credit Limit (₹)': p.creditLimit || 'No Limit',

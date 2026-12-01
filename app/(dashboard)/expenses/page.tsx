@@ -1,32 +1,42 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useExpenseStore } from '@/store/useExpenseStore';
 import NumberFlow from '@number-flow/react';
-import { Plus, Search, Eye, IndianRupee, Trash2, X, Save } from 'lucide-react';
-import { format } from 'date-fns';
+import { Plus, Search, IndianRupee, Trash2, X, Save } from 'lucide-react';
+import { format, isSameMonth } from 'date-fns';
 import { useForm, useWatch } from 'react-hook-form';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { usePermission } from '@/hooks/useAuth';
+import { isInventoryLossCategory, type RecordExpense } from '@/lib/expenses/request';
+import { workspaceRevision } from '@/lib/workspace/revision';
+import { moneyPaise } from '@/lib/parties/ledger';
 
 type ExpenseFormData = {
   amount: number;
   categoryId: string;
   date: string;
-  paymentMethod: string;
+  paymentMethod: NonNullable<RecordExpense['paymentMethod']>;
   notes: string;
   isInventoryLoss: boolean;
   lostItemId: string;
+  lostGodownId: string;
   lostQuantity: number;
 };
 
 export default function ExpensesPage() {
   const addNotification = useNotificationStore((state) => state.addNotification);
-  const { expenses, categories, isLoading, fetchData, addExpense, deleteExpense, clearAllExpenses } = useExpenseStore();
-  const { items } = useMasterDataStore();
+  const { expenses, categories, isLoading, fetchData, addExpense, removeExpenses } = useExpenseStore();
+  const { items, godowns } = useMasterDataStore();
+  const canEdit = usePermission('expenses', 'edit');
+  const canEditInventory = usePermission('inventory', 'edit');
   const [searchTerm, setSearchTerm] = useState('');
   const [isSlideOverOpen, setIsSlideOverOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [expenseError, setExpenseError] = useState('');
+  const submitting = useRef(false);
+  const requestId = useRef<string | null>(null);
 
   useEffect(() => {
     void fetchData(true);
@@ -36,7 +46,7 @@ export default function ExpensesPage() {
     e.categoryName.toLowerCase().includes(searchTerm.toLowerCase()) ||
     e.notes?.toLowerCase().includes(searchTerm.toLowerCase())
   );
-  const { register, handleSubmit, reset, control, setValue, formState: { errors } } = useForm<ExpenseFormData>({
+  const { register, handleSubmit, reset, control, setValue } = useForm<ExpenseFormData>({
     defaultValues: {
       amount: 0,
       categoryId: '',
@@ -45,6 +55,7 @@ export default function ExpensesPage() {
       notes: '',
       isInventoryLoss: false,
       lostItemId: '',
+      lostGodownId: '',
       lostQuantity: 1
     }
   });
@@ -55,85 +66,55 @@ export default function ExpensesPage() {
 
   // Auto-calculate amount for inventory loss
   useEffect(() => {
-    if (watchIsInventoryLoss && watchLostItemId) {
-      const selectedItem = items.find(i => i.id === watchLostItemId);
-      if (selectedItem) {
-         setValue('amount', Number((selectedItem.purchasePrice * (watchLostQuantity || 1)).toFixed(2)));
-      }
+    if (watchIsInventoryLoss) {
+      const price = items.find(i => i.id === watchLostItemId)?.purchasePrice ?? 0;
+      setValue('amount', moneyPaise(price * watchLostQuantity) / 100);
     }
   }, [watchIsInventoryLoss, watchLostItemId, watchLostQuantity, items, setValue]);
 
   const onSubmit = async (data: ExpenseFormData) => {
+    if (!canEdit || submitting.current) return;
+    submitting.current = true;
+    const isCurrent = workspaceRevision.capture();
     setIsSubmitting(true);
+    setExpenseError('');
     try {
-      let finalCategoryId = data.categoryId;
-      let finalCategoryName = '';
-      
-      if (data.isInventoryLoss) {
-        const invCategory = categories.find(c => c.name.toLowerCase() === 'inventory loss');
-        if (!invCategory) throw new Error("Inventory Loss category not found. Refresh the page.");
-        finalCategoryId = invCategory.id;
-        finalCategoryName = invCategory.name;
-        
-        const selectedItem = items.find(i => i.id === data.lostItemId);
-        if (!selectedItem) throw new Error("Please select an item for inventory loss.");
-        if (data.lostQuantity <= 0) throw new Error("Quantity must be greater than 0.");
-        if (data.lostQuantity > selectedItem.currentStock) {
-           throw new Error(`Only ${selectedItem.currentStock} ${selectedItem.unit} in stock. Cannot log loss of ${data.lostQuantity}.`);
-        }
-      } else {
-        const category = categories.find(c => c.id === data.categoryId);
-        if (!category) throw new Error("Invalid Category");
-        finalCategoryName = category.name;
-      }
-
-      await addExpense({
-        amount: data.amount,
-        categoryId: finalCategoryId,
-        categoryName: finalCategoryName,
-        date: new Date(data.date).toISOString(),
-        paymentMethod: data.paymentMethod,
-        notes: data.notes,
-        isInventoryLoss: data.isInventoryLoss,
-        lostItemId: data.isInventoryLoss ? data.lostItemId : undefined,
-        lostItemName: data.isInventoryLoss ? items.find(i => i.id === data.lostItemId)?.name : undefined,
-        lostQuantity: data.isInventoryLoss ? data.lostQuantity : undefined,
-      });
+      const categoryId = data.isInventoryLoss
+        ? categories.find(row => isInventoryLossCategory(row.name))?.id
+        : data.categoryId;
+      if (!categoryId) throw new Error('Choose an expense category or reload the page to initialize categories.');
+      const details = data.isInventoryLoss
+        ? { loss: { itemId: data.lostItemId, godownId: data.lostGodownId, quantity: data.lostQuantity } }
+        : { amount: data.amount, paymentMethod: data.paymentMethod };
+      requestId.current ??= crypto.randomUUID();
+      const saved = await addExpense({ categoryId, date: data.date, notes: data.notes, ...details }, requestId.current);
+      if (!saved || !isCurrent()) return;
+      requestId.current = null;
       addNotification('Expense added successfully', 'success');
       reset();
       setIsSlideOverOpen(false);
     } catch (error) {
-      console.error(error);
-      addNotification('Failed to add expense', 'error');
+      if (isCurrent()) setExpenseError(error instanceof Error ? error.message : 'Failed to add expense.');
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to delete this expense?")) {
-      try {
-        await deleteExpense(id);
-        addNotification('Expense deleted', 'success');
-      } catch (error) {
-        addNotification('Failed to delete expense', 'error');
-      }
-    }
-  };
-
-  const handleClearAll = async () => {
-    if (expenses.length === 0) return;
-    if (confirm("Are you sure you want to remove ALL expenses? This action cannot be undone.")) {
-      setIsSubmitting(true);
-      try {
-        await clearAllExpenses();
-        addNotification('All expenses removed successfully', 'success');
-      } catch (error) {
-        console.error(error);
-        addNotification('Failed to remove all expenses', 'error');
-      } finally {
-        setIsSubmitting(false);
-      }
+  const handleRemove = async (ids: string[], all: boolean) => {
+    if (!canEdit || submitting.current || !ids.length ||
+      !confirm(all ? 'Remove all expenses? This action cannot be undone.' : 'Remove this expense?')) return;
+    submitting.current = true;
+    const isCurrent = workspaceRevision.capture();
+    setIsSubmitting(true);
+    setExpenseError('');
+    try {
+      if (await removeExpenses(ids) && isCurrent()) addNotification(all ? 'All expenses removed' : 'Expense removed', 'success');
+    } catch (error) {
+      if (isCurrent()) setExpenseError(error instanceof Error ? error.message : 'Failed to remove expenses.');
+    } finally {
+      submitting.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -146,23 +127,25 @@ export default function ExpensesPage() {
           <p className="text-sm font-medium text-zinc-400 mt-1">Track business expenses for Profit & Loss calculation.</p>
         </div>
         <div className="flex items-center gap-3">
-          {expenses.length > 0 && (
+          {canEdit && expenses.length > 0 && (canEditInventory || !expenses.some(row => row.isInventoryLoss)) && (
             <button
-              onClick={handleClearAll}
+              onClick={() => handleRemove(expenses.map(row => row.id), true)}
               disabled={isSubmitting}
               className="flex items-center gap-2 bg-red-500/10 text-red-400 border border-red-500/20 font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-red-500/20 transition-all active:scale-[0.98] shadow-sm disabled:opacity-50"
             >
               <Trash2 className="h-4 w-4 stroke-[2.5]" /> Clear All Expenses
             </button>
           )}
-          <button
+          {canEdit && <button
             onClick={() => setIsSlideOverOpen(true)}
             className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" /> Add Expense
-          </button>
+          </button>}
         </div>
       </div>
+
+      {!isSlideOverOpen && expenseError && <p role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-300">{expenseError}</p>}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -173,7 +156,7 @@ export default function ExpensesPage() {
           <div>
             <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Total Expenses (MTD)</p>
             <p className="text-2xl font-semibold text-white mt-1 flex items-center">
-              <span>₹</span><NumberFlow value={expenses.reduce((sum, e) => sum + e.amount, 0)} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={expenses.filter(row => isSameMonth(new Date(row.date), new Date())).reduce((sum, e) => sum + e.amount, 0)} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
         </div>
@@ -201,9 +184,9 @@ export default function ExpensesPage() {
         ) : filteredExpenses.length === 0 ? (
           <div className="p-16 text-center text-zinc-500">
             <p className="font-medium mb-3">No expenses found.</p>
-            <button onClick={() => setIsSlideOverOpen(true)} className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
+            {canEdit && <button onClick={() => setIsSlideOverOpen(true)} className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
               Add your first expense
-            </button>
+            </button>}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -233,22 +216,24 @@ export default function ExpensesPage() {
                       )}
                     </td>
                     <td className="px-6 py-4 text-zinc-400 text-sm capitalize">
-                      {expense.paymentMethod}
+                      {expense.isInventoryLoss ? 'Non-cash' : expense.paymentMethod}
                     </td>
                     <td className="px-6 py-4 text-zinc-400 text-sm max-w-xs truncate">
-                      {expense.isInventoryLoss ? `Lost: ${expense.lostQuantity}x ${expense.lostItemName}` : (expense.notes || '-')}
+                      {expense.isInventoryLoss ? `Lost: ${expense.lostQuantity} × ${expense.lostItemName}${expense.lostGodownId === null ? ' (Global pool)' : expense.lostGodownId ? ` (${godowns.find(row => row.id === expense.lostGodownId)?.name ?? 'Godown'})` : ''}` : (expense.notes || '-')}
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="text-white font-semibold text-sm">₹{expense.amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</div>
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => handleDelete(expense.id)}
+                        {canEdit && (!expense.isInventoryLoss || canEditInventory) && <button
+                          aria-label={`Remove ${expense.categoryName} expense`}
+                          disabled={isSubmitting}
+                          onClick={() => handleRemove([expense.id], false)}
                           className="text-slate-500 hover:text-red-500 p-2 transition-colors rounded-lg hover:bg-red-500/10"
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -273,21 +258,29 @@ export default function ExpensesPage() {
               </div>
               
               <div className="flex-1 overflow-y-auto p-6">
-                <form id="expense-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+                <form id="expense-form" onSubmit={handleSubmit(onSubmit, () => setExpenseError('Complete the required expense fields.'))} className="space-y-6">
+                  {expenseError && <p role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-300">{expenseError}</p>}
                   {/* Inventory Loss Toggle */}
-                  <div className="flex items-center justify-between p-4 bg-red-500/5 border border-red-500/20 rounded-xl">
+                  {canEditInventory && <div className="flex items-center justify-between p-4 bg-red-500/5 border border-red-500/20 rounded-xl">
                     <div>
                       <h3 className="text-sm font-bold text-white">Log Inventory Loss</h3>
                       <p className="text-xs text-zinc-400 mt-0.5">Record damaged, expired, or lost stock.</p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" className="sr-only peer" {...register("isInventoryLoss")} />
+                      <input type="checkbox" aria-label="Log Inventory Loss" className="sr-only peer" {...register("isInventoryLoss")} />
                       <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-red-500"></div>
                     </label>
-                  </div>
+                  </div>}
 
                   {watchIsInventoryLoss && (
                     <div className="space-y-4 p-4 bg-white/5 border border-white/10 rounded-xl">
+                      <div className="space-y-2">
+                        <label htmlFor="lost-godown" className="text-xs font-bold tracking-wider text-slate-400 uppercase">Stock location</label>
+                        <select id="lost-godown" {...register('lostGodownId')} className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl text-white">
+                          <option value="">Global pool</option>
+                          {godowns.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+                        </select>
+                      </div>
                       <div className="space-y-2">
                         <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Lost Item *</label>
                         <select
@@ -303,8 +296,8 @@ export default function ExpensesPage() {
                       <div className="space-y-2">
                         <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Quantity Lost *</label>
                         <input
-                          type="number" step="0.01" min="0.01"
-                          {...register("lostQuantity", { required: watchIsInventoryLoss, valueAsNumber: true, min: 0.01 })}
+                          type="number" step="0.000001" min="0.000001"
+                          {...register("lostQuantity", { required: watchIsInventoryLoss, valueAsNumber: true, min: 0.000001 })}
                           className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                         />
                       </div>
@@ -319,7 +312,7 @@ export default function ExpensesPage() {
                         className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                       >
                         <option value="">Select Category</option>
-                        {categories.filter(c => c.name !== 'Inventory Loss').map(c => (
+                        {categories.filter(c => !isInventoryLossCategory(c.name)).map(c => (
                           <option key={c.id} value={c.id}>{c.name}</option>
                         ))}
                       </select>
@@ -331,7 +324,7 @@ export default function ExpensesPage() {
                     <input
                       type="number" step="0.01" min="0"
                       readOnly={watchIsInventoryLoss}
-                      {...register("amount", { required: true, valueAsNumber: true, min: 0.01 })}
+                      {...register("amount", { required: true, valueAsNumber: true, min: watchIsInventoryLoss ? 0 : 0.01 })}
                       className={`w-full px-4 py-3 text-xl font-bold ${watchIsInventoryLoss ? 'text-zinc-500 bg-zinc-900 cursor-not-allowed' : 'text-emerald-400 bg-[#111]'} border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 transition-colors placeholder:text-slate-700`}
                       placeholder="0.00"
                     />
@@ -347,7 +340,7 @@ export default function ExpensesPage() {
                     />
                   </div>
 
-                  <div className="space-y-2">
+                  {!watchIsInventoryLoss && <div className="space-y-2">
                     <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Payment Method</label>
                     <select
                       {...register("paymentMethod")}
@@ -358,7 +351,7 @@ export default function ExpensesPage() {
                       <option value="upi">UPI</option>
                       <option value="card">Card</option>
                     </select>
-                  </div>
+                  </div>}
 
                   <div className="space-y-2">
                     <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Notes</label>
@@ -367,25 +360,6 @@ export default function ExpensesPage() {
                       rows={2}
                       className="w-full px-4 py-3 bg-[#111] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-slate-600 resize-none"
                       placeholder="Optional details..."
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Receipt Photo / Bill Attachment</label>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onloadend = () => {
-                            addNotification('Receipt image attached successfully', 'success');
-                          };
-                          reader.readAsDataURL(file);
-                        }
-                      }}
-                      className="w-full text-xs text-zinc-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-500/10 file:text-emerald-400 hover:file:bg-emerald-500/20"
                     />
                   </div>
 

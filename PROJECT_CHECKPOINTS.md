@@ -61,39 +61,64 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   - **Acceptance test.** Delay business A's requests, switch to B, then complete the delayed requests. Verify dashboards, searches, and lists stay scoped. Check revocation in a second session.
   - **Verified 1 December 2026.** Edge with local Auth and Firestore emulators held six workspace A responses until after switching to B. After release, B's sales, dashboard, search, saved reports, and clinic directory stayed scoped. Signing out and signing into a different account in the same tab showed only the new account's records. Revoking a staff member in a separate session cleared their open sales view and search results and denied the clinic route.
   - `npm run test:all` reported 43 local and 36 Firestore emulator passes. TypeScript and the production build passed. Project-wide lint reported 57 errors and 214 warnings, and the existing prerendered chart-dimensions warning remains. This checkpoint did not change Firestore rules. [Delayed-response regression](tests/workspace-revision.test.mjs) · [Retest and deployment steps](TESTING.md)
-- [ ] **05. Secure invitation delivery and claim**
+- [x] **05. Secure invitation delivery and claim**
   Verify caller identity and owner authority, use trusted invite data and origin, and review eligibility and expiry in the claim flow.
   - **Acceptance test.** Test valid invite, expired or revoked invite, wrong account, denied caller, duplicate delivery and SMTP failure. Exercise the owner and employee UI using test delivery.
-- [ ] **06. Authorize cloud AI requests**
+  - **Verified 1 December 2026.** All 43 local tests and 40 Firestore emulator tests passed. The production build and TypeScript passed. The build retained its existing chart-dimensions warning, and the modified Team page retained its three existing lint errors.
+  - Edge with local Firebase emulators and a test SMTP inbox verified owner delivery, duplicate-send suppression, expired invitation rejection, delivery failure and retry, and a new employee verifying their email and receiving the assigned permissions.
+  - Production deployment is pending. Release the app and updated Firestore rules together, then reissue pending invitations created before this checkpoint. [Invitation rules tests](tests/firestore-rules/invitations.test.mjs) · [Retest and deployment steps](TESTING.md)
+- [x] **06. Authorize cloud AI requests**
   Reuse server-side business access checks for chat, tax, extracts, insights and vision. Enforce request size and rate limits appropriate to each route.
   - **Acceptance test.** Verify approved calls and denials for anonymous users, unrelated businesses, insufficient permissions, and oversized or excessive requests using test providers.
-- [ ] **07. Account recovery and onboarding**
+  - **Verified 1 December 2026.** All 43 local tests, 40 Firestore rules tests, and 9 AI integration tests passed. TypeScript and the production build passed. Existing client lint errors and the prerendered chart warning remain.
+  - The Firebase emulators and stub provider verified authorized requests across all five routes, tenant and role denials, account revocation, concurrent quotas, malformed and oversized inputs, and provider failures. The UI request helper passed token and workspace switch checks. Live provider behavior remains part of the broader Cloud AI and OCR release checks.
+  - This checkpoint uses the existing Firestore rules. Cloud AI requires Firebase Admin credentials on the app server. [AI integration tests](tests/ai-routes/authorization.test.mjs) · [Retest and deployment details](TESTING.md)
+- [x] **07. Account recovery and onboarding**
   Add password reset and make interrupted account/business setup recoverable.
   - **Acceptance test.** Verify email and Google signup, returning login, recovery in the test mail flow, retry after a failed save, and logout.
+  - **Verified 1 December 2026.** All 99 automated tests passed, including seven account recovery and onboarding tests. TypeScript and the production build passed. The existing signup avatar lint warning and prerendered chart warning remain.
+  - Edge with local Firebase emulators verified email signup, retry after a rejected Firestore commit, returning login, logout, password reset, and Google popup signup. The test suite also verified concurrent setup and reuse of an existing workspace from interrupted legacy setup.
+  - Firebase production deployment is pending. Publish the updated Firestore rules with the app release. [Account recovery tests](tests/auth/onboarding.test.mjs) · [Retest and deployment steps](TESTING.md)
 
 ## B. Core bookkeeping
 
-- [ ] **08. Inventory adjustments and transfers**
+- [x] **08. Inventory adjustments and transfers**
   Make an adjustment or godown transfer update stock and its movement records consistently.
   - **Acceptance test.** Verify available stock, source/destination totals, concurrent changes, failed writes, retries, and state after reload.
-- [ ] **09. Invoice creation and stock**
+  - **Verified 1 December 2026.** All 107 automated tests passed, including eight new Firestore emulator stock tests. TypeScript and the production build passed. The existing item edit lint warning and prerendered chart warning remain.
+  - Edge with local Firebase emulators verified fractional stock, transfer totals, insufficient stock rejection, a lost commit response followed by a successful retry without duplication, and stock counts after reloading a multi-location edit.
+  - Firebase production deployment is pending. Publish the updated rules with the app release so inventory editors can create the immutable stock request receipts. [Stock movement tests](tests/firestore-rules/stock-movements.test.mjs) · [Retest and deployment steps](TESTING.md)
+- [x] **09. Invoice creation and stock**
   Complete sales invoice validation and coordinate stock deduction with saving.
   - **Acceptance test.** Test a taxed invoice with discounts and rounding, product versus service lines, insufficient stock, billing staff permissions, a failed save, and a retry.
-- [ ] **10. Record invoice payments**
+  - All 113 automated tests passed, including five new invoice API tests and a Firestore rules regression. Edge verified billing staff posting, the discounted product and service totals, a rejected save, a lost response followed by retry without duplication, and persistence after reload.
+  - TypeScript and the production Webpack build passed. The default Turbopack build resolved the fonts on one run and failed intermittently on another. Build verification also caught the asynchronous dynamic route parameter mismatch, which was fixed and checked against the production server.
+  - Firebase production deployment is pending. Release the app and updated Firestore rules together, with Firebase Admin credentials on the server. [Invoice tests](tests/auth/sales-invoice.test.mjs) · [Retest and deployment details](TESTING.md#sales-invoice-posting)
+- [x] **10. Record invoice payments**
   Save the invoice payment update and its linked payment entry together.
   - **Acceptance test.** Test initial, partial, and final settlement, overpayment rejection, a failed write, repeated submission, and concurrent payments. Check remaining dues after reload.
-- [ ] **11. Party balances**
+  - All 118 automated tests passed using isolated emulator ports. TypeScript and the production Webpack build passed. Edge verified a rejected save, a lost response with one linked entry after retry, and the partial and final balances after reload.
+  - The sales cash inflow report counts linked receipts by their own date and preserves unmatched amounts on legacy invoices. Firebase production deployment is pending. Release the updated app and Firestore rules together. [Payment tests](tests/auth/sales-invoice.test.mjs) · [Retest and deployment details](TESTING.md#invoice-payments)
+- [x] **11. Party balances**
   Derive or maintain balances from opening balances, invoices, bills, and payments, including existing records.
   - **Acceptance test.** Use known customer and supplier fixtures. Check the same expected balance in party cards, aging, dashboard, and exported data after create, payment, and reload.
-- [ ] **12. Purchase bill and stock receipt**
+  - All 125 automated tests, TypeScript, and the production Webpack build passed. Edge verified customer and supplier balances in Parties, Dashboard, and aging, then posted an invoice and a payment and compared the ledger closing amount and CSV after reload.
+  - Customer credit limits use the posted ledger and reject competing invoices that would exceed the limit. The checkpoint requires no new Firestore deployment. [Ledger fixtures](tests/party-balances.test.mjs) · [Retest steps](TESTING.md#customer-and-supplier-balances)
+- [x] **12. Purchase bill and stock receipt**
   Make manual purchase save and supported edits apply the correct stock and ledger effects.
   - **Acceptance test.** Test mixed items, an edited quantity, initial payment, rejected writes and retry. Review the saved bill and stock from a second session.
-- [ ] **13. Purchase order conversion**
+  - All 131 automated tests passed, along with TypeScript and the production Webpack build. Edge verified a mixed bill, a failed save, a lost response after commit, and the saved balance and stock quantity in a second sign-in.
+  - Products enter the global stock pool. Earlier posted bills with unverified receipts retain their original tracked quantities. Firestore deployment is pending and requires releasing the updated app and rules together. [Purchase bill tests](tests/auth/sales-invoice.test.mjs) · [Retest and deployment details](TESTING.md#purchase-bills-and-stock-receipt)
+- [x] **13. Purchase order conversion**
   Make order conversion reconcile its bill link and state without duplicate bills or receipts.
   - **Acceptance test.** Convert an order, check linkage and quantities after reload, retry after a simulated interruption, and verify no duplicate bill.
-- [ ] **14. Expense posting**
+  - All 139 automated tests and the production Webpack build passed. Edge verified rollback before posting, retry after a lost response, and both links, the bill balance, and stock in a second sign-in.
+  - Conversion records the full order in one bill. A single older bill can be linked without posting stock again. Conflicting historical links require review. Release the app and updated Firestore rules together. [Retest and deployment details](TESTING.md#purchase-order-conversion)
+- [x] **14. Expense posting**
   Align ordinary and inventory-loss expenses with stock effects, category permissions, and deletion behavior.
   - **Acceptance test.** Verify an ordinary expense, an inventory-loss expense, a denied removal, and a failed inventory update across expense and stock views.
+  - All 146 automated tests and the production Webpack build passed. Edge verified ordinary posting, a forced stock-write failure, a lost response after commit, denied removal by a viewer, and a successful reversal to the original godown.
+  - Inventory loss and its reversal require expense and inventory edit access. Older losses with no verified movement require manual reconciliation. Firebase deployment is pending. [Retest and deployment details](TESTING.md#expense-posting)
 - [ ] **15. Contact and item imports**
   Tighten preview, duplicate/invalid-row handling, partial failures, and retry behavior.
   - **Acceptance test.** Round-trip contact files, test supported contact picking, and import an inventory sample containing both valid and invalid rows. Confirm accepted records and clear errors.
@@ -196,4 +221,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 05 covers secure invitation delivery and claim. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 15 covers contact and item imports. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.

@@ -12,18 +12,19 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, profile, loading } = useAuth();
   const router = useRouter();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const needsSetup = Boolean(user && (!profile?.currentBusinessId || profile.onboardingCompleted === false));
 
   useEffect(() => {
     if (!loading) {
       if (!user) {
-        router.push('/login');
-      } else if (!profile?.currentBusinessId) {
-        router.push('/signup');
+        router.replace('/login');
+      } else if (needsSetup) {
+        router.replace('/signup');
       }
     }
-  }, [user, profile, loading, router]);
+  }, [user, needsSetup, loading, router]);
 
-  if (loading) {
+  if (loading || needsSetup) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-[#111310]">
         <Loader2 className="h-8 w-8 animate-spin text-[#54D68C]" />

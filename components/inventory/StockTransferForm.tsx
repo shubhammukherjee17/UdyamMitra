@@ -4,14 +4,16 @@ import { useState } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { StockTransfer } from '@/types';
 import { ArrowLeftRight, X, AlertTriangle } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
+import { useStockSubmission } from '@/hooks/useStockSubmission';
+import { stockAt } from '@/lib/inventory/stock';
 
 export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => void, onCancel?: () => void }) {
-    const { items, godowns, transferStock } = useMasterDataStore();
-    const [isSubmitting, setIsSubmitting] = useState(false);
+    const { items, godowns } = useMasterDataStore();
+    const { submitStock, saving: isSubmitting } = useStockSubmission();
     const [errorStr, setErrorStr] = useState<string | null>(null);
 
-    const { register, handleSubmit, watch, reset } = useForm<Omit<StockTransfer, 'id' | 'date' | 'itemName'>>({
+    const { register, handleSubmit, control, reset } = useForm<Omit<StockTransfer, 'id' | 'date' | 'itemName'>>({
         defaultValues: {
             itemId: '',
             fromGodownId: '',
@@ -21,19 +23,11 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
         }
     });
 
-    const selectedItemId = watch('itemId');
-    const selectedFromGodownId = watch('fromGodownId');
+    const [selectedItemId, selectedFromGodownId] = useWatch({ control, name: ['itemId', 'fromGodownId'] });
 
     const selectedItem = items.find(i => i.id === selectedItemId);
 
-    // Find max available stock for the selected From Godown
-    let maxAvailable = 0;
-    if (selectedItem && selectedFromGodownId) {
-        const stockRecord = selectedItem.stockByGodown?.find(s => s.godownId === selectedFromGodownId);
-        if (stockRecord) {
-            maxAvailable = stockRecord.quantity;
-        }
-    }
+    const maxAvailable = selectedItem && selectedFromGodownId ? stockAt(selectedItem, selectedFromGodownId) : 0;
 
     const onSubmit = async (data: Omit<StockTransfer, 'id' | 'date' | 'itemName'>) => {
         setErrorStr(null);
@@ -42,34 +36,19 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
             return;
         }
 
-        if (data.quantity <= 0) {
+        if (!Number.isFinite(data.quantity) || data.quantity <= 0) {
             setErrorStr("Quantity must be greater than 0.");
             return;
         }
 
-        if (data.quantity > maxAvailable) {
-            setErrorStr(`Not enough stock in source godown. Maximum available is ${maxAvailable}.`);
-            return;
-        }
-
-        setIsSubmitting(true);
         try {
-            const parentItem = items.find(i => i.id === data.itemId);
-            if (!parentItem) throw new Error("Item not found");
-
-            await transferStock({
-                ...data,
-                itemName: parentItem.name
-            });
+            if (!await submitStock({ kind: 'transfer', ...data })) return;
 
             reset();
             if (onSuccess) onSuccess();
             else alert("Transfer successful");
         } catch (error: unknown) {
-            console.error("Error transferring stock:", error);
             setErrorStr(error instanceof Error ? error.message : "Failed to transfer stock.");
-        } finally {
-            setIsSubmitting(false);
         }
     };
 
@@ -103,7 +82,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
 
             <div className="p-6">
                 {errorStr && (
-                    <div className="mb-6 bg-red-500/10 text-red-500 p-4 rounded-xl text-sm font-bold border border-red-500/20">
+                    <div role="alert" className="mb-6 bg-red-500/10 text-red-500 p-4 rounded-xl text-sm font-bold border border-red-500/20">
                         {errorStr}
                     </div>
                 )}
@@ -117,7 +96,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                             style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
                         >
                             <option value="">-- Choose Item --</option>
-                            {items.map(item => (
+                            {items.filter(item => item.type === 'product').map(item => (
                                 <option key={item.id} value={item.id}>{item.name}</option>
                             ))}
                         </select>
@@ -162,7 +141,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                             <input
                                 type="number"
                                 step="any"
-                                {...register("quantity", { required: true, valueAsNumber: true, min: 0.01 })}
+                                {...register("quantity", { required: true, valueAsNumber: true })}
                                 placeholder="0"
                                 className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                             />
@@ -195,7 +174,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                 <button
                     type="submit"
                     form="transfer-form"
-                    disabled={isSubmitting || maxAvailable <= 0}
+                    disabled={isSubmitting}
                     className="px-6 py-2.5 flex items-center justify-center gap-2 text-sm font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 transition-colors shadow-sm disabled:opacity-50"
                 >
                     {isSubmitting ? 'Transferring...' : 'Transfer Stock'}

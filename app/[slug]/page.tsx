@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import { ArrowLeft, Beaker } from 'lucide-react';
 
-export default function GenericPage({ params }: { params: { slug: string } }) {
+export default async function GenericPage({ params }: { params: Promise<{ slug: string }> }) {
   // Format slug to readable title
-  const title = params.slug
+  const { slug } = await params;
+  const title = slug
     .split('-')
     .map((word: string) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');

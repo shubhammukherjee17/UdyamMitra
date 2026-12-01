@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useForm, useFieldArray } from 'react-hook-form';
+import { useForm, useFieldArray, useWatch } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
-import { Transaction, TransactionItem } from '@/types';
+import type { TransactionItem } from '@/types';
+import { invoiceLine, invoicePayment, invoiceTotals, type SaleRequest } from '@/lib/sales/invoice';
 import { ArrowLeft, Plus, Trash2, Save } from 'lucide-react';
 import { format } from 'date-fns';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
@@ -29,12 +30,16 @@ export default function NewSalePage() {
   const searchParams = useSearchParams();
   const editId = searchParams.get('editId');
   const { parties, items: inventoryItems } = useMasterDataStore();
-  const { transactions, addTransaction, updateTransaction } = useTransactionStore();
+  const { transactions, saveSaleInvoice, isLoading } = useTransactionStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const submitting = useRef(false);
+  const requestId = useRef<string | null>(null);
+  const invoiceToEdit = transactions.find(t => t.id === editId && t.type === 'sale_invoice');
 
   const customers = parties.filter(p => p.type === 'customer');
 
-  const { register, control, handleSubmit, watch, setValue } = useForm<InvoiceFormData>({
+  const { register, control, handleSubmit, setValue } = useForm<InvoiceFormData>({
     defaultValues: {
       partyId: '',
       customerName: '',
@@ -42,7 +47,7 @@ export default function NewSalePage() {
       customerAddress: '',
       number: `INV-${Date.now().toString().slice(-6)}`,
       date: format(new Date(), 'yyyy-MM-dd'),
-      dueDate: format(new Date(), 'yyyy-MM-dd'),
+      dueDate: '',
       items: [{ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 18, taxAmount: 0, totalAmount: 0, netAmount: 0 }],
       amountPaid: 0
     }
@@ -55,13 +60,13 @@ export default function NewSalePage() {
 
   // Pre-fill if editing
   useEffect(() => {
-    if (editId) {
-      const existingTx = transactions.find(t => t.id === editId);
+    if (invoiceToEdit) {
+      const existingTx = invoiceToEdit;
       if (existingTx) {
         setValue('partyId', existingTx.partyId);
         setValue('number', existingTx.number);
         setValue('date', format(new Date(existingTx.date), 'yyyy-MM-dd'));
-        if (existingTx.dueDate) setValue('dueDate', format(new Date(existingTx.dueDate), 'yyyy-MM-dd'));
+        setValue('dueDate', existingTx.dueDate ? format(new Date(existingTx.dueDate), 'yyyy-MM-dd') : '');
         setValue('amountPaid', existingTx.amountPaid);
         if (existingTx.partyId === 'walk-in') {
            setValue('customerName', existingTx.partyName);
@@ -71,20 +76,23 @@ export default function NewSalePage() {
         replace(existingTx.items);
       }
     }
-  }, [editId, transactions, setValue, replace]);
+  }, [invoiceToEdit, setValue, replace]);
 
-  const watchItems = watch('items');
-  const watchAmountPaid = watch('amountPaid');
-  const watchPartyId = watch('partyId');
-
-  // Calculations derived directly from form state (avoiding useEffect sync issues)
-  const subTotal = watchItems.reduce((sum, item) => sum + ((item.quantity || 0) * (item.rate || 0)), 0);
-  const discountTotal = watchItems.reduce((sum, item) => sum + (item.discount || 0), 0);
-  const taxAmountTotal = watchItems.reduce((sum, item) => {
-    const lineTotalBeforeTax = ((item.quantity || 0) * (item.rate || 0)) - (item.discount || 0);
-    return sum + ((lineTotalBeforeTax * (item.taxRate || 0)) / 100);
-  }, 0);
-  const grandTotal = subTotal - discountTotal + taxAmountTotal;
+  const [watchItems, watchAmountPaid, watchPartyId] = useWatch({ control, name: ['items', 'amountPaid', 'partyId'] });
+  const preview = watchItems.map((line) => {
+    try {
+      return invoiceLine(line);
+    } catch {
+      return null;
+    }
+  });
+  const { subTotal, discountTotal, taxAmountTotal, grandTotal } = (() => {
+    try {
+      return invoiceTotals(preview.filter((line): line is NonNullable<typeof line> => line !== null));
+    } catch {
+      return invoiceTotals([]);
+    }
+  })();
 
   const handleItemSelect = (index: number, itemId: string) => {
     const selectedItem = inventoryItems.find(i => i.id === itemId);
@@ -96,85 +104,47 @@ export default function NewSalePage() {
   };
 
   const onSubmit = async (data: InvoiceFormData) => {
-    if (data.items.length === 0 || !data.items[0].itemId) {
-      addNotification("Please add at least one item", 'warning');
+    if (submitting.current) return;
+    if (editId && !invoiceToEdit) {
+      setSaveError('Sales invoice not found.');
+      return;
+    }
+    if (!data.items.length || data.items.some(({ itemId }) => !itemId)) {
+      setSaveError('Choose an inventory item or service for every invoice line.');
       return;
     }
 
-    const selectedParty = parties.find(p => p.id === data.partyId);
-
-    // Credit Limit Check
-    if (selectedParty && selectedParty.type === 'customer' && selectedParty.creditLimit && selectedParty.creditLimit > 0) {
-      // Balance is positive when they owe us money (our receivable)
-      // Since currentBalance is from their perspective, negative is our receivable
-      const currentReceivable = Math.abs(selectedParty.currentBalance < 0 ? selectedParty.currentBalance : 0);
-      const newReceivable = currentReceivable + grandTotal - (data.amountPaid || 0);
-
-      if (newReceivable > selectedParty.creditLimit) {
-        addNotification(`Cannot create invoice. Credit limit of ₹${selectedParty.creditLimit} will be exceeded.\nCurrent Owed: ₹${currentReceivable.toLocaleString('en-IN', { maximumFractionDigits: 2 })}\nNew Invoice: ₹${grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, 'error');
-        return;
-      }
-    }
-
-    // Determine party info
-    const isWalkIn = data.partyId === 'walk-in';
-    const finalPartyName = isWalkIn ? (data.customerName || 'Walk-in Customer') : (selectedParty?.name || 'Unknown Party');
-
+    submitting.current = true;
     setIsSubmitting(true);
+    setSaveError('');
     try {
-      const transactionData: Omit<Transaction, 'id'> = {
-        type: 'sale_invoice',
-        number: data.number,
-        date: new Date(data.date).toISOString(),
-        dueDate: data.dueDate ? new Date(data.dueDate).toISOString() : undefined,
-        partyId: data.partyId,
-        partyName: finalPartyName,
-        customerPhone: isWalkIn ? data.customerPhone : undefined,
-        customerAddress: isWalkIn ? data.customerAddress : undefined,
-        items: data.items.filter(i => i.itemId).map(item => {
-          const qty = item.quantity || 0;
-          const rate = item.rate || 0;
-          const discount = item.discount || 0;
-          const taxRate = item.taxRate || 0;
-          const lineTotalBeforeTax = (qty * rate) - discount;
-          const taxAmount = (lineTotalBeforeTax * taxRate) / 100;
-          const totalAmount = lineTotalBeforeTax + taxAmount;
-          
-          // Snapshot the purchase price for P&L
-          const inventoryItem = inventoryItems.find(inv => inv.id === item.itemId);
-          const purchasePrice = inventoryItem?.purchasePrice || 0;
-
-          return {
-            ...item,
-            taxAmount,
-            totalAmount,
-            netAmount: lineTotalBeforeTax,
-            purchasePrice
-          };
-        }),
-        subTotal,
-        taxAmountTotal,
-        discountTotal,
-        grandTotal,
-        amountPaid: data.amountPaid || 0,
-        status: 'draft' // Handled in store
+      const totals = invoiceTotals(data.items.map(invoiceLine));
+      invoicePayment(data.amountPaid, totals.totalCents);
+      const input: Omit<SaleRequest, 'businessId' | 'requestId'> = {
+        invoiceId: invoiceToEdit?.id,
+        revision: invoiceToEdit ? invoiceToEdit.saleRevision ?? 0 : undefined,
+        number: data.number, date: data.date, dueDate: data.dueDate || undefined,
+        partyId: data.partyId, customerName: data.customerName,
+        customerPhone: data.customerPhone, customerAddress: data.customerAddress,
+        items: data.items.map(({ itemId, quantity, rate, discount, taxRate }) => ({ itemId, quantity, rate, discount, taxRate })),
+        amountPaid: data.amountPaid,
       };
-
-      if (editId) {
-        await updateTransaction(editId, transactionData);
-        addNotification('Invoice updated successfully.', 'success');
-      } else {
-        await addTransaction(transactionData);
-        addNotification('Invoice created successfully.', 'success');
-      }
+      requestId.current ??= crypto.randomUUID();
+      if (!await saveSaleInvoice({ ...input, requestId: requestId.current })) return;
+      requestId.current = null;
+      addNotification(editId ? 'Invoice updated successfully.' : 'Invoice created successfully.', 'success');
       router.push('/sales');
     } catch (error) {
-      console.error("Error saving invoice:", error);
-      const errorMessage = error instanceof Error ? error.message : "Failed to save invoice.";
-      addNotification(errorMessage, 'error');
+      setSaveError(error instanceof Error ? error.message : 'Failed to save invoice.');
+    } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
+
+  if (editId && (isLoading || !invoiceToEdit)) {
+    return <p className="p-8 text-zinc-400">{isLoading ? 'Loading invoice…' : 'Sales invoice not found.'}</p>;
+  }
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-32 sm:pb-24">
@@ -209,7 +179,12 @@ export default function NewSalePage() {
         </button>
       </div>
 
-      <form id="sales-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      {saveError && (
+        <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-300">
+          {saveError}
+        </p>
+      )}
+      <form id="sales-form" onSubmit={handleSubmit(onSubmit, () => setSaveError('Complete the required invoice fields.'))} className="space-y-6">
         {/* Header Details */}
         <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 relative">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10">
@@ -243,6 +218,16 @@ export default function NewSalePage() {
                 className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium [color-scheme:dark]"
               />
             </div>
+          </div>
+
+          <div className="mt-4 max-w-xs space-y-2">
+            <label htmlFor="invoice-due-date" className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Due Date</label>
+            <input
+              id="invoice-due-date"
+              type="date"
+              {...register('dueDate')}
+              className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl text-white [color-scheme:dark]"
+            />
           </div>
 
           {/* Walk-in Customer Custom Details */}
@@ -319,7 +304,7 @@ export default function NewSalePage() {
                     </td>
                     <td className="px-4 py-3">
                       <input
-                        type="number" step="0.01" min="1"
+                        type="number" step="0.000001" min="0.000001"
                         {...register(`items.${index}.quantity`, { valueAsNumber: true })}
                         className="w-full min-w-[80px] px-3 py-2 text-sm font-medium bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white transition-colors"
                       />
@@ -352,22 +337,12 @@ export default function NewSalePage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="w-full px-3 py-2 bg-white/5 line-clamp-1 rounded-lg text-zinc-400 border border-transparent font-medium flex items-center h-[38px] text-sm">
-                        {(() => {
-                          const item = watchItems[index];
-                          const lineTotalBeforeTax = ((item?.quantity || 0) * (item?.rate || 0)) - (item?.discount || 0);
-                          const taxAmount = (lineTotalBeforeTax * (item?.taxRate || 0)) / 100;
-                          return taxAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-                        })()}
+                        {preview[index] ? (preview[index].tax / 100).toFixed(2) : "—"}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="font-semibold text-white text-base">
-                        {(() => {
-                           const item = watchItems[index];
-                           const lineTotalBeforeTax = ((item?.quantity || 0) * (item?.rate || 0)) - (item?.discount || 0);
-                           const taxAmount = (lineTotalBeforeTax * (item?.taxRate || 0)) / 100;
-                           return (lineTotalBeforeTax + taxAmount).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-                        })()}
+                        {preview[index] ? ((preview[index].net + preview[index].tax) / 100).toFixed(2) : "—"}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-center">

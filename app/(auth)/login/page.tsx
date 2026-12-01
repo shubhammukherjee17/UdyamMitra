@@ -1,21 +1,64 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '@/lib/firebase/config';
-import { getDocument } from '@/lib/firebase/firestore';
-import { UserProfile } from '@/types';
 import { Loader2, Check } from 'lucide-react';
 import Link from 'next/link';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { useAuth } from '@/hooks/useAuth';
 
 export default function LoginPage() {
+  return <Suspense fallback={<div className="min-h-screen bg-[#0a0a0a]" />}><LoginForm /></Suspense>;
+}
+
+function LoginForm() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
+  const isTeamLogin = useSearchParams().get('team') === '1';
+  const { user, refreshProfile } = useAuth();
+  const [createInviteAccount, setCreateInviteAccount] = useState(false);
+  const [verificationMessage, setVerificationMessage] = useState('');
+
+  const sendVerification = async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    setLoading(true);
+    setError('');
+    try {
+      await sendEmailVerification(current, { url: window.location.origin + '/login?team=1' });
+      setVerificationMessage('Verification email sent. Open the link, then return here to continue.');
+    } catch {
+      setError('Could not send a verification email. Wait a moment and try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const continueAfterVerification = async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    setLoading(true);
+    setError('');
+    try {
+      await current.reload();
+      if (!current.emailVerified) {
+        setError('This email is still unverified. Open the verification link and try again.');
+        return;
+      }
+      await current.getIdToken(true);
+      await refreshProfile();
+      router.push('/dashboard');
+    } catch {
+      setError('Could not check verification. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,8 +66,11 @@ export default function LoginPage() {
     setError('');
 
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      router.push('/dashboard');
+      const result = isTeamLogin && createInviteAccount
+        ? await createUserWithEmailAndPassword(auth, email, password)
+        : await signInWithEmailAndPassword(auth, email, password);
+      if (!isTeamLogin || result.user.emailVerified) router.push('/dashboard');
+      else if (createInviteAccount) await sendVerification();
     } catch (err: unknown) {
       setError((err as Error).message || 'Failed to login');
     } finally {
@@ -39,12 +85,11 @@ export default function LoginPage() {
     try {
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
-      const userProfile = await getDocument<UserProfile>('users', result.user.uid);
-      if (userProfile && userProfile.currentBusinessId) {
-        router.push('/dashboard');
-      } else {
-        router.push('/signup');
+      if (isTeamLogin) {
+        if (result.user.emailVerified) router.push('/dashboard');
+        return;
       }
+      router.push('/dashboard');
     } catch (err: unknown) {
       const message = (err as Error).message || 'Failed to login with Google';
       if (!message.includes('popup-closed-by-user')) {
@@ -54,6 +99,25 @@ export default function LoginPage() {
       setLoading(false);
     }
   };
+
+  if (isTeamLogin && user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a] p-6 text-white">
+        <section className="w-full max-w-md space-y-5 rounded-2xl border border-zinc-800 bg-[#141414] p-7">
+          <BrandLogo variant="website" href="/" />
+          <h1 className="text-2xl font-bold">Accept your team invitation</h1>
+          <p className="text-sm text-zinc-300">Signed in as {user.email}. Use the same email address the owner invited.</p>
+          {verificationMessage && <p role="status" className="text-sm text-emerald-300">{verificationMessage}</p>}
+          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+          {!user.emailVerified && <button type="button" onClick={sendVerification} disabled={loading} className="block font-semibold text-emerald-400">Send verification email</button>}
+          <button type="button" onClick={continueAfterVerification} disabled={loading} className="rounded-xl bg-emerald-500 px-4 py-2 font-semibold text-black disabled:opacity-50">
+            {user.emailVerified ? 'Open workspace' : 'I’ve verified my email'}
+          </button>
+          <button type="button" onClick={() => void auth.signOut()} className="block text-sm text-zinc-300">Use a different account</button>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-[#0a0a0a] text-white font-sans">
@@ -118,8 +182,11 @@ export default function LoginPage() {
           </div>
 
           <div className="mb-8">
-            <h2 className="text-3xl font-bold tracking-tight text-white mb-2">Welcome back</h2>
-            <p className="text-zinc-400 font-medium">Please enter your details to sign in.</p>
+            <h2 className="text-3xl font-bold tracking-tight text-white mb-2">{isTeamLogin ? 'Join your team' : 'Welcome back'}</h2>
+            <p className="text-zinc-400 font-medium">{isTeamLogin ? 'Use the email address on your invitation.' : 'Please enter your details to sign in.'}</p>
+            {isTeamLogin && <button type="button" onClick={() => setCreateInviteAccount(!createInviteAccount)} className="mt-3 text-sm font-semibold text-emerald-400">
+              {createInviteAccount ? 'I already have an account' : 'Create an account with the invited email'}
+            </button>}
           </div>
 
           <button
@@ -166,7 +233,7 @@ export default function LoginPage() {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase" htmlFor="password">Password</label>
-                <Link href="#" className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors">Forgot Password?</Link>
+                <Link href={isTeamLogin ? '/forgot-password?team=1' : '/forgot-password'} className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors">Forgot Password?</Link>
               </div>
               <input
                 id="password"
@@ -202,7 +269,7 @@ export default function LoginPage() {
               disabled={loading}
               className="w-full flex justify-center items-center py-3.5 px-4 rounded-xl text-sm font-semibold text-zinc-950 bg-emerald-500 hover:bg-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 disabled:opacity-50 transition-all active:scale-[0.98] shadow-sm tracking-wide gap-2"
             >
-              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Sign In'}
+              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : createInviteAccount ? 'Create account' : 'Sign In'}
               {!loading && <span className="text-base leading-none">→</span>}
             </button>
           </form>

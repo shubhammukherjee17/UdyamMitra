@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { postWorkspaceAI } from '@/lib/ai/client';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { Sparkles, Loader2, ArrowRight } from 'lucide-react';
 
 export function AiTransactionInput() {
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
-  const { businessId } = useAuth();
+  const { user, businessId } = useAuth();
   const { addTransaction } = useTransactionStore();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -17,15 +18,7 @@ export function AiTransactionInput() {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/ai/extract-transaction', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, businessId }),
-      });
-
-      if (!res.ok) throw new Error('Failed to parse transaction');
-      
-      const { result } = await res.json();
+      const { result } = await postWorkspaceAI('/api/ai/extract-transaction', user, businessId, { text });
       
       // Determine Party Name from people or merchant fallback
       let partyName = "Unknown";
@@ -57,7 +50,7 @@ export function AiTransactionInput() {
       // In a real app we might show a success toast here
     } catch (error) {
       console.error(error);
-      alert("Failed to process natural language transaction.");
+      alert(error instanceof Error ? error.message : 'Failed to process natural language transaction.');
     } finally {
       setLoading(false);
     }
@@ -69,6 +62,7 @@ export function AiTransactionInput() {
         <Sparkles className="h-4 w-4 text-emerald-500" />
       </div>
       <input
+        maxLength={4_000}
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}

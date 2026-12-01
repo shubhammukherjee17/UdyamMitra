@@ -10,7 +10,10 @@ import {
   doc, 
   onSnapshot, 
   setDoc, 
-  updateDoc 
+  getDocFromServer,
+  serverTimestamp,
+  Timestamp,
+  writeBatch
 } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/config';
 import { getDocument, addDocument, updateDocument } from '@/lib/firebase/firestore';
@@ -117,7 +120,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
    * Promotes invite to active member doc in businesses/{businessId}/members/{user.uid}
    */
   const processPendingInvites = async (firebaseUser: User, isCurrent: () => boolean) => {
-    if (!firebaseUser.email) return;
+    if (!firebaseUser.email || !firebaseUser.emailVerified) return;
     const normalizedEmail = firebaseUser.email.toLowerCase().trim();
 
     try {
@@ -127,53 +130,41 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         where('status', '==', 'pending')
       );
       const inviteSnaps = await getDocsFromServer(invitesQuery);
-
       for (const inviteDoc of inviteSnaps.docs) {
         if (!isCurrent()) return;
-        const inviteData = inviteDoc.data() as BusinessInvite;
+        const invite = inviteDoc.data() as BusinessInvite;
+        const businessRef = inviteDoc.ref.parent.parent;
+        if (!businessRef || inviteDoc.id !== normalizedEmail ||
+          !(invite.expiresAtUtc instanceof Timestamp) || invite.expiresAtUtc.toMillis() <= Date.now()) continue;
 
-        // Check expiration
-        const isExpired = inviteData.expiresAt && new Date(inviteData.expiresAt).getTime() < Date.now();
-        if (isExpired) {
-          try {
-            await updateDoc(inviteDoc.ref, { status: 'expired' });
-          } catch (e) {
-            console.warn('Could not mark invite expired:', e);
-          }
-          continue;
+        const memberRef = doc(businessRef, 'members', firebaseUser.uid);
+        try {
+          if ((await getDocFromServer(memberRef)).exists() || !isCurrent()) continue;
+          const now = new Date().toISOString();
+          const batch = writeBatch(db);
+          batch.set(memberRef, {
+            uid: firebaseUser.uid,
+            email: normalizedEmail,
+            displayName: firebaseUser.displayName || normalizedEmail.split('@')[0],
+            role: invite.role,
+            permissions: invite.permissions,
+            status: 'active',
+            invitedBy: invite.invitedBy,
+            createdAt: now,
+            updatedAt: now,
+          });
+          batch.update(inviteDoc.ref, {
+            status: 'accepted',
+            acceptedByUid: firebaseUser.uid,
+            acceptedAt: serverTimestamp(),
+          });
+          await batch.commit();
+        } catch (error) {
+          console.warn('An invitation could not be accepted.', (error as { code?: string })?.code);
         }
-
-        const businessDocRef = inviteDoc.ref.parent.parent;
-        if (!businessDocRef) continue;
-        const businessId = businessDocRef.id;
-
-        const role = inviteData.role || 'billing_executive';
-        const permissions = inviteData.permissions || getDefaultPermissionsForRole(role);
-
-        // 1. Create active member document
-        const memberRef = doc(db, `businesses/${businessId}/members`, firebaseUser.uid);
-        await setDoc(memberRef, {
-          uid: firebaseUser.uid,
-          email: normalizedEmail,
-          displayName: firebaseUser.displayName || normalizedEmail.split('@')[0],
-          role,
-          permissions,
-          status: 'active',
-          invitedBy: inviteData.invitedBy || 'owner',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        }, { merge: true });
-
-        // 2. Mark invite accepted
-        if (!isCurrent()) return;
-        await updateDoc(inviteDoc.ref, {
-          status: 'accepted',
-          acceptedByUid: firebaseUser.uid,
-          acceptedAt: new Date().toISOString()
-        });
       }
-    } catch (err) {
-      console.warn('Notice: Non-critical check for pending invites completed or skipped:', err);
+    } catch (error) {
+      console.warn('Invitation lookup was unavailable.', (error as { code?: string })?.code);
     }
   };
 
@@ -311,6 +302,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (!isCurrent()) return;
       if (selectedBizItem) {
+        if (!userProfile && selectedBizItem.role !== 'owner') {
+          const memberProfile: UserProfile = {
+            id: firebaseUser.uid,
+            name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Team member',
+            email: firebaseUser.email || '',
+            currentBusinessId: selectedBizItem.business.id,
+            businesses: items.map(({ business, role }) => ({ businessId: business.id, role })),
+            plan: 'free',
+            trialExpiresAt: 0,
+            onboardingCompleted: true,
+          };
+          await setDoc(doc(db, 'users', firebaseUser.uid), memberProfile, { merge: true });
+          if (!isCurrent()) return;
+          setProfile(memberProfile);
+        }
         selectBusiness(selectedBizItem.business);
         setActiveBusinessRole(selectedBizItem.role === 'owner' ? 'owner' : null);
         setActivePermissions(selectedBizItem.role === 'owner' ? OWNER_PERMISSIONS : null);
@@ -330,14 +336,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       await processPendingInvites(firebaseUser, isCurrent);
       if (!isCurrent()) return;
 
-      // 2. Fetch or create user profile
-      let userProfile = await getDocument<UserProfile>('users', firebaseUser.uid);
-
-      if (!userProfile) {
-        await new Promise((r) => setTimeout(r, 600));
-        if (!isCurrent()) return;
-        userProfile = await getDocument<UserProfile>('users', firebaseUser.uid);
-      }
+      // 2. Fetch the profile. Signup refreshes it after the workspace transaction commits.
+      const userProfile = await getDocument<UserProfile>('users', firebaseUser.uid);
 
       if (!isCurrent()) return;
       if (userProfile) {

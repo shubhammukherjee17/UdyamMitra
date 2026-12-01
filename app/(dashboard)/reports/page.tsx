@@ -21,13 +21,18 @@ import { format, parseISO, startOfMonth, endOfMonth, differenceInDays } from 'da
 import { downloadPDF, downloadCSV, downloadXLSX, downloadJSON, ExportColumn } from '@/utils/export';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
 import type { ReportSnapshot } from '@/types';
+import { purchaseCashPayments, salesCashReceipts } from '@/lib/sales/payment';
+import { isPostedTransaction } from '@/lib/parties/ledger';
+import { usePartyBalances } from '@/hooks/usePartyBalances';
+import { partyAging, partyBalanceTotals, partyLedgerPeriod } from '@/lib/parties/ledger';
 
 type ReportTab = Exclude<ReportSnapshot['type'], 'outstanding'>;
 
 export default function ReportsPage() {
   const { profile, user, businessId } = useAuth();
   const { transactions, isLoading: txLoading } = useTransactionStore();
-  const { items, parties, isLoading: itemsLoading } = useMasterDataStore();
+  const { items, isLoading: itemsLoading } = useMasterDataStore();
+  const { parties, ledgers } = usePartyBalances();
   const { expenses, isLoading: expLoading, fetchData: fetchExpenses } = useExpenseStore();
   const { accounts } = useBankStore();
   const saveSnapshot = useReportStore((state) => state.saveSnapshot);
@@ -93,13 +98,16 @@ export default function ReportsPage() {
     const start = parseISO(appliedStartDate);
     const end = parseISO(appliedEndDate);
     end.setHours(23, 59, 59, 999);
+    const byId = new Map(transactions.map(t => [t.id, t]));
 
     return transactions.filter(t => {
+      if (t.type === 'purchase_invoice' && !isPostedTransaction(t)) return false;
       try {
         const date = parseISO(t.date);
         const inDateRange = date >= start && date <= end;
         const matchesParty = appliedPartyId === 'all' || t.partyId === appliedPartyId;
-        const matchesItem = appliedItemId === 'all' || t.items.some(i => i.itemId === appliedItemId);
+        const lines = t.linkedInvoiceId ? byId.get(t.linkedInvoiceId)?.items ?? t.items : t.items;
+        const matchesItem = appliedItemId === 'all' || lines.some(i => i.itemId === appliedItemId);
         return inDateRange && matchesParty && matchesItem;
       } catch {
         return false;
@@ -176,8 +184,7 @@ export default function ReportsPage() {
 
   const totalBankCashBalance = accounts.reduce((sum, a) => sum + a.currentBalance, 0);
   const totalStockValuation = items.filter(i => i.type === 'product').reduce((sum, i) => sum + (i.currentStock * i.purchasePrice), 0);
-  const totalReceivables = activeParties.filter(p => p.type === 'customer' && p.currentBalance < 0).reduce((sum, p) => sum + Math.abs(p.currentBalance), 0);
-  const totalPayables = activeParties.filter(p => p.type === 'vendor' && p.currentBalance > 0).reduce((sum, p) => sum + p.currentBalance, 0);
+  const { totalReceivables, totalPayables } = partyBalanceTotals(activeParties);
   const outputGST = salesTx.reduce((sum, t) => sum + t.taxAmountTotal, 0);
   const inputGST = purchaseTx.reduce((sum, t) => sum + t.taxAmountTotal, 0);
   const netGSTLiability = Math.max(0, outputGST - inputGST);
@@ -187,74 +194,35 @@ export default function ReportsPage() {
   const ownerEquity = totalAssets - totalLiabilities;
 
   // 3. Cash Flow Calc
-  const cashInflows = filteredTx.filter(t => t.type === 'payment_in').reduce((sum, t) => sum + t.grandTotal, 0) + salesTx.reduce((sum, t) => sum + t.amountPaid, 0);
-  const cashOutflows = filteredTx.filter(t => t.type === 'payment_out').reduce((sum, t) => sum + t.grandTotal, 0) + purchaseTx.reduce((sum, t) => sum + t.amountPaid, 0) + totalExpenses;
+  const cashInflows = salesCashReceipts(filteredTx, transactions);
+  const cashOutflows = purchaseCashPayments(filteredTx, transactions) + operatingExpenses;
   const netCashFlow = cashInflows - cashOutflows;
 
-  // 4. Receivables & Payables Aging Breakdown
-  const now = new Date();
-  const getAgingDays = (txDateStr: string) => differenceInDays(now, parseISO(txDateStr));
+  // 4. Aging and 5. Party Ledger
+  const aging = activeParties.flatMap((party) => {
+    const ledger = ledgers.get(party.id);
+    return ledger && ledger.balance !== 0 ? [{ party, ...partyAging(ledger, new Date()) }] : [];
+  }).sort((a, b) => b.totalOutstanding - a.totalOutstanding);
+  const receivablesAging = aging.filter(({ party }) => party.currentBalance < 0);
+  const payablesAging = aging.filter(({ party }) => party.currentBalance > 0);
 
-  const receivablesAging = useMemo(() => {
-    const debtors = activeParties.filter(p => p.type === 'customer' && p.currentBalance < 0);
-    return debtors.map(party => {
-      const partyInvoices = transactions.filter(t => t.partyId === party.id && t.type === 'sale_invoice' && t.status !== 'paid');
-      let d0_30 = 0, d30_60 = 0, d60_90 = 0, d90_plus = 0;
-      partyInvoices.forEach(inv => {
-        const age = getAgingDays(inv.date);
-        const unpaid = inv.grandTotal - inv.amountPaid;
-        if (age <= 30) d0_30 += unpaid;
-        else if (age <= 60) d30_60 += unpaid;
-        else if (age <= 90) d60_90 += unpaid;
-        else d90_plus += unpaid;
-      });
-      const totalOutstanding = Math.abs(party.currentBalance);
-      const accounted = d0_30 + d30_60 + d60_90 + d90_plus;
-      if (accounted < totalOutstanding && d0_30 === 0) d0_30 = totalOutstanding;
-
-      return { party, totalOutstanding, d0_30, d30_60, d60_90, d90_plus };
-    }).sort((a, b) => b.totalOutstanding - a.totalOutstanding);
-  }, [activeParties, transactions]);
-
-  const payablesAging = useMemo(() => {
-    const creditors = activeParties.filter(p => p.type === 'vendor' && p.currentBalance > 0);
-    return creditors.map(party => {
-      const partyBills = transactions.filter(t => t.partyId === party.id && t.type === 'purchase_invoice' && t.status !== 'paid');
-      let d0_30 = 0, d30_60 = 0, d60_90 = 0, d90_plus = 0;
-      partyBills.forEach(bill => {
-        const age = getAgingDays(bill.date);
-        const unpaid = bill.grandTotal - bill.amountPaid;
-        if (age <= 30) d0_30 += unpaid;
-        else if (age <= 60) d30_60 += unpaid;
-        else if (age <= 90) d60_90 += unpaid;
-        else d90_plus += unpaid;
-      });
-      const totalOutstanding = party.currentBalance;
-      if (d0_30 === 0 && d30_60 === 0 && d60_90 === 0 && d90_plus === 0) d0_30 = totalOutstanding;
-
-      return { party, totalOutstanding, d0_30, d30_60, d60_90, d90_plus };
-    }).sort((a, b) => b.totalOutstanding - a.totalOutstanding);
-  }, [activeParties, transactions]);
-
-  // 5. Party Ledger Calculation
-  const selectedLedgerParty = useMemo(() => parties.find(p => p.id === selectedLedgerPartyId), [parties, selectedLedgerPartyId]);
-  const partyLedgerEntries = useMemo(() => {
-    if (!selectedLedgerPartyId) return [];
-    const partyTx = filteredTx.filter(t => t.partyId === selectedLedgerPartyId);
-    let runningBalance = selectedLedgerParty?.openingBalance || 0;
-
-    return partyTx.sort((a, b) => parseISO(a.date).getTime() - parseISO(b.date).getTime()).map(t => {
-      let debit = 0;
-      let credit = 0;
-      if (t.type === 'sale_invoice') debit = t.grandTotal;
-      else if (t.type === 'payment_in') credit = t.grandTotal;
-      else if (t.type === 'purchase_invoice') credit = t.grandTotal;
-      else if (t.type === 'payment_out') debit = t.grandTotal;
-
-      runningBalance = runningBalance + debit - credit;
-      return { ...t, debit, credit, runningBalance };
-    });
-  }, [filteredTx, selectedLedgerPartyId, selectedLedgerParty]);
+  const selectedLedger = ledgers.get(selectedLedgerPartyId);
+  const ledgerEnd = parseISO(appliedEndDate);
+  ledgerEnd.setHours(23, 59, 59, 999);
+  const statement = selectedLedger && partyLedgerPeriod(selectedLedger, parseISO(appliedStartDate), ledgerEnd);
+  const partyLedgerEntries = statement ? statement.entries : [];
+  const ledgerExportRows = statement ? [
+    { Date: appliedStartDate, Type: 'Opening balance', Reference: '', Debit: '', Credit: '', Balance: statement.openingBalance },
+    ...partyLedgerEntries.map((entry) => ({
+      Date: entry.date, Type: entry.type, Reference: entry.number,
+      Debit: entry.debit, Credit: entry.credit, Balance: entry.runningBalance,
+    })),
+    { Date: appliedEndDate, Type: 'Closing balance', Reference: '', Debit: '', Credit: '', Balance: statement.closingBalance },
+  ] : [];
+  const agingRows = (activeTab === 'payables_aging' ? payablesAging : receivablesAging).map((entry) => ({
+    Party: entry.party.name, Outstanding: entry.totalOutstanding, '0–30 Days': entry.d0_30,
+    '31–60 Days': entry.d30_60, '61–90 Days': entry.d60_90, '90+ Days': entry.d90_plus,
+  }));
 
   // 6. Day Book Entries
   const dayBookEntries = useMemo(() => {
@@ -330,6 +298,7 @@ export default function ReportsPage() {
 
   // Dead Stock & Item/Party Sales Calcs
   const deadStockItems = useMemo(() => {
+    const now = new Date();
     let activeItems = items.filter(i => i.type === 'product');
     if (filterItemId !== 'all') activeItems = activeItems.filter(i => i.id === filterItemId);
     return activeItems.filter(item => {
@@ -422,10 +391,15 @@ export default function ReportsPage() {
         { activity: 'Vendor Payments & Expenses', type: 'Outflow', amount: cashOutflows.toFixed(2) },
         { activity: 'Net Operating Cash Flow', type: 'Net Change', amount: netCashFlow.toFixed(2) }
       ];
-    } else if (activeTab === 'receivables_aging') {
-      title = 'Receivables Aging Summary';
-      cols = [{ header: 'Customer', dataKey: 'name' }, { header: 'Total (Rs)', dataKey: 'total' }, { header: '0-30 Days', dataKey: 'd0_30' }, { header: '31-60 Days', dataKey: 'd30_60' }, { header: '61-90 Days', dataKey: 'd60_90' }, { header: '90+ Days', dataKey: 'd90_plus' }];
-      rows = receivablesAging.map(r => ({ name: r.party.name, total: r.totalOutstanding.toFixed(2), d0_30: r.d0_30.toFixed(2), d30_60: r.d30_60.toFixed(2), d60_90: r.d60_90.toFixed(2), d90_plus: r.d90_plus.toFixed(2) }));
+    } else if (activeTab === 'receivables_aging' || activeTab === 'payables_aging') {
+      title = activeTab === 'payables_aging' ? 'Payables Aging Summary' : 'Receivables Aging Summary';
+      cols = ['Party', 'Outstanding', '0–30 Days', '31–60 Days', '61–90 Days', '90+ Days'].map(key => ({ header: key, dataKey: key }));
+      rows = agingRows;
+    } else if (activeTab === 'party_ledger') {
+      title = 'Party Ledger Statement';
+      summary = { Party: parties.find(({ id }) => id === selectedLedgerPartyId)?.name ?? '' };
+      cols = ['Date', 'Type', 'Reference', 'Debit', 'Credit', 'Balance'].map(key => ({ header: key, dataKey: key }));
+      rows = ledgerExportRows;
     } else if (activeTab === 'day_book') {
       title = 'Day Book Transactions';
       cols = [{ header: 'Date', dataKey: 'date' }, { header: 'Type', dataKey: 'type' }, { header: 'Ref / Category', dataKey: 'ref' }, { header: 'Party / Notes', dataKey: 'party' }, { header: 'Amount (Rs)', dataKey: 'amount' }];
@@ -444,8 +418,10 @@ export default function ReportsPage() {
     let rows: Record<string, unknown>[] = [];
     if (activeTab === 'day_book') {
       rows = dayBookEntries.map(d => ({ Date: d.date, Type: d.type, Reference: d.ref, Party: d.party, Amount: d.amount, Mode: d.mode }));
-    } else if (activeTab === 'receivables_aging') {
-      rows = receivablesAging.map(r => ({ Customer: r.party.name, Total: r.totalOutstanding, '0-30_Days': r.d0_30, '31-60_Days': r.d30_60, '61-90_Days': r.d60_90, '90+_Days': r.d90_plus }));
+    } else if (activeTab === 'receivables_aging' || activeTab === 'payables_aging') {
+      rows = agingRows;
+    } else if (activeTab === 'party_ledger') {
+      rows = ledgerExportRows;
     } else if (activeTab === 'expense_category') {
       rows = expenseCategoryBreakdown.map(e => ({ Category: e.category, Amount: e.amount, Percentage: `${e.percentage}%` }));
     } else {
@@ -467,6 +443,10 @@ export default function ReportsPage() {
         { Metric: 'Inventory Loss', Amount: totalInventoryLoss },
         { Metric: 'Net Profit', Amount: netProfit }
       ];
+    } else if (activeTab === 'receivables_aging' || activeTab === 'payables_aging') {
+      rows = agingRows;
+    } else if (activeTab === 'party_ledger') {
+      rows = ledgerExportRows;
     } else if (activeTab === 'tax_summary') {
       rows = taxSummaryByRate.map(t => ({ 'GST Rate': `${t.rate}%`, 'Output Taxable': t.outputTaxable, 'Output Tax': t.outputTax, 'Input Taxable': t.inputTaxable, 'Input Tax': t.inputTax }));
     } else {
@@ -939,7 +919,7 @@ export default function ReportsPage() {
                     </select>
                   </div>
 
-                  {selectedLedgerParty && (
+                  {statement ? (
                     <div className="overflow-x-auto rounded-xl border border-white/[0.04]">
                       <table className="w-full text-left font-medium text-sm">
                         <thead className="bg-[#111] text-[9px] uppercase font-mono font-semibold tracking-widest text-zinc-500 border-b border-white/[0.04]">
@@ -947,19 +927,19 @@ export default function ReportsPage() {
                             <th className="px-4 py-3">Date</th>
                             <th className="px-4 py-3">Type</th>
                             <th className="px-4 py-3">Ref No</th>
-                            <th className="px-4 py-3 text-right">Debit (+)</th>
-                            <th className="px-4 py-3 text-right">Credit (-)</th>
+                            <th className="px-4 py-3 text-right">Debit</th>
+                            <th className="px-4 py-3 text-right">Credit</th>
                             <th className="px-4 py-3 text-right">Running Balance</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/[0.04]">
                           <tr className="bg-white/[0.01]">
-                            <td className="px-4 py-3 text-zinc-500 font-mono text-xs">{startDate}</td>
+                            <td className="px-4 py-3 text-zinc-500 font-mono text-xs">{appliedStartDate}</td>
                             <td className="px-4 py-3 text-zinc-400 font-bold" colSpan={4}>OPENING BALANCE</td>
-                            <td className="px-4 py-3 text-right font-bold text-white">₹{selectedLedgerParty.openingBalance.toFixed(2)}</td>
+                            <td className="px-4 py-3 text-right font-bold text-white">₹{statement.openingBalance.toFixed(2)}</td>
                           </tr>
-                          {partyLedgerEntries.map((e, idx) => (
-                            <tr key={idx} className="hover:bg-white/[0.02]">
+                          {partyLedgerEntries.map((e) => (
+                            <tr key={e.id} className="hover:bg-white/[0.02]">
                               <td className="px-4 py-3 text-zinc-400">{e.date}</td>
                               <td className="px-4 py-3 text-zinc-300 font-semibold">{e.type}</td>
                               <td className="px-4 py-3 text-white">{e.number}</td>
@@ -968,10 +948,15 @@ export default function ReportsPage() {
                               <td className="px-4 py-3 text-right font-bold text-white">₹{e.runningBalance.toFixed(2)}</td>
                             </tr>
                           ))}
+                          <tr className="bg-white/[0.01]">
+                            <td className="px-4 py-3 text-zinc-500">{appliedEndDate}</td>
+                            <td className="px-4 py-3 text-zinc-400 font-bold" colSpan={4}>CLOSING BALANCE</td>
+                            <td className="px-4 py-3 text-right font-bold text-white">₹{statement.closingBalance.toFixed(2)}</td>
+                          </tr>
                         </tbody>
                       </table>
                     </div>
-                  )}
+                  ) : <p className="text-sm text-zinc-400">Ledger unavailable for this party.</p>}
                 </div>
               )}
 

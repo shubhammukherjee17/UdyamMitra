@@ -631,10 +631,10 @@ export function ContactExportModal({ isOpen, onClose, parties }: ContactExportMo
                                   : 'text-zinc-500'
                               }`}
                             >
-                              ₹{Math.abs(party.currentBalance || 0).toFixed(2)}
+                              {party.balanceAvailable === false ? '—' : `₹${Math.abs(party.currentBalance || 0).toFixed(2)}`}
                             </div>
                             <span className="text-[9px] text-zinc-500 uppercase tracking-widest block">
-                              {party.currentBalance < 0
+                              {party.balanceAvailable === false ? 'Unavailable' : party.currentBalance < 0
                                 ? 'To Receive'
                                 : party.currentBalance > 0
                                 ? 'To Pay'

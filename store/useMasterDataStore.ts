@@ -3,6 +3,9 @@ import { Party, Item, Godown, StockTransfer } from '@/types';
 import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
 import { sendSystemNotification } from '@/hooks/useSystemNotifications';
 import { workspaceRevision } from '@/lib/workspace/revision';
+import { db } from '@/lib/firebase/config';
+import { commitStock } from '@/lib/inventory/commitStock';
+import type { InventoryOperation } from '@/lib/inventory/stock';
 
 interface MasterDataState {
   parties: Party[];
@@ -32,7 +35,7 @@ interface MasterDataState {
   updateGodown: (id: string, updates: Partial<Godown>) => Promise<void>;
   deleteGodown: (id: string) => Promise<void>;
 
-  transferStock: (transfer: Omit<StockTransfer, 'id' | 'date'>) => Promise<void>;
+  saveStock: (operation: InventoryOperation, operationId: string) => Promise<void>;
 }
 
 export const useMasterDataStore = create<MasterDataState>((set, get) => ({
@@ -67,12 +70,18 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
         canViewInventory ? getCollection<StockTransfer>(`businesses/${businessId}/stock_transfers`) : [],
       ]);
       if (!isCurrent()) return;
-      set({
-        parties: partiesData,
-        items: itemsData,
-        godowns: godownsData,
-        stockTransfers: transfersData,
-        isLoading: false
+      set((state) => {
+        const currentItems = new Map(state.items.map((item) => [item.id, item]));
+        return {
+          parties: partiesData,
+          items: itemsData.map((item) => {
+            const local = currentItems.get(item.id);
+            return local && (local.stockRevision ?? 0) > (item.stockRevision ?? 0) ? local : item;
+          }),
+          godowns: godownsData,
+          stockTransfers: [...new Map([...state.stockTransfers, ...transfersData].map((transfer) => [transfer.id, transfer])).values()],
+          isLoading: false,
+        };
       });
     } catch (error) {
       if (!isCurrent()) return;
@@ -157,60 +166,10 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     });
   },
 
-  adjustStock: async (itemId, type, quantity, reason, notes, godownId) => {
-    const isCurrent = workspaceRevision.capture();
-    const { businessId, items } = get();
-    if (!businessId) throw new Error("No business selected");
-
-    const item = items.find(i => i.id === itemId);
-    if (!item) throw new Error("Item not found");
-
-    const newStock = type === 'add' ? item.currentStock + quantity : item.currentStock - quantity;
-
-    // Trigger System Notification if stock falls below limit for the first time
-    if (type === 'reduce' && item.currentStock > item.lowStockAlertLimit && newStock <= item.lowStockAlertLimit) {
-      sendSystemNotification(
-        'Low Stock Alert! ⚠️', 
-        `${item.name} has fallen below its low stock alert limit. Only ${newStock} ${item.unit} remaining.`
-      );
-    }
-
-    // Manage stock by godown if a godownId is provided
-    const newStockByGodown = [...(item.stockByGodown || [])];
-    if (godownId) {
-      const existingGodownStockIndex = newStockByGodown.findIndex(s => s.godownId === godownId);
-      if (existingGodownStockIndex >= 0) {
-        const currentGodownStock = newStockByGodown[existingGodownStockIndex].quantity;
-        newStockByGodown[existingGodownStockIndex].quantity = type === 'add' ? currentGodownStock + quantity : currentGodownStock - quantity;
-      } else {
-        newStockByGodown.push({ godownId, quantity: type === 'add' ? quantity : -quantity });
-      }
-    }
-
-    // 1. Update the item stock
-    await updateDocument(`businesses/${businessId}/items`, itemId, {
-      currentStock: newStock,
-      stockByGodown: newStockByGodown
-    });
-
-    // 2. Add the adjustment record
-    const adjRecord = {
-      date: new Date().toISOString(),
-      itemId,
-      itemName: item.name,
-      type,
-      quantity,
-      reason,
-      notes: notes || '',
-      godownId: godownId || null
-    };
-    await addDocument(`businesses/${businessId}/stock_adjustments`, adjRecord);
-
-    // 3. Update local state
-    if (isCurrent()) set({
-      items: items.map(i => i.id === itemId ? { ...i, currentStock: newStock, stockByGodown: newStockByGodown } : i)
-    });
-  },
+  adjustStock: (itemId, type, quantity, reason, notes, godownId) => get().saveStock({
+    kind: 'adjust', itemId, reason, notes,
+    change: { type, quantity, godownId: godownId || '' },
+  }, crypto.randomUUID()),
 
   addGodown: async (godownData) => {
     const isCurrent = workspaceRevision.capture();
@@ -267,46 +226,25 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     if (isCurrent()) set({ godowns: godowns.filter(g => g.id !== id) });
   },
 
-  transferStock: async (transfer) => {
+  saveStock: async (operation, operationId) => {
     const isCurrent = workspaceRevision.capture();
-    const { businessId, items, stockTransfers } = get();
-    if (!businessId) throw new Error("No business selected");
+    const { businessId } = get();
+    if (!businessId) throw new Error('No business selected.');
 
-    const item = items.find(i => i.id === transfer.itemId);
-    if (!item) throw new Error("Item not found");
+    const { item, previousStock, applied, transfer } = await commitStock(db, businessId, operationId, operation);
+    if (!isCurrent() || get().businessId !== businessId) return;
+    set((state) => ({
+      items: state.items.map((current) => current.id === item.id && (current.stockRevision ?? 0) <= (item.stockRevision ?? 0)
+        ? item : current),
+      stockTransfers: transfer && !state.stockTransfers.some(({ id }) => id === transfer.id)
+        ? [transfer, ...state.stockTransfers] : state.stockTransfers,
+    }));
 
-    const stockByGodown = [...(item.stockByGodown || [])];
-
-    // Decrease from source
-    const fromIndex = stockByGodown.findIndex(s => s.godownId === transfer.fromGodownId);
-    if (fromIndex >= 0) {
-      stockByGodown[fromIndex].quantity -= transfer.quantity;
-    } else {
-      throw new Error("Source godown does not have stock");
+    if (applied && previousStock > item.lowStockAlertLimit && item.currentStock <= item.lowStockAlertLimit) {
+      sendSystemNotification(
+        'Low Stock Alert! ⚠️',
+        `${item.name} has fallen below its low stock alert limit. Only ${item.currentStock} ${item.unit} remaining.`,
+      );
     }
-
-    // Increase in destination
-    const toIndex = stockByGodown.findIndex(s => s.godownId === transfer.toGodownId);
-    if (toIndex >= 0) {
-      stockByGodown[toIndex].quantity += transfer.quantity;
-    } else {
-      stockByGodown.push({ godownId: transfer.toGodownId, quantity: transfer.quantity });
-    }
-
-    // 1. Update item stock distribution
-    await updateDocument(`businesses/${businessId}/items`, transfer.itemId, { stockByGodown });
-
-    // 2. Log transfer
-    const txRecord = {
-      ...transfer,
-      date: new Date().toISOString(),
-    };
-    const docId = await addDocument(`businesses/${businessId}/stock_transfers`, txRecord);
-
-    // 3. Update local state
-    if (isCurrent()) set({
-      items: items.map(i => i.id === transfer.itemId ? { ...i, stockByGodown } : i),
-      stockTransfers: [{ id: docId, ...txRecord } as StockTransfer, ...stockTransfers]
-    });
-  }
+  },
 }));

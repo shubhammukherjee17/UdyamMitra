@@ -1,0 +1,526 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { registerHooks } from 'node:module';
+import { after, before, beforeEach, test } from 'node:test';
+import { getFirestore } from 'firebase-admin/firestore';
+
+const projectId = 'demo-udyammitra-auth-test';
+assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
+assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
+process.env.FIREBASE_PROJECT_ID = projectId;
+const resolver = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    return nextResolve(specifier.startsWith('@/') ? new URL(`../../${specifier.slice(2)}.ts`, import.meta.url).href : specifier, context);
+  },
+});
+const { POST } = await import('../../app/api/sales/invoice/route.ts');
+const { POST: POST_PAYMENT } = await import('../../app/api/sales/payment/route.ts');
+const { POST: POST_PURCHASE } = await import('../../app/api/purchases/bill/route.ts');
+const { purchaseCashPayments, salesCashReceipts } = await import('../../lib/sales/payment.ts');
+const { isPostedTransaction } = await import('../../lib/parties/ledger.ts');
+const { getFirebaseAdmin } = await import('../../lib/firebase/admin.ts');
+const { deleteApp } = await import('firebase-admin/app');
+const app = getFirebaseAdmin();
+const db = getFirestore(app);
+const tokens = {};
+const uids = {};
+let business, item, transactions, movements;
+
+before(async () => {
+  for (const user of ['owner', 'billing', 'viewer', 'outsider', 'revoked', 'buyer']) {
+    const response = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=synthetic`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `sale-${user}@example.test`, password: 'Only-For-The-Auth-Emulator', returnSecureToken: true }),
+    });
+    assert.equal(response.status, 200);
+    const { idToken, localId } = await response.json();
+    tokens[user] = idToken;
+    uids[user] = localId;
+  }
+});
+
+beforeEach(async () => {
+  business = db.collection('businesses').doc();
+  item = business.collection('items').doc('rice');
+  transactions = business.collection('transactions');
+  movements = business.collection('stock_adjustments');
+  const batch = db.batch();
+  batch.set(business, { ownerId: uids.owner });
+  for (const user of ['billing', 'viewer', 'revoked', 'buyer']) {
+    batch.set(business.collection('members').doc(uids[user]), {
+      status: user === 'revoked' ? 'revoked' : 'active',
+      permissions: user === 'buyer'
+        ? { purchases: 'edit', inventory: 'view' }
+        : { sales: user === 'viewer' ? 'view' : 'edit', purchases: user === 'viewer' ? 'view' : 'none', inventory: 'view' },
+    });
+  }
+  batch.set(item, {
+    type: 'product', name: 'Rice', purchasePrice: 20, currentStock: 10,
+    stockByGodown: [{ godownId: 'north', quantity: 8 }],
+  });
+  batch.set(business.collection('godowns').doc('north'), { name: 'North' });
+  batch.set(business.collection('items').doc('delivery'), { type: 'service', name: 'Delivery', purchasePrice: 0 });
+  batch.set(business.collection('parties').doc('sample'), { name: 'Sample Customer', type: 'customer' });
+  batch.set(business.collection('parties').doc('supplier'), { name: 'Sample Supplier', type: 'vendor' });
+  await batch.commit();
+});
+after(async () => { await deleteApp(app); resolver.deregister(); });
+
+const line = (itemId, quantity, rate = 45.25, taxRate = 18, discount = 0) => ({ itemId, quantity, rate, taxRate, discount });
+const input = (overrides = {}) => ({
+  businessId: business.id, requestId: randomUUID(), partyId: 'sample', date: '2026-12-01',
+  dueDate: '2026-12-02', number: 'INV-TEST', amountPaid: 0,
+  items: [line('rice', 2.5, 45.25, 18, 3.05), line('rice', 1, 1.05, 18), line('delivery', 1, 10, 5)],
+  ...overrides,
+});
+const post = (payload, actor = 'billing') => POST(new Request('http://localhost/api/sales/invoice', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${tokens[actor]}` } : {}) },
+  body: JSON.stringify(payload),
+}));
+const postPayment = (invoiceId, amount, requestId = randomUUID(), actor = 'billing') =>
+  POST_PAYMENT(new Request('http://localhost/api/sales/payment', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${tokens[actor]}` } : {}) },
+    body: JSON.stringify({ businessId: business.id, invoiceId, amount, requestId }),
+  }));
+
+async function seedInvoice(overrides = {}) {
+  const ref = transactions.doc('payment-invoice');
+  await ref.create({
+    type: 'sale_invoice', number: 'PAYMENT-FIXTURE', date: '2026-11-30T00:00:00.000Z',
+    partyId: 'sample', partyName: 'Sample Customer', grandTotal: 100.19, amountPaid: 0,
+    status: 'unpaid', ...overrides,
+  });
+  return ref;
+}
+
+const linkedReceipts = (invoiceId) => transactions.where('linkedInvoiceId', '==', invoiceId).get();
+
+test('billing editors can post a rounded taxed invoice with a discount and no service stock deduction', async () => {
+  const payload = input({ amountPaid: 1 });
+  const response = await post(payload);
+  assert.equal(response.status, 200, await response.clone().text());
+  const { invoice } = await response.json();
+  assert.deepEqual(
+    [invoice.subTotal, invoice.discountTotal, invoice.taxAmountTotal, invoice.grandTotal, invoice.amountPaid, invoice.status],
+    [124.18, 3.05, 20.5, 141.63, 1, 'partially_paid'],
+  );
+  assert.deepEqual(invoice.items.map(({ taxAmount }) => taxAmount), [19.81, 0.19, 0.5]);
+  assert.equal(invoice.partyName, 'Sample Customer');
+  assert.equal(invoice.items[0].purchasePrice, 20);
+  assert.equal((await item.get()).get('currentStock'), 6.5);
+  assert.equal((await item.get()).get('stockByGodown')[0].quantity, 6.5);
+  assert.equal((await business.collection('items').doc('delivery').get()).get('currentStock'), undefined);
+  assert.equal((await movements.get()).size, 2);
+  assert.equal((await transactions.doc(payload.requestId).get()).get('grandTotal'), 141.63);
+});
+
+test('anonymous, unrelated, revoked and view-only callers cannot post, and invalid invoices get no writes', async () => {
+  for (const [actor, status] of [[null, 401], ['viewer', 403], ['outsider', 403], ['revoked', 403]]) {
+    assert.equal((await post(input(), actor)).status, status);
+  }
+  for (const payload of [
+    input({ items: [line('rice', 1, 10, 18, 11)] }), input({ amountPaid: 1000 }),
+    input({ dueDate: '2026-11-30' }), input({ partyId: 'missing' }), input({ items: [line('missing', 1)] }),
+  ]) assert.equal((await post(payload)).status, 400);
+  assert.equal((await transactions.get()).size, 0);
+  assert.equal((await item.get()).get('currentStock'), 10);
+});
+
+test('concurrent invoices cannot overdraw stock and replaying the winner never deducts twice', async () => {
+  const requests = [input({ items: [line('rice', 6)] }), input({ items: [line('rice', 6)] })];
+  const statuses = await Promise.all(requests.map(async (payload) => (await post(payload)).status));
+  assert.deepEqual([...statuses].sort(), [200, 409]);
+  const winner = requests[statuses.indexOf(200)];
+  assert.equal((await post(winner)).status, 200);
+  assert.equal((await post({ ...winner, number: 'Changed retry' })).status, 409);
+  assert.equal((await item.get()).get('currentStock'), 4);
+  assert.equal((await transactions.get()).size, 1);
+  assert.equal((await movements.get()).size, 2);
+});
+
+test('a rejected atomic write leaves the invoice and stock untouched and can retry with the same request', async () => {
+  const payload = input();
+  const conflict = movements.doc(payload.requestId + '-0');
+  await conflict.create({ synthetic: true });
+  assert.equal((await post(payload)).status, 503);
+  assert.equal((await transactions.get()).size, 0);
+  assert.equal((await item.get()).get('currentStock'), 10);
+  assert.equal((await business.collection('_saleRequests').doc(payload.requestId).get()).exists, false);
+  await conflict.delete();
+  assert.equal((await post(payload)).status, 200);
+  assert.equal((await transactions.get()).size, 1);
+  assert.equal((await item.get()).get('currentStock'), 6.5);
+});
+
+test('editing unpaid invoices restores stock, rejects stale edits, and does not re-deduct legacy invoices', async () => {
+  const create = input();
+  assert.equal((await post(create)).status, 200);
+  const edit = input({ invoiceId: create.requestId, revision: 1, items: [line('rice', 2), line('delivery', 1)] });
+  assert.equal((await post(edit)).status, 200);
+  assert.equal((await post(edit)).status, 200);
+  assert.equal((await post({ ...edit, requestId: randomUUID() })).status, 409);
+  assert.equal((await item.get()).get('currentStock'), 8);
+  assert.equal((await item.get()).get('stockByGodown')[0].quantity, 8);
+  assert.equal((await movements.get()).size, 3);
+  await transactions.doc('legacy').create({ type: 'sale_invoice', status: 'unpaid', amountPaid: 0, items: [line('rice', 1)] });
+  assert.equal((await post(input({ invoiceId: 'legacy', revision: 0, items: [line('rice', 2)] }))).status, 409);
+  assert.equal((await post(input({ invoiceId: 'legacy', revision: 0, items: [line('rice', 1, 60)] }))).status, 200);
+  assert.equal((await item.get()).get('currentStock'), 8);
+});
+
+test('initial collections post with the invoice, replay once, and leave later-period collections separate', async () => {
+  const payload = input({ date: '2020-01-01', amountPaid: 1 });
+  const first = await post(payload);
+  assert.equal(first.status, 200, await first.clone().text());
+  const { invoice, payment } = await first.json();
+  assert.equal(payment.linkedInvoiceId, invoice.id);
+  assert.equal(payment.paymentSource, 'at_invoice');
+  assert.equal(payment.amountPaid, 1);
+  assert.equal(payment.date, invoice.date);
+  const later = await postPayment(invoice.id, 10);
+  assert.equal(later.status, 200);
+  const replay = await post(payload);
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).payment.id, payment.id);
+  const records = (await transactions.get()).docs.map((doc) => ({ ...doc.data(), id: doc.id }));
+  assert.equal((await linkedReceipts(invoice.id)).size, 2);
+  assert.equal(salesCashReceipts(records, records), 11);
+  assert.equal(salesCashReceipts(records.filter(row => row.date.startsWith('2020-01-01')), records), 1);
+  const unlinkedOpening = { id: 'old', type: 'sale_invoice', amountPaid: 25 };
+  assert.equal(salesCashReceipts([unlinkedOpening], [...records, unlinkedOpening]), 25);
+});
+
+test('partial and final collections update exact paise balances and preserve legacy paid amounts', async () => {
+  const invoice = await seedInvoice({ amountPaid: 10.1, status: 'partially_paid' });
+  const partial = await postPayment(invoice.id, 20.08);
+  assert.equal(partial.status, 200);
+  let saved = (await invoice.get()).data();
+  assert.deepEqual([saved.amountPaid, saved.status], [30.18, 'partially_paid']);
+  const finalId = randomUUID();
+  const final = await postPayment(invoice.id, 70.01, finalId);
+  assert.equal(final.status, 200);
+  assert.equal((await postPayment(invoice.id, 70.01, finalId)).status, 200);
+  assert.equal((await postPayment(invoice.id, 70)).status, 409);
+  assert.equal((await postPayment(invoice.id, 70, finalId)).status, 409);
+  saved = (await invoice.get()).data();
+  assert.deepEqual([saved.amountPaid, saved.status, saved.saleRevision], [100.19, 'paid', 2]);
+  assert.equal((await linkedReceipts(invoice.id)).size, 2);
+});
+
+test('overpayments, invalid amounts, and callers without sales edit access produce no receipt', async () => {
+  const invoice = await seedInvoice();
+  for (const [actor, status] of [[null, 401], ['viewer', 403], ['outsider', 403], ['revoked', 403]]) {
+    assert.equal((await postPayment(invoice.id, 1, randomUUID(), actor)).status, status);
+  }
+  for (const amount of [0, -0.01, 0.001, 1e-13]) assert.equal((await postPayment(invoice.id, amount)).status, 400);
+  assert.equal((await postPayment(invoice.id, 100.2)).status, 409);
+  await invoice.update({ status: 'cancelled' });
+  assert.equal((await postPayment(invoice.id, 1)).status, 409);
+  assert.equal((await linkedReceipts(invoice.id)).size, 0);
+  assert.equal((await invoice.get()).get('amountPaid'), 0);
+});
+
+test('concurrent collections use the latest balance and concurrent replays apply a payment only once', async () => {
+  const invoice = await seedInvoice();
+  const initial = randomUUID();
+  const responses = await Promise.all([
+    postPayment(invoice.id, 0.19, initial), postPayment(invoice.id, 0.19, initial),
+  ]);
+  assert.deepEqual(responses.map(({ status }) => status), [200, 200]);
+  assert.equal((await invoice.get()).get('amountPaid'), 0.19);
+  const accepted = await Promise.all([postPayment(invoice.id, 10), postPayment(invoice.id, 15)]);
+  assert.deepEqual(accepted.map(({ status }) => status), [200, 200]);
+  const competing = await Promise.all([postPayment(invoice.id, 60), postPayment(invoice.id, 60)]);
+  assert.deepEqual(competing.map(({ status }) => status).sort(), [200, 409]);
+  const snapshot = await invoice.get();
+  assert.deepEqual([snapshot.get('amountPaid'), snapshot.get('saleRevision')], [85.19, 4]);
+  assert.equal((await linkedReceipts(invoice.id)).size, 4);
+});
+
+test('a write failure rolls back initial stock and invoice writes, and an unsuccessful later collection can retry', async () => {
+  const payload = input({ amountPaid: 1 });
+  const collision = transactions.doc('pay-' + payload.requestId);
+  await collision.create({ synthetic: true });
+  assert.equal((await post(payload)).status, 503);
+  assert.equal((await transactions.doc(payload.requestId).get()).exists, false);
+  assert.equal((await item.get()).get('currentStock'), 10);
+  assert.equal((await movements.get()).size, 0);
+  await collision.delete();
+  assert.equal((await post(payload)).status, 200);
+  assert.equal((await linkedReceipts(payload.requestId)).size, 1);
+
+  const invoice = await seedInvoice();
+  const requestId = randomUUID();
+  const { FieldValue } = await import('firebase-admin/firestore');
+  await invoice.update({ partyName: FieldValue.delete() });
+  assert.equal((await postPayment(invoice.id, 1, requestId)).status, 503);
+  assert.equal((await invoice.get()).get('amountPaid'), 0);
+  assert.equal((await linkedReceipts(invoice.id)).size, 0);
+  await invoice.update({ partyName: 'Recovered customer' });
+  assert.equal((await postPayment(invoice.id, 1, requestId)).status, 200);
+  assert.equal((await invoice.get()).get('amountPaid'), 1);
+  assert.equal((await linkedReceipts(invoice.id)).size, 1);
+});
+
+test('customer credit uses posted invoices and collections instead of the stale stored balance', async () => {
+  await business.collection('parties').doc('sample').update({ openingBalance: -10, currentBalance: -9999, creditLimit: 75 });
+  const first = input({ items: [line('rice', 1, 60, 0)] });
+  assert.equal((await post(first)).status, 200);
+  const next = input({ items: [line('rice', 1, 10, 0)] });
+  const denied = await post(next);
+  assert.equal(denied.status, 409);
+  assert.match((await denied.json()).error, /credit limit/);
+  assert.equal((await postPayment(first.requestId, 25)).status, 200);
+  assert.equal((await post(next)).status, 200);
+});
+
+test('competing invoices cannot both consume the same customer credit', async () => {
+  await business.collection('parties').doc('sample').update({ openingBalance: -10, creditLimit: 75 });
+  const operations = [input({ items: [line('rice', 1, 45, 0)] }), input({ items: [line('rice', 1, 45, 0)] })];
+  const responses = await Promise.all(operations.map((operation) => post(operation)));
+  assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
+  assert.equal((await item.get()).get('currentStock'), 9);
+});
+
+const purchase = (overrides = {}) => ({
+  businessId: business.id, requestId: randomUUID(), partyId: 'supplier',
+  date: '2026-12-01', number: 'BILL-QA', amountPaid: 0,
+  items: [line('rice', 2.5, 20), line('rice', 1, 20, 18, 2), line('delivery', 1, 10, 5)],
+  ...overrides,
+});
+const postPurchase = (payload, actor = 'buyer') => POST_PURCHASE(new Request('http://localhost/api/purchases/bill', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${tokens[actor]}` } : {}) },
+  body: JSON.stringify(payload),
+}));
+
+test('a mixed purchase receives product stock and records its initial payment exactly once', async () => {
+  const payload = purchase({
+    amountPaid: 20,
+    items: [...purchase().items, { ...line('', 1, 5, 0), name: 'Packing' }],
+  });
+  const responses = await Promise.all([postPurchase(payload), postPurchase(payload)]);
+  for (const response of responses) assert.equal(response.status, 200, await response.clone().text());
+  const [{ invoice, payment }, replay] = await Promise.all(responses.map(response => response.json()));
+  assert.equal(replay.payment.id, payment.id);
+  assert.equal(invoice.partyName, 'Sample Supplier');
+  assert.equal(invoice.grandTotal, 95.74);
+  assert.equal(invoice.status, 'partially_paid');
+  assert.equal(payment.type, 'payment_out');
+  assert.equal(payment.linkedInvoiceId, invoice.id);
+  assert.equal(purchaseCashPayments([invoice, payment], [invoice, payment]), 20);
+  assert.equal(purchaseCashPayments([invoice], [invoice, payment]), 0);
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+  assert.equal((await item.get()).get('stockByGodown')[0].quantity, 8);
+  assert.equal((await business.collection('items').doc('delivery').get()).get('currentStock'), undefined);
+  const [movement] = (await movements.get()).docs;
+  assert.equal((await movements.get()).size, 1);
+  assert.equal(movement.get('invoiceId'), invoice.id);
+  assert.equal(movement.get('quantity'), 3.5);
+  assert.equal((await transactions.get()).size, 2);
+  assert.equal((await postPurchase(purchase({ billId: invoice.id, revision: 1 }))).status, 409);
+});
+
+test('purchase writes require scoped edit permission and reject invalid bills without receiving stock', async () => {
+  for (const [actor, status] of [[null, 401], ['viewer', 403], ['billing', 403], ['revoked', 403], ['outsider', 403]]) {
+    assert.equal((await postPurchase(purchase(), actor)).status, status);
+  }
+  for (const payload of [
+    purchase({ amountPaid: 1000 }), purchase({ items: [line('missing-item', 1)] }),
+    purchase({ partyId: 'sample' }), purchase({ items: [line('', 1)] }),
+  ]) assert.equal((await postPurchase(payload)).status, 400);
+  assert.equal((await transactions.get()).size, 0);
+  assert.equal((await item.get()).get('currentStock'), 10);
+});
+
+test('unpaid edits receive and reverse only the net quantity and reject stale or unavailable reversals', async () => {
+  const original = purchase();
+  assert.equal((await postPurchase(original)).status, 200);
+  const raised = purchase({ billId: original.requestId, revision: 1, items: [line('rice', 5)] });
+  assert.equal((await postPurchase(raised)).status, 200);
+  const reduced = purchase({ billId: original.requestId, revision: 2, items: [line('rice', 2)] });
+  assert.equal((await postPurchase(reduced)).status, 200);
+  assert.equal((await postPurchase(reduced)).status, 200);
+  assert.equal((await postPurchase({ ...raised, requestId: randomUUID() })).status, 409);
+  assert.equal((await item.get()).get('currentStock'), 12);
+  assert.deepEqual((await movements.get()).docs.map(doc => doc.get('quantity')).sort(), [1.5, 3, 3.5]);
+  await item.update({ stockByGodown: [{ godownId: 'north', quantity: 12 }] });
+  const blocked = await postPurchase(purchase({ billId: original.requestId, revision: 3, items: [line('delivery', 1)] }));
+  assert.equal(blocked.status, 409);
+  assert.match(await blocked.text(), /global pool/);
+  assert.equal((await transactions.doc(original.requestId).get()).get('purchaseRevision'), 3);
+  assert.equal((await item.get()).get('currentStock'), 12);
+  assert.equal((await movements.get()).size, 3);
+});
+
+test('a rejected purchase write rolls back its bill, stock and request receipt and can be retried', async () => {
+  const payload = purchase({ amountPaid: 10 });
+  const collision = transactions.doc('pay-' + payload.requestId);
+  await collision.create({ synthetic: true });
+  assert.equal((await postPurchase(payload)).status, 503);
+  assert.equal((await transactions.doc(payload.requestId).get()).exists, false);
+  assert.equal((await business.collection('_purchaseRequests').doc(payload.requestId).get()).exists, false);
+  assert.equal((await item.get()).get('currentStock'), 10);
+  assert.equal((await movements.get()).size, 0);
+  await collision.delete();
+  assert.equal((await postPurchase(payload)).status, 200);
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+  assert.equal((await transactions.get()).size, 2);
+  assert.equal((await movements.get()).size, 1);
+});
+
+test('clean and older scanned drafts post only when reviewed and legacy posted quantities are protected', async () => {
+  for (const [draftId, status] of [['new-draft', 'draft'], ['scanned-draft', 'unpaid']]) {
+    const draft = { type: 'purchase_invoice', status, category: 'Scanned Receipt', amountPaid: 0, items: [line('', 2)] };
+    assert.equal(isPostedTransaction(draft), false);
+    await transactions.doc(draftId).create(draft);
+    const payload = purchase({ billId: draftId, revision: 0, items: [line('rice', 2)] });
+    assert.equal((await postPurchase(payload)).status, 200);
+    assert.equal((await postPurchase(payload)).status, 200);
+    assert.equal(isPostedTransaction((await transactions.doc(draftId).get()).data()), true);
+  }
+  assert.equal((await item.get()).get('currentStock'), 14);
+  await transactions.doc('legacy-bill').create({ type: 'purchase_invoice', status: 'unpaid', amountPaid: 0, items: [line('rice', 1)] });
+  assert.equal((await postPurchase(purchase({ billId: 'legacy-bill', revision: 0, items: [line('rice', 2)] }))).status, 409);
+  assert.equal((await postPurchase(purchase({ billId: 'legacy-bill', revision: 0, items: [line('rice', 1, 50)] }))).status, 200);
+  assert.equal((await item.get()).get('currentStock'), 14);
+  assert.equal((await movements.get()).size, 2);
+});
+
+async function seedPurchaseOrder(overrides = {}) {
+  const ref = transactions.doc('purchase-order');
+  await ref.create({
+    type: 'purchase_order', status: 'sent', number: 'ORDER-13', partyId: 'supplier',
+    partyName: 'Sample Supplier', items: purchase().items, ...overrides,
+  });
+  return ref;
+}
+
+test('concurrent conversions with different requests produce one bill with reciprocal links and one receipt', async () => {
+  const order = await seedPurchaseOrder();
+  const payload = purchase({ orderId: order.id, amountPaid: 10 });
+  const requests = [payload, { ...payload, requestId: randomUUID() }];
+  const results = await Promise.all(requests.map(async request => {
+    const response = await postPurchase(request);
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  }));
+  assert.equal(results.filter(result => result.alreadyBilled).length, 1);
+  const bill = results[0].invoice;
+  assert.equal(results[1].invoice.id, bill.id);
+  assert.equal(bill.linkedPurchaseBillId, order.id);
+  assert.deepEqual(bill.items.map(({ quantity }) => quantity), [2.5, 1, 1]);
+  assert.equal((await order.get()).get('status'), 'fully_billed');
+  assert.equal((await order.get()).get('linkedPurchaseBillId'), bill.id);
+  assert.equal((await transactions.get()).size, 3);
+  assert.equal((await movements.get()).size, 1);
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+  const original = requests[results.findIndex(result => !result.alreadyBilled)];
+  const replay = await (await postPurchase(original)).json();
+  assert.equal(replay.invoice.id, bill.id);
+  assert.equal(replay.order.linkedPurchaseBillId, bill.id);
+  assert.equal(replay.payment.grandTotal, 10);
+});
+
+test('purchase order conversion rolls back the order link on write failure and can retry', async () => {
+  const order = await seedPurchaseOrder();
+  const payload = purchase({ orderId: order.id, amountPaid: 10 });
+  const collision = transactions.doc('pay-' + payload.requestId);
+  await collision.create({ synthetic: true });
+  assert.equal((await postPurchase(payload)).status, 503);
+  assert.equal((await order.get()).get('status'), 'sent');
+  assert.equal((await order.get()).get('linkedPurchaseBillId'), undefined);
+  assert.equal((await transactions.doc(payload.requestId).get()).exists, false);
+  assert.equal((await item.get()).get('currentStock'), 10);
+  assert.equal((await movements.get()).size, 0);
+  await collision.delete();
+  assert.equal((await postPurchase(payload)).status, 200);
+  assert.equal((await order.get()).get('linkedPurchaseBillId'), payload.requestId);
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+});
+
+test('conversion links a previously posted orphan without adding stock or an initial payment', async () => {
+  const order = await seedPurchaseOrder();
+  await transactions.doc('old-bill').create({
+    type: 'purchase_invoice', status: 'unpaid', linkedPurchaseBillId: order.id,
+    partyId: 'supplier', items: purchase().items, amountPaid: 0,
+  });
+  const response = await postPurchase(purchase({ orderId: order.id, amountPaid: 10 }));
+  assert.equal(response.status, 200, await response.clone().text());
+  const recovered = await response.json();
+  assert.equal(recovered.invoice.id, 'old-bill');
+  assert.equal(recovered.alreadyBilled, true);
+  assert.equal(recovered.order.status, 'fully_billed');
+  assert.equal((await order.get()).get('linkedPurchaseBillId'), 'old-bill');
+  assert.equal((await transactions.get()).size, 2);
+  assert.equal((await movements.get()).size, 0);
+  assert.equal((await item.get()).get('currentStock'), 10);
+});
+
+test('a legacy converted draft becomes the bill once and a replay uses its original ID', async () => {
+  const order = await seedPurchaseOrder({ status: 'fully_billed' });
+  await transactions.doc('old-draft').create({
+    type: 'purchase_invoice', status: 'draft', linkedPurchaseBillId: order.id,
+    partyId: 'supplier', items: purchase().items, amountPaid: 0,
+  });
+  const payload = purchase({ orderId: order.id });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await postPurchase(payload);
+    assert.equal(response.status, 200, await response.clone().text());
+    const saved = await response.json();
+    assert.equal(saved.invoice.id, 'old-draft');
+    assert.equal(saved.order.linkedPurchaseBillId, 'old-draft');
+  }
+  assert.equal((await transactions.get()).size, 2);
+  assert.equal((await movements.get()).size, 1);
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+});
+
+test('conversion preserves vendor and quantities, rejects unavailable orders, and guards edits to a linked bill', async () => {
+  const order = await seedPurchaseOrder();
+  for (const partial of [
+    { items: [line('rice', 2.5)] }, { partyId: 'walk-in' }, { orderId: 'missing-order' },
+  ]) assert.equal((await postPurchase(purchase({ orderId: order.id, ...partial }))).status, 409);
+  assert.equal((await postPurchase(purchase({ orderId: order.id }), 'viewer')).status, 403);
+  await order.update({ status: 'cancelled' });
+  assert.equal((await postPurchase(purchase({ orderId: order.id }))).status, 409);
+  await order.update({ status: 'partially_billed' });
+  assert.equal((await postPurchase(purchase({ orderId: order.id }))).status, 409);
+  await order.update({ status: 'sent' });
+  assert.equal((await item.get()).get('currentStock'), 10);
+  const conversion = purchase({ orderId: order.id });
+  assert.equal((await postPurchase(conversion)).status, 200);
+  const edit = { billId: conversion.requestId, revision: 1 };
+  assert.equal((await postPurchase(purchase({ ...edit, items: [line('rice', 1)] }))).status, 409);
+  assert.equal((await postPurchase(purchase({ ...edit, partyId: 'walk-in' }))).status, 409);
+  assert.equal((await postPurchase(purchase({ ...edit, number: 'Corrected' }))).status, 200);
+  assert.equal((await order.get()).get('linkedPurchaseBillId'), conversion.requestId);
+  assert.equal((await movements.get()).size, 1);
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+});
+
+test('conflicting historical order links require review and never create an additional bill', async () => {
+  const order = await seedPurchaseOrder();
+  for (const id of ['old-a', 'old-b']) await transactions.doc(id).create({
+    type: 'purchase_invoice', status: 'unpaid', linkedPurchaseBillId: order.id,
+    partyId: 'supplier', items: purchase().items, amountPaid: 0,
+  });
+  const response = await postPurchase(purchase({ orderId: order.id }));
+  assert.equal(response.status, 409);
+  assert.match(await response.text(), /conflicting bill links/);
+  assert.equal((await transactions.get()).size, 3);
+  assert.equal((await item.get()).get('currentStock'), 10);
+});
+
+test('conversion preserves a custom vendor and named custom lines', async () => {
+  const lines = [...purchase().items, { ...line('walk-in', 1, 12, 0), name: 'Packing' }];
+  const order = await seedPurchaseOrder({ partyId: 'walk-in', partyName: 'Outside Supplier', items: lines });
+  const payload = purchase({ orderId: order.id, partyId: 'walk-in', vendorName: 'Outside Supplier', items: lines });
+  assert.equal((await postPurchase({ ...payload, vendorName: 'Different Supplier' })).status, 409);
+  const response = await postPurchase(payload);
+  assert.equal(response.status, 200, await response.clone().text());
+  const { invoice } = await response.json();
+  assert.equal(invoice.partyName, 'Outside Supplier');
+  assert.equal(invoice.items.at(-1).name, 'Packing');
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+});

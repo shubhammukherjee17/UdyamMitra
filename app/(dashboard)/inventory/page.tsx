@@ -5,16 +5,19 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { usePermission } from '@/hooks/useAuth';
 import { Item } from '@/types';
 import NumberFlow from '@number-flow/react';
-import { Plus, Search, Edit, Trash2, X, AlertTriangle, ArrowRightLeft, Database, Upload } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, X, AlertTriangle, ArrowRightLeft, Upload } from 'lucide-react';
 import { GodownManager } from '@/components/inventory/GodownManager';
 import { StockTransferForm } from '@/components/inventory/StockTransferForm';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { useRouter } from 'next/navigation';
+import { useStockSubmission } from '@/hooks/useStockSubmission';
+import { stockAt } from '@/lib/inventory/stock';
 
 type InventoryTab = 'items' | 'godowns' | 'transfers';
 
 export default function InventoryPage() {
-  const { items, godowns, isLoading, deleteItem, adjustStock } = useMasterDataStore();
+  const { items, godowns, isLoading, deleteItem } = useMasterDataStore();
+  const { submitStock, saving: isAdjusting } = useStockSubmission();
   const canEditInventory = usePermission('inventory', 'edit');
   const { addNotification } = useNotificationStore();
   const router = useRouter();
@@ -25,7 +28,8 @@ export default function InventoryPage() {
 
   // Adjustment Modal State
   const [isAdjModalOpen, setIsAdjModalOpen] = useState(false);
-  const [adjustingItem, setAdjustingItem] = useState<Item | null>(null);
+  const [adjustingItemId, setAdjustingItemId] = useState<string | null>(null);
+  const adjustingItem = items.find(({ id }) => id === adjustingItemId);
   const [adjMode, setAdjMode] = useState<'relative' | 'absolute'>('relative');
   const [adjType, setAdjType] = useState<'add' | 'reduce'>('add');
   const [adjQty, setAdjQty] = useState(1);
@@ -33,30 +37,19 @@ export default function InventoryPage() {
   const [adjReason, setAdjReason] = useState('Stock Check');
   const [adjNotes, setAdjNotes] = useState('');
   const [adjGodownId, setAdjGodownId] = useState('');
-  const [isAdjusting, setIsAdjusting] = useState(false);
-
-  const getStockForGodown = (item: Item | null, godownId: string) => {
-    if (!item) return 0;
-    if (!godownId) {
-      const godownsStockSum = (item.stockByGodown || []).reduce((acc, s) => acc + s.quantity, 0);
-      return item.currentStock - godownsStockSum;
-    }
-    const godownStock = (item.stockByGodown || []).find(s => s.godownId === godownId);
-    return godownStock ? godownStock.quantity : 0;
-  };
 
   const filteredItems = items.filter(i =>
     i.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const openAdjModal = (item: Item, initialType?: 'add' | 'reduce') => {
-    setAdjustingItem(item);
+    setAdjustingItemId(item.id);
     setAdjMode('relative');
     setAdjType(initialType || 'add');
     setAdjQty(1);
     const initialGodownId = godowns.length > 0 ? godowns[godowns.findIndex(g => g.isDefault)]?.id || godowns[0].id : '';
     setAdjGodownId(initialGodownId);
-    setAbsoluteQty(getStockForGodown(item, initialGodownId));
+    setAbsoluteQty(stockAt(item, initialGodownId));
     setAdjReason('Stock Check');
     setAdjNotes('');
     setIsAdjModalOpen(true);
@@ -64,34 +57,21 @@ export default function InventoryPage() {
 
   const handleAdjustStock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adjustingItem) return;
-
-    let finalType: 'add' | 'reduce' = adjType;
-    let finalQty = adjQty;
-
-    if (adjMode === 'absolute') {
-      const currentQty = getStockForGodown(adjustingItem, adjGodownId);
-      const delta = absoluteQty - currentQty;
-      if (delta === 0) {
-        setIsAdjModalOpen(false);
-        return;
-      }
-      finalType = delta > 0 ? 'add' : 'reduce';
-      finalQty = Math.abs(delta);
-    } else {
-      if (adjQty <= 0) return;
-    }
-
-    setIsAdjusting(true);
+    if (!adjustingItem || !canEditInventory) return;
     try {
-      await adjustStock(adjustingItem.id, finalType, finalQty, adjReason, adjNotes, adjGodownId || undefined);
+      const saved = await submitStock({
+        kind: 'adjust', itemId: adjustingItem.id, reason: adjReason, notes: adjNotes,
+        change: {
+          type: adjMode === 'absolute' ? 'set' : adjType,
+          quantity: adjMode === 'absolute' ? absoluteQty : adjQty,
+          godownId: adjGodownId,
+        },
+      });
+      if (!saved) return;
       setIsAdjModalOpen(false);
       addNotification('Stock adjusted successfully', 'success');
     } catch (error) {
-      console.error(error);
-      addNotification("Failed to adjust stock", 'error');
-    } finally {
-      setIsAdjusting(false);
+      addNotification(error instanceof Error ? error.message : 'Failed to adjust stock.', 'error');
     }
   };
 
@@ -143,18 +123,20 @@ export default function InventoryPage() {
         >
           Godowns
         </button>
-        <button
-          onClick={() => setActiveTab('transfers')}
-          className={`px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'transfers' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
-            }`}
-        >
-          Stock Transfers
-        </button>
+        {canEditInventory && (
+          <button
+            onClick={() => setActiveTab('transfers')}
+            className={`px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'transfers' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
+              }`}
+          >
+            Stock Transfers
+          </button>
+        )}
       </div>
 
       {activeTab === 'godowns' && <GodownManager />}
 
-      {activeTab === 'transfers' && (
+      {activeTab === 'transfers' && canEditInventory && (
         <div className="flex justify-center pt-8">
           <StockTransferForm />
         </div>
@@ -300,7 +282,7 @@ export default function InventoryPage() {
                   <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase flex items-center gap-1">
                     Current Stock ({adjGodownId ? (godowns.find(g => g.id === adjGodownId)?.name || 'Godown') : 'Global Pool'}): 
                     <span className="text-brand-primary">
-                      <NumberFlow value={getStockForGodown(adjustingItem, adjGodownId)} /> {adjustingItem.unit}
+                      <NumberFlow value={stockAt(adjustingItem, adjGodownId)} /> {adjustingItem.unit}
                     </span>
                   </p>
                 </div>
@@ -319,7 +301,7 @@ export default function InventoryPage() {
                   type="button"
                   onClick={() => {
                     setAdjMode('absolute');
-                    setAbsoluteQty(getStockForGodown(adjustingItem, adjGodownId));
+                    setAbsoluteQty(stockAt(adjustingItem, adjGodownId));
                   }}
                   className={`flex-1 pb-3 font-semibold text-xs border-b-2 transition-colors uppercase font-mono tracking-wider ${adjMode === 'absolute' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white'}`}
                 >
@@ -336,7 +318,7 @@ export default function InventoryPage() {
                       onChange={e => {
                         const newGodownId = e.target.value;
                         setAdjGodownId(newGodownId);
-                        setAbsoluteQty(getStockForGodown(adjustingItem, newGodownId));
+                        setAbsoluteQty(stockAt(adjustingItem, newGodownId));
                       }}
                       className="w-full px-4 py-3 bg-[#0A0A0A] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 text-white font-medium"
                     >
@@ -368,15 +350,15 @@ export default function InventoryPage() {
                       <label className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Quantity to Adjust</label>
                       <input
                         type="number"
-                        min="1"
-                        step="1"
+                        min="0"
+                        step="any"
                         required
                         value={adjQty}
-                        onChange={e => setAdjQty(parseInt(e.target.value) || 0)}
+                        onChange={e => setAdjQty(Number(e.target.value))}
                         className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all text-white font-medium"
                       />
-                      {adjType === 'reduce' && adjQty > getStockForGodown(adjustingItem, adjGodownId) && (
-                        <p className="text-[9px] font-mono font-semibold tracking-[0.2em] uppercase text-orange-500 mt-2">Warning: Drops stock below zero.</p>
+                      {adjType === 'reduce' && adjQty > stockAt(adjustingItem, adjGodownId) && (
+                        <p className="text-[9px] font-mono font-semibold tracking-[0.2em] uppercase text-orange-500 mt-2">The displayed stock may be insufficient. The latest stock is checked on save.</p>
                       )}
                     </div>
                   </>
@@ -386,14 +368,14 @@ export default function InventoryPage() {
                     <input
                       type="number"
                       min="0"
-                      step="1"
+                      step="any"
                       required
                       value={absoluteQty}
-                      onChange={e => setAbsoluteQty(parseInt(e.target.value) || 0)}
+                      onChange={e => setAbsoluteQty(Number(e.target.value))}
                       className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all text-white font-medium"
                     />
                     {(() => {
-                      const currentQty = getStockForGodown(adjustingItem, adjGodownId);
+                      const currentQty = stockAt(adjustingItem, adjGodownId);
                       const delta = absoluteQty - currentQty;
                       return (
                         <p className={`text-[10px] font-mono font-semibold tracking-[0.1em] uppercase ${delta > 0 ? 'text-brand-primary' : delta < 0 ? 'text-orange-500' : 'text-zinc-500'}`}>

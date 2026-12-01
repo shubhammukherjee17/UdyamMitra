@@ -5,11 +5,11 @@ import Link from 'next/link';
 import NumberFlow from '@number-flow/react';
 import {
   Plus, Search, Bell, Calendar, ChevronDown, Filter,
-  TrendingUp, Wallet, Landmark, CheckCircle2, XCircle,
-  FileText, UploadCloud, Zap, MoreHorizontal
+  TrendingUp, Wallet, Landmark, UploadCloud, Zap, MoreHorizontal
 } from 'lucide-react';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { usePermission } from '@/hooks/useAuth';
+import { isPostedTransaction, isPurchaseDraft } from '@/lib/parties/ledger';
 import { format, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns';
 
 export default function PurchasesPage() {
@@ -33,6 +33,7 @@ export default function PurchasesPage() {
     const vendorsOwed: Record<string, number> = {};
 
     for (const t of purchaseInvoices) {
+      if (!isPostedTransaction(t)) continue;
       const txDate = new Date(t.date);
       if (isWithinInterval(txDate, { start, end })) {
         expensesMonth += t.grandTotal;
@@ -206,14 +207,14 @@ export default function PurchasesPage() {
                          <span className={`inline-flex py-1 px-2.5 rounded border text-[9px] font-mono font-semibold uppercase tracking-[0.2em]
                           ${tx.status === 'paid' ? 'bg-brand-primary/10 border-brand-primary/20 text-brand-primary' :
                             tx.status === 'partially_paid' ? 'bg-orange-500/10 border-orange-500/20 text-orange-500' :
-                              tx.status === 'unpaid' ? 'bg-red-500/10 border-red-500/20 text-red-500' :
+                              tx.status === 'unpaid' && !isPurchaseDraft(tx) ? 'bg-red-500/10 border-red-500/20 text-red-500' :
                                 'bg-zinc-500/10 border-zinc-500/20 text-zinc-400'}
                         `}>
-                          {tx.status.replace('_', ' ')}
+                          {isPurchaseDraft(tx) ? 'draft' : tx.status.replace('_', ' ')}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <Link href={`/purchases/${tx.id}`} className="text-zinc-500 hover:text-brand-primary transition-colors p-2 inline-flex items-center justify-center rounded-lg hover:bg-white/[0.04]">
+                        <Link href={`/purchases/${tx.id}`} aria-label={`View bill ${tx.number}`} className="text-zinc-500 hover:text-brand-primary transition-colors p-2 inline-flex items-center justify-center rounded-lg hover:bg-white/[0.04]">
                           <MoreHorizontal className="w-4 h-4" />
                         </Link>
                       </td>

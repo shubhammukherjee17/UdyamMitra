@@ -2,11 +2,20 @@ import { NextResponse } from 'next/server';
 
 import { getAIApiKey } from '@/lib/ai/config';
 import { nvidiaChatPayload, stripModelThinking } from '@/lib/ai/reply';
+import { z } from 'zod';
+import { aiBusinessId, aiHistory, aiMessage, AiRequestError, requireAiRequest } from '@/lib/ai/workspaceRequest';
+import { requestNvidia } from '@/lib/ai/nvidia';
 
-interface ChatMessage {
-  role: 'model' | 'user' | string;
-  parts?: { text?: string }[];
-}
+const input = z.object({
+  businessId: aiBusinessId,
+  message: aiMessage,
+  history: aiHistory.max(6).optional(),
+  context: z.object({
+    totalSalesTaxCollected: z.number(), totalPurchaseTaxPaid: z.number(), netTaxLiability: z.number(),
+    totalSalesCount: z.number(), totalPurchasesCount: z.number(),
+    itemsWithTaxSlabs: z.array(z.object({ name: z.string(), rate: z.number() })).max(100),
+  }).optional(),
+}).strict();
 
 
 const SYSTEM_PROMPT = `You are an AI Tax Assistant designed for UdyamMitra, a digital ledger application used by small business owners and shopkeepers in India.
@@ -41,11 +50,7 @@ IMPORTANT: Keep your response helpful, exact, and concise!`;
 
 export async function POST(req: Request) {
   try {
-    const { message, context, history, businessId } = await req.json();
-
-    if (!businessId) {
-      return NextResponse.json({ reply: "⚠️ Please create or select a business in UdyamMitra to use the AI Tax Assistant." });
-    }
+    const { message, context, history } = await requireAiRequest(req, 'tax', input);
 
     const apiKey = getAIApiKey();
     if (!apiKey) {
@@ -64,8 +69,8 @@ ${JSON.stringify(context ?? {})}`
     ];
 
     if (history && history.length > 0) {
-      history.slice(-6).forEach((msg: ChatMessage) => {
-        const raw = msg.parts?.[0]?.text || '';
+      history.forEach((msg) => {
+        const raw = msg.parts[0].text;
         const content = msg.role === 'model' ? stripModelThinking(raw) : raw.trim();
         if (!content) return;
         messages.push({
@@ -77,33 +82,16 @@ ${JSON.stringify(context ?? {})}`
 
     messages.push({
       role: 'user',
-      content: String(message ?? '').trim() || 'Hello'
+      content: message
     });
 
     const payload = nvidiaChatPayload(messages);
 
-    const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify(payload)
-    });
+    const response = await requestNvidia(apiKey, payload);
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("Gemini API Error in Tax Assistant:", errorText);
-      let errorMsg = errorText;
-      try {
-        const parsed = JSON.parse(errorText);
-        if (parsed.error && parsed.error.message) errorMsg = parsed.error.message;
-      } catch {}
-
-      if (response.status === 403 || response.status === 401) {
-        return NextResponse.json({ reply: `⚠️ API Error (${response.status}): ${errorMsg}\n\nPlease check your NVIDIA API key.` });
-      }
-      return NextResponse.json({ reply: `⚠️ Failed to generate response (Status: ${response.status})` });
+      console.warn('Tax assistant provider returned', response.status);
+      return NextResponse.json({ error: 'Tax Assistant could not generate a response.' }, { status: 502 });
     }
 
     const data = await response.json();
@@ -113,6 +101,7 @@ ${JSON.stringify(context ?? {})}`
 
     return NextResponse.json({ reply: replyText });
   } catch (error) {
+    if (error instanceof AiRequestError) return error.toResponse();
     console.error("Tax Assistant API Error:", error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }

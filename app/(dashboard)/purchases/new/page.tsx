@@ -1,13 +1,19 @@
 'use client';
 
 import { workspaceRevision } from '@/lib/workspace/revision';
-import { useState, useEffect } from 'react';
+import { useAuth } from '@/hooks/useAuth';
+import { maxAiScanFileBytes, postWorkspaceAI, scanDataUrl } from '@/lib/ai/client';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useForm, useFieldArray } from 'react-hook-form';
+import Link from 'next/link';
+import { useForm, useFieldArray, useWatch } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
-import { Transaction, TransactionItem } from '@/types';
-import { ArrowLeft, Plus, Trash2, Save, Sparkles, Loader2, ImagePlus } from 'lucide-react';
+import type { TransactionItem } from '@/types';
+import { invoiceLine, invoicePayment, invoiceTotals } from '@/lib/sales/invoice';
+import type { PurchaseRequest } from '@/lib/purchases/bill';
+import { isEditablePurchaseBill, isPostedTransaction } from '@/lib/parties/ledger';
+import { ArrowLeft, Plus, Trash2, Save, Sparkles, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { useNotificationStore } from '@/store/useNotificationStore';
@@ -22,7 +28,6 @@ type InvoiceFormData = {
   date: string;
   items: TransactionItem[];
   amountPaid: number;
-  status?: string;
 };
 
 interface ScannedItem {
@@ -33,6 +38,7 @@ interface ScannedItem {
 }
 
 export default function NewPurchasePage() {
+  const { user, businessId } = useAuth();
   const addNotification = useNotificationStore((state) => state.addNotification);
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -40,14 +46,26 @@ export default function NewPurchasePage() {
   const editId = searchParams.get('editId');
 
   const { parties, items: inventoryItems } = useMasterDataStore();
-  const { transactions, addTransaction, updateTransaction } = useTransactionStore();
+  const { transactions, savePurchaseBill, isLoading } = useTransactionStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const submitting = useRef(false);
+  const requestId = useRef<string | null>(null);
+  const editSnapshot = useRef<{ key: string; revision: number } | null>(null);
+  const billToEdit = transactions.find((row) => row.id === editId && row.type === 'purchase_invoice');
+  const orderId = billToEdit?.linkedPurchaseBillId ?? fromPoId;
+  const order = transactions.find((row) => row.id === orderId && row.type === 'purchase_order');
+  const linkedBill = !editId && order?.linkedPurchaseBillId
+    ? transactions.find(row => row.id === order.linkedPurchaseBillId && row.type === 'purchase_invoice' &&
+      row.linkedPurchaseBillId === order.id && isPostedTransaction(row))
+    : undefined;
+  const editKey = `${businessId}/${editId}`;
   const [isScanning, setIsScanning] = useState(false);
 
   // We show vendors for purchases
   const vendors = parties.filter(p => p.type === 'vendor');
 
-  const { register, control, handleSubmit, watch, setValue } = useForm<InvoiceFormData>({
+  const { register, control, handleSubmit, setValue } = useForm<InvoiceFormData>({
     defaultValues: {
       partyId: '',
       vendorName: '',
@@ -56,8 +74,7 @@ export default function NewPurchasePage() {
       number: `BILL-${Date.now().toString().slice(-6)}`,
       date: format(new Date(), 'yyyy-MM-dd'),
       items: [{ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 18, taxAmount: 0, totalAmount: 0, netAmount: 0 }],
-      amountPaid: 0,
-      status: 'draft'
+      amountPaid: 0
     }
   });
 
@@ -68,18 +85,21 @@ export default function NewPurchasePage() {
 
   // Pre-fill if coming from a PO or Editing
   useEffect(() => {
-    if (fromPoId) {
-      const sourcePo = transactions.find(t => t.id === fromPoId);
+    if (fromPoId && !editId) {
+      const sourcePo = order;
       if (sourcePo) {
         setValue('partyId', sourcePo.partyId);
         if (sourcePo.partyId === 'walk-in') {
            setValue('vendorName', sourcePo.partyName);
+           setValue('vendorPhone', sourcePo.customerPhone ?? '');
+           setValue('vendorAddress', sourcePo.customerAddress ?? '');
         }
         replace(sourcePo.items);
       }
     } else if (editId) {
-      const sourceTx = transactions.find(t => t.id === editId);
-      if (sourceTx) {
+      const sourceTx = billToEdit;
+      if (sourceTx && editSnapshot.current?.key !== editKey) {
+        editSnapshot.current = { key: editKey, revision: sourceTx.purchaseRevision ?? 0 };
         setValue('partyId', sourceTx.partyId);
         setValue('number', sourceTx.number);
         setValue('date', format(new Date(sourceTx.date), 'yyyy-MM-dd'));
@@ -96,20 +116,23 @@ export default function NewPurchasePage() {
         }
       }
     }
-  }, [fromPoId, editId, transactions, setValue, replace]);
+  }, [fromPoId, editId, editKey, order, billToEdit, setValue, replace]);
 
-  const watchItems = watch('items');
-  const watchAmountPaid = watch('amountPaid');
-  const watchPartyId = watch('partyId');
-
-  // Calculations derived directly from form state (avoiding useEffect sync issues)
-  const subTotal = watchItems.reduce((sum, item) => sum + ((item.quantity || 0) * (item.rate || 0)), 0);
-  const discountTotal = watchItems.reduce((sum, item) => sum + (item.discount || 0), 0);
-  const taxAmountTotal = watchItems.reduce((sum, item) => {
-    const lineTotalBeforeTax = ((item.quantity || 0) * (item.rate || 0)) - (item.discount || 0);
-    return sum + ((lineTotalBeforeTax * (item.taxRate || 0)) / 100);
-  }, 0);
-  const grandTotal = subTotal - discountTotal + taxAmountTotal;
+  const [watchItems, watchAmountPaid, watchPartyId] = useWatch({ control, name: ['items', 'amountPaid', 'partyId'] });
+  const preview = watchItems.map((line) => {
+    try {
+      return invoiceLine(line);
+    } catch {
+      return null;
+    }
+  });
+  const { subTotal, discountTotal, taxAmountTotal, grandTotal } = (() => {
+    try {
+      return invoiceTotals(preview.filter((line): line is NonNullable<typeof line> => line !== null));
+    } catch {
+      return invoiceTotals([]);
+    }
+  })();
 
   const handleItemSelect = (index: number, itemId: string) => {
     const selectedItem = inventoryItems.find(i => i.id === itemId);
@@ -123,34 +146,23 @@ export default function NewPurchasePage() {
   const handleReceiptScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > maxAiScanFileBytes) {
+      addNotification('Choose a document under 3 MB.', 'error');
+      return;
+    }
 
+    const isCurrent = workspaceRevision.capture();
     setIsScanning(true);
     try {
       const reader = new FileReader();
       reader.onload = async (event) => {
+        if (!isCurrent()) return;
         try {
-          const base64 = event.target?.result as string;
-          const res = await fetch('/api/vision', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ imageBase64: base64 })
-          });
-          
-          if (res.status === 403) {
-            addNotification("⚠️ API Error! Please ensure 'NVIDIA_API_KEY' is configured in your .env file and restart the server.", 'error');
-            setIsScanning(false);
-            return;
-          }
-
-          const data = await res.json();
-          if (!res.ok) {
-            addNotification(data.error || "Failed to scan receipt intelligently.", 'error');
-            setIsScanning(false);
-            return;
-          }
+          const imageBase64 = scanDataUrl(file, event.target?.result as string);
+          const data = await postWorkspaceAI('/api/vision', user, businessId, { imageBase64 });
           
           if (data.result) {
-            const parsed = parseSafeJSON<Record<string, any>>(data.result);
+            const parsed = parseSafeJSON<{ vendorName?: string; date?: string; number?: string; items?: ScannedItem[] }>(data.result);
 
             if (parsed.vendorName) {
               setValue('partyId', 'walk-in');
@@ -178,7 +190,7 @@ export default function NewPurchasePage() {
         } catch (err: unknown) {
           const errorMsg = err instanceof Error ? err.message : String(err);
           console.error(errorMsg);
-          addNotification("Failed to scan receipt intelligently.", 'error');
+          if (isCurrent()) addNotification(err instanceof Error ? err.message : 'Failed to scan receipt intelligently.', 'error');
           setIsScanning(false);
         }
       };
@@ -192,75 +204,50 @@ export default function NewPurchasePage() {
   };
 
   const onSubmit = async (data: InvoiceFormData) => {
-    const isCurrent = workspaceRevision.capture();
-    if (data.items.length === 0 || !data.items[0].itemId) {
-      addNotification("Please add at least one item", 'warning');
+    if (submitting.current) return;
+    if (!data.items.length || data.items.some(({ itemId, name }) => (!itemId || itemId === 'walk-in') && !name?.trim())) {
+      setSaveError('Choose an inventory item or enter a custom name on every line.');
       return;
     }
-
+    const isCurrent = workspaceRevision.capture();
+    submitting.current = true;
     setIsSubmitting(true);
+    setSaveError('');
     try {
-      const selectedParty = parties.find(p => p.id === data.partyId);
-      
-      const isWalkIn = data.partyId === 'walk-in';
-      const finalPartyName = isWalkIn ? (data.vendorName || 'Walk-in Vendor') : (selectedParty?.name || 'Unknown Vendor');
-
-      const transactionData: Omit<Transaction, 'id'> = {
-        type: 'purchase_invoice',
-        number: data.number,
-        date: new Date(data.date).toISOString(),
-        partyId: data.partyId,
-        partyName: finalPartyName,
-        customerPhone: isWalkIn ? data.vendorPhone : undefined,
-        customerAddress: isWalkIn ? data.vendorAddress : undefined,
-        items: data.items.filter(i => i.itemId || i.name).map(item => {
-          const qty = item.quantity || 0;
-          const rate = item.rate || 0;
-          const discount = item.discount || 0;
-          const taxRate = item.taxRate || 0;
-          const lineTotalBeforeTax = (qty * rate) - discount;
-          const taxAmount = (lineTotalBeforeTax * taxRate) / 100;
-          const totalAmount = lineTotalBeforeTax + taxAmount;
-          return {
-            ...item,
-            taxAmount,
-            totalAmount,
-            netAmount: lineTotalBeforeTax
-          };
-        }),
-        subTotal,
-        taxAmountTotal,
-        discountTotal,
-        grandTotal,
-        amountPaid: data.amountPaid || 0,
-        status: 'draft',
-        linkedPurchaseBillId: fromPoId || null
+      const totals = invoiceTotals(data.items.map(invoiceLine));
+      invoicePayment(data.amountPaid, totals.totalCents);
+      requestId.current ??= crypto.randomUUID();
+      const input: Omit<PurchaseRequest, 'businessId'> = {
+        billId: billToEdit?.id, revision: billToEdit ? editSnapshot.current?.revision : undefined,
+        orderId: billToEdit ? undefined : order?.id, requestId: requestId.current, partyId: data.partyId,
+        number: data.number, date: data.date, vendorName: data.vendorName, vendorPhone: data.vendorPhone,
+        vendorAddress: data.vendorAddress, amountPaid: data.amountPaid,
+        items: data.items.map(({ itemId, name, quantity, rate, discount, taxRate }) => ({
+          itemId, name, quantity, rate, discount, taxRate,
+        })),
       };
-
-      if (editId) {
-        await updateTransaction(editId, transactionData);
-      } else {
-        const newBillId = await addTransaction(transactionData);
-        if (!isCurrent()) return;
-
-        // If we converted from a PO, update the original PO status
-        if (fromPoId) {
-          try {
-            await updateTransaction(fromPoId, { status: 'fully_billed', linkedPurchaseBillId: newBillId });
-          } catch (e) { console.error("Could not update PO status", e); }
-        }
-      }
-
-      // OPTIONAL TODO: trigger stock updates here using a Firebase Edge function or batch writes.
-      if (!isCurrent()) return;
-      addNotification('Purchase Bill saved successfully!', 'success');
-      router.push('/purchases');
+      const saved = await savePurchaseBill(input);
+      if (!saved || !isCurrent()) return;
+      requestId.current = null;
+      addNotification(saved.alreadyBilled ? 'Opened the bill already posted for this order.' : 'Purchase bill posted successfully.', 'success');
+      router.push(orderId ? `/purchases/${encodeURIComponent(saved.billId)}` : '/purchases');
     } catch (error) {
-      console.error("Error saving bill:", error);
-      addNotification("Failed to save purchase bill.", 'error');
+      if (isCurrent()) setSaveError(error instanceof Error ? error.message : 'Could not save the purchase bill.');
+    } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
+
+  if (editId ? !billToEdit : fromPoId && !order) {
+    return <p className="p-8 text-zinc-400">{isLoading ? 'Loading purchase…' : 'Purchase document not found.'}</p>;
+  }
+  if (billToEdit && !isEditablePurchaseBill(billToEdit)) {
+    return <p className="p-8 text-zinc-400">This bill is closed for editing.</p>;
+  }
+  if (linkedBill) {
+    return <p className="p-8 text-zinc-400">Order already billed. <Link className="text-brand-primary" href={`/purchases/${encodeURIComponent(linkedBill.id)}`}>View bill {linkedBill.number}</Link></p>;
+  }
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-24">
@@ -281,12 +268,12 @@ export default function NewPurchasePage() {
         </div>
         
         <div className="ml-auto flex items-center gap-2">
-          <label className={`cursor-pointer flex items-center justify-center gap-2 bg-zinc-900 border border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white px-3 sm:px-4 py-2 rounded-xl transition-all text-xs font-semibold shadow-sm ${isScanning ? 'opacity-50 pointer-events-none' : ''}`}>
+          {!orderId && <label className={`cursor-pointer flex items-center justify-center gap-2 bg-zinc-900 border border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white px-3 sm:px-4 py-2 rounded-xl transition-all text-xs font-semibold shadow-sm ${isScanning ? 'opacity-50 pointer-events-none' : ''}`}>
             {isScanning ? <Loader2 className="w-4 h-4 animate-spin text-emerald-400" /> : <Sparkles className="w-4 h-4 text-emerald-400" />}
             <span className="hidden sm:inline">{isScanning ? 'Scanning...' : 'Auto-Fill Receipt'}</span>
             <span className="sm:hidden">{isScanning ? '...' : 'Scan'}</span>
             <input type="file" accept="image/*,application/pdf,text/csv,.csv" onChange={handleReceiptScan} className="hidden" />
-          </label>
+          </label>}
 
           <button
             type="submit"
@@ -300,12 +287,17 @@ export default function NewPurchasePage() {
         </div>
       </div>
 
-      <form id="purchase-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      {order && <p className="text-sm text-zinc-400">Purchase order {order.number}.{!editId && ' This bill includes the order’s full quantities.'}</p>}
+      {saveError && <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-300">{saveError}</p>}
+      <form id="purchase-form" onSubmit={handleSubmit(onSubmit, () => setSaveError('Complete the required purchase fields.'))} className="space-y-6">
         <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 relative">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10">
             <div className="space-y-2">
               <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Vendor *</label>
-              <select
+              {orderId ? <>
+                <input type="hidden" {...register('partyId', { required: true })} />
+                <p className="py-3 text-sm text-white">{billToEdit?.partyName ?? order?.partyName}</p>
+              </> : <select
                 {...register("partyId", { required: true })}
                 className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
               >
@@ -314,7 +306,7 @@ export default function NewPurchasePage() {
                 {vendors.map(c => (
                   <option key={c.id} value={c.id}>{c.name} {c.gstin ? `(${c.gstin})` : ''}</option>
                 ))}
-              </select>
+              </select>}
             </div>
 
             <div className="space-y-2">
@@ -342,6 +334,7 @@ export default function NewPurchasePage() {
                 <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Vendor Name</label>
                 <input
                   {...register("vendorName", { required: true })}
+                  readOnly={Boolean(orderId)}
                   className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600"
                   placeholder="e.g. ABC Suppliers"
                 />
@@ -392,8 +385,11 @@ export default function NewPurchasePage() {
                 {fields.map((field, index) => (
                   <tr key={field.id} className="group">
                     <td className="py-3 pr-4">
-                      <select
-                        {...register(`items.${index}.itemId`, { required: true })}
+                      {orderId ? <>
+                        <input type="hidden" {...register(`items.${index}.itemId`)} />
+                        <p className="text-sm">{watchItems[index]?.name}</p>
+                      </> : <select
+                        {...register(`items.${index}.itemId`)}
                         onChange={(e) => {
                           register(`items.${index}.itemId`).onChange(e); // Trigger RHF
                           handleItemSelect(index, e.target.value);
@@ -405,10 +401,11 @@ export default function NewPurchasePage() {
                         {inventoryItems.map(item => (
                           <option key={item.id} value={item.id}>{item.name}</option>
                         ))}
-                      </select>
-                      {watchItems[index]?.itemId === 'walk-in' || watchItems[index]?.itemId === '' ? (
+                      </select>}
+                      {!orderId && (watchItems[index]?.itemId === 'walk-in' || watchItems[index]?.itemId === '') ? (
                          <input 
-                           {...register(`items.${index}.name`)} 
+                           {...register(`items.${index}.name`)}
+                           readOnly={Boolean(orderId)}
                            placeholder="Type custom name"
                            className="w-full mt-2 px-3 py-2 text-xs font-medium tracking-wide bg-zinc-900 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 text-zinc-300"
                          />
@@ -418,7 +415,7 @@ export default function NewPurchasePage() {
                     </td>
                     <td className="px-4 py-3">
                       <input
-                        type="number" step="0.01" min="1"
+                        type="number" step="0.000001" min="0.000001" readOnly={Boolean(orderId)}
                         {...register(`items.${index}.quantity`, { valueAsNumber: true })}
                         className="w-full min-w-[80px] px-3 py-2 text-sm font-medium bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white transition-colors"
                       />
@@ -451,39 +448,29 @@ export default function NewPurchasePage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="w-full px-3 py-2 bg-white/5 line-clamp-1 rounded-lg text-zinc-400 border border-transparent font-medium flex items-center h-[38px] text-sm">
-                        {(() => {
-                          const item = watchItems[index];
-                          const lineTotalBeforeTax = ((item?.quantity || 0) * (item?.rate || 0)) - (item?.discount || 0);
-                          const taxAmount = (lineTotalBeforeTax * (item?.taxRate || 0)) / 100;
-                          return taxAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-                        })()}
+                        {preview[index] ? (preview[index].tax / 100).toFixed(2) : "—"}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="font-semibold text-white text-base">
-                        {(() => {
-                           const item = watchItems[index];
-                           const lineTotalBeforeTax = ((item?.quantity || 0) * (item?.rate || 0)) - (item?.discount || 0);
-                           const taxAmount = (lineTotalBeforeTax * (item?.taxRate || 0)) / 100;
-                           return (lineTotalBeforeTax + taxAmount).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-                        })()}
+                        {preview[index] ? ((preview[index].net + preview[index].tax) / 100).toFixed(2) : "—"}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <button
+                      {!orderId && <button
                         type="button"
                         onClick={() => remove(index)}
                         className="text-zinc-500 hover:text-red-400 p-2 transition-colors rounded-lg hover:bg-red-500/10"
                       >
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <div className="p-5 border-t border-zinc-800/80 bg-zinc-900/40">
+          {!orderId && <div className="p-5 border-t border-zinc-800/80 bg-zinc-900/40">
             <button
               type="button"
               onClick={() => append({ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 18, taxAmount: 0, totalAmount: 0, netAmount: 0 })}
@@ -491,7 +478,7 @@ export default function NewPurchasePage() {
             >
               <Plus className="h-4 w-4" /> Add Line Item
             </button>
-          </div>
+          </div>}
         </div>
 
         {/* Footer Totals */}

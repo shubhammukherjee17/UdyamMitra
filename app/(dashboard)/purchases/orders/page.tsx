@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { usePermission } from '@/hooks/useAuth';
 import NumberFlow from '@number-flow/react';
-import { Plus, Search, Eye, FileDiff } from 'lucide-react';
+import { Plus, Search, FileDiff } from 'lucide-react';
+import { isPostedTransaction, isPurchaseDraft } from '@/lib/parties/ledger';
 import { format } from 'date-fns';
 
 export default function PurchaseOrdersPage() {
@@ -72,7 +73,13 @@ export default function PurchaseOrdersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {filteredOrders.map((order) => (
+                {filteredOrders.map((order) => {
+                  const bill = transactions.find(row => row.id === order.linkedPurchaseBillId &&
+                    row.type === 'purchase_invoice' && row.linkedPurchaseBillId === order.id && isPostedTransaction(row));
+                  const legacyDraft = order.status === 'fully_billed' && transactions.some(row =>
+                    row.linkedPurchaseBillId === order.id && isPurchaseDraft(row));
+                  const canConvert = canEditPurchases && !bill && (order.status === 'sent' || order.status === 'draft' || legacyDraft);
+                  return (
                   <tr key={order.id} className="hover:bg-white/[0.02] transition-colors group cursor-pointer">
                     <td className="px-6 py-4 text-zinc-400 font-medium">
                       {format(new Date(order.date), 'dd MMM yyyy')}
@@ -100,7 +107,7 @@ export default function PurchaseOrdersPage() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-1">
-                        {canEditPurchases && order.status !== 'fully_billed' && order.status !== 'cancelled' && (
+                        {canConvert && (
                           <Link
                             href={`/purchases/new?fromPo=${order.id}`}
                             className="text-brand-primary hover:text-brand-primary/80 inline-flex items-center gap-1 border border-brand-primary/20 bg-brand-primary/10 px-2.5 py-1 rounded-md uppercase text-[9px] font-mono font-semibold tracking-[0.2em] transition-colors"
@@ -109,13 +116,14 @@ export default function PurchaseOrdersPage() {
                             <FileDiff className="h-3 w-3" /> Convert
                           </Link>
                         )}
-                        <button className="text-zinc-500 hover:text-brand-primary p-2 flex items-center justify-center transition-colors rounded-lg hover:bg-white/[0.04]" title="View details">
-                          <Eye className="h-4 w-4" />
-                        </button>
+                        {bill && <Link href={`/purchases/${encodeURIComponent(bill.id)}`} className="text-brand-primary hover:underline">
+                          View bill {bill.number}
+                        </Link>}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

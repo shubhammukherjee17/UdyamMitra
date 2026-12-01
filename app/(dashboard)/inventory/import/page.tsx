@@ -1,6 +1,8 @@
 'use client';
 
 import { workspaceRevision } from '@/lib/workspace/revision';
+import { useAuth } from '@/hooks/useAuth';
+import { maxAiScanFileBytes, postWorkspaceAI } from '@/lib/ai/client';
 
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -36,6 +38,7 @@ interface ImportRow {
 }
 
 export default function ImportItemsPage() {
+  const { user, businessId } = useAuth();
   const router = useRouter();
   const { addItem } = useMasterDataStore();
   const { addNotification } = useNotificationStore();
@@ -147,25 +150,20 @@ export default function ImportItemsPage() {
   };
 
   const parseWithAI = (file: File) => {
+    if (file.size > maxAiScanFileBytes) {
+      setErrors(['Choose a document under 3 MB.']);
+      return;
+    }
+    const isCurrent = workspaceRevision.capture();
     setIsAnalyzingAI(true);
     addNotification("Analyzing document/photo with AI OCR...", "info");
 
     const reader = new FileReader();
     reader.onload = async (event) => {
+      if (!isCurrent()) return;
       try {
         const base64Str = event.target?.result as string;
-        const res = await fetch('/api/vision', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: 'bulk_items', fileBase64: base64Str })
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          setErrors([data.error || 'Failed to extract items with AI']);
-          setIsAnalyzingAI(false);
-          return;
-        }
+        const data = await postWorkspaceAI('/api/vision', user, businessId, { mode: 'bulk_items', fileBase64: base64Str });
 
         const parsed = parseSafeJSON<{ items?: ImportRow[] }>(data.result);
         const extractedItems = parsed.items || [];
@@ -188,8 +186,7 @@ export default function ImportItemsPage() {
           addNotification(`✨ AI extracted ${formattedItems.length} products from ${file.name}!`, 'success');
         }
       } catch (err: unknown) {
-        console.error(err);
-        setErrors(['AI document analysis failed. Please try a clearer PDF/Image or upload CSV.']);
+        if (isCurrent()) setErrors([err instanceof Error ? err.message : 'AI document analysis failed.']);
       } finally {
         setIsAnalyzingAI(false);
       }

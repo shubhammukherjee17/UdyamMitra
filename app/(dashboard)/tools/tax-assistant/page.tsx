@@ -2,8 +2,10 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { postWorkspaceAI } from '@/lib/ai/client';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
+import { isPostedTransaction } from '@/lib/parties/ledger';
 import { Landmark, Sparkles, Send, Loader2, ShieldCheck, Calculator } from 'lucide-react';
 import NumberFlow from '@number-flow/react';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
@@ -32,8 +34,9 @@ function MetricCard({ title, val, subtext, icon, positive }: { title: string, va
 
 export default function TaxAssistantPage() {
   const { items } = useMasterDataStore();
-  const { transactions } = useTransactionStore();
-  const { businessId } = useAuth();
+  const { transactions: records } = useTransactionStore();
+  const transactions = useMemo(() => records.filter((row) => row.type !== 'purchase_invoice' || isPostedTransaction(row)), [records]);
+  const { user, businessId } = useAuth();
 
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([{
@@ -86,30 +89,24 @@ export default function TaxAssistantPage() {
         netTaxLiability: netLiability,
         totalSalesCount: transactions.filter(t => t.type === 'sale_invoice').length,
         totalPurchasesCount: transactions.filter(t => t.type === 'purchase_invoice').length,
-        itemsWithTaxSlabs: items.map(i => ({ name: i.name, rate: i.taxRate }))
+        itemsWithTaxSlabs: items.slice(0, 100).map(i => ({ name: i.name, rate: i.taxRate }))
       };
 
-      const historyToSend = newMessages.slice(0, -1);
-
-      const response = await fetch('/api/tax-assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: userMessage,
-          context: context,
-          history: historyToSend,
-          businessId
-        })
+      const history = newMessages.slice(0, -1).slice(-6).map(({ role, parts }) => ({
+        role, parts: [{ text: parts[0].text.slice(0, 6_000) }],
+      }));
+      const data = await postWorkspaceAI('/api/tax-assistant', user, businessId, {
+        message: userMessage,
+        context,
+        history,
       });
-
-      if (!response.ok) throw new Error('API Error');
-
-      const data = await response.json();
       setMessages(prev => [...prev, { role: 'model', parts: [{ text: data.reply }] }]);
 
     } catch (err) {
       console.error(err);
-      setMessages(prev => [...prev, { role: 'model', parts: [{ text: "Opps, tax calculation mein error aayi. Please try again." }] }]);
+      setMessages(prev => [...prev, { role: 'model', parts: [{
+        text: err instanceof Error ? err.message : 'Tax Assistant could not generate a response.',
+      }] }]);
     } finally {
       setIsLoading(false);
     }
@@ -200,6 +197,7 @@ export default function TaxAssistantPage() {
         <div className="p-4 bg-transparent border-t border-white/[0.04]">
           <form onSubmit={handleSend} className="relative flex items-center max-w-4xl mx-auto">
             <input
+              maxLength={4_000}
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}

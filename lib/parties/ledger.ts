@@ -1,0 +1,140 @@
+import type { Party, Transaction } from '@/types';
+import type { TransactionReadScope } from '@/lib/transactions/access';
+
+type Side = 'sales' | 'purchases';
+type EntryType = 'sale_invoice' | 'purchase_invoice' | 'payment_in' | 'payment_out';
+type LedgerRow = { id: string; type: EntryType; date: string; number: string; debit: number; credit: number; runningBalance: number };
+type Lot = { date: string; amount: number; side: Side };
+type BalanceParty = Pick<Party, 'id' | 'openingBalance' | 'currentBalance'>;
+
+export function isPurchaseDraft(row: Pick<Transaction, 'type' | 'status' | 'category' | 'items' | 'amountPaid' | 'purchaseRevision'>) {
+  return row.type === 'purchase_invoice' && (row.status === 'draft' || (
+    // Older OCR imports were labeled unpaid even though they contained no tracked or paid lines.
+    row.status === 'unpaid' && !row.purchaseRevision && row.category === 'Scanned Receipt' &&
+    row.amountPaid === 0 && row.items?.every(({ itemId }) => !itemId)
+  ));
+}
+
+export function isPostedTransaction(row: Transaction) {
+  return row.status !== 'draft' && row.status !== 'cancelled' && !isPurchaseDraft(row);
+}
+
+export function isEditablePurchaseBill(row: Pick<Transaction, 'type' | 'status' | 'amountPaid'>) {
+  return row.type === 'purchase_invoice' && (row.status === 'unpaid' || row.status === 'draft') && !(row.amountPaid > 0);
+}
+
+export function moneyPaise(value: number | undefined) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  const scaled = Math.abs(value) * 100;
+  const rounded = Math.round(scaled + scaled * Number.EPSILON);
+  return Number.isSafeInteger(rounded) ? Math.sign(value) * rounded : 0;
+}
+
+export function partyBalanceTotals(parties: Pick<Party, 'currentBalance' | 'balanceAvailable'>[]) {
+  let receivable = 0;
+  let payable = 0;
+  for (const party of parties) {
+    if (party.balanceAvailable === false) continue;
+    const balance = moneyPaise(party.currentBalance);
+    if (balance < 0) receivable -= balance;
+    else payable += balance;
+  }
+  return { totalReceivables: receivable / 100, totalPayables: payable / 100 };
+}
+
+function ledgerTime(date: string) {
+  const time = Date.parse(date);
+  return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
+}
+
+function isCharge(row: Transaction): row is Transaction & { type: 'sale_invoice' | 'purchase_invoice' } {
+  return row.type === 'sale_invoice' || row.type === 'purchase_invoice';
+}
+
+function paymentType(type: 'sale_invoice' | 'purchase_invoice') {
+  return type === 'sale_invoice' ? 'payment_in' : 'payment_out';
+}
+
+export function canViewPartyBalance(type: Party['type'], scope: TransactionReadScope | null) {
+  return scope === 'owner' || scope === 'both' || (type === 'customer' ? scope === 'sales' : scope === 'purchases');
+}
+
+export function buildPartyLedger(party: BalanceParty, transactions: Transaction[]) {
+  const opening = moneyPaise(Number.isFinite(party.openingBalance) ? party.openingBalance : party.currentBalance);
+  const partyEntries = transactions.filter((row) => row.partyId === party.id);
+  const charges = new Map(partyEntries.filter(isCharge).map((row) => [row.id, row]));
+  const rows: (Omit<LedgerRow, 'runningBalance'> & { isCharge: boolean })[] = [];
+  const linked = new Map<string, number>();
+
+  for (const row of partyEntries) {
+    if ((row.type !== 'payment_in' && row.type !== 'payment_out') || !isPostedTransaction(row)) continue;
+    const charge = row.linkedInvoiceId ? charges.get(row.linkedInvoiceId) : undefined;
+    const matching = charge && paymentType(charge.type) === row.type ? charge : undefined;
+    if (matching && !isPostedTransaction(matching)) continue;
+    const amount = Math.max(0, moneyPaise(row.grandTotal));
+    if (!amount) continue;
+    if (matching) linked.set(matching.id, (linked.get(matching.id) ?? 0) + amount);
+    const incoming = row.type === 'payment_in';
+    rows.push({ id: row.id, number: row.number, date: row.date, type: row.type,
+      debit: incoming ? 0 : amount, credit: incoming ? amount : 0, isCharge: false });
+  }
+
+  const lots: Lot[] = opening ? [{ date: '', amount: Math.abs(opening), side: opening < 0 ? 'sales' : 'purchases' }] : [];
+  for (const charge of charges.values()) {
+    if (!isPostedTransaction(charge)) continue;
+    const amount = Math.max(0, moneyPaise(charge.grandTotal));
+    const paid = Math.max(0, moneyPaise(charge.amountPaid ?? (charge.status === 'paid' ? charge.grandTotal : 0)));
+    const actual = linked.get(charge.id) ?? 0;
+    const missing = Math.max(0, paid - actual);
+    const sale = charge.type === 'sale_invoice';
+    rows.push({ id: charge.id, number: charge.number, date: charge.date, type: charge.type,
+      debit: sale ? amount : 0, credit: sale ? 0 : amount, isCharge: true });
+    if (missing) rows.push({ id: 'legacy-receipt:' + charge.id, number: charge.number + ' · Recorded payment',
+      date: charge.date, type: paymentType(charge.type), debit: sale ? 0 : missing,
+      credit: sale ? missing : 0, isCharge: false });
+    if (amount > Math.max(actual, paid)) {
+      lots.push({ date: charge.date, amount: amount - Math.max(actual, paid), side: sale ? 'sales' : 'purchases' });
+    }
+  }
+
+  rows.sort((a, b) => ledgerTime(a.date) - ledgerTime(b.date) || Number(b.isCharge) - Number(a.isCharge) || a.id.localeCompare(b.id));
+  let balance = opening;
+  const entries: LedgerRow[] = rows.map(({ id, type, date, number, debit, credit }) => {
+    balance += credit - debit;
+    return { id, type, date, number, debit: debit / 100, credit: credit / 100, runningBalance: balance / 100 };
+  });
+  return { openingBalance: opening / 100, balance: balance / 100, entries, lots };
+}
+
+export type PartyLedger = ReturnType<typeof buildPartyLedger>;
+
+export function partyLedgerPeriod(ledger: PartyLedger, from: Date, until: Date) {
+  let openingBalance = ledger.openingBalance;
+  const entries = ledger.entries.filter((entry) => {
+    const time = ledgerTime(entry.date);
+    if (time < from.getTime()) openingBalance = entry.runningBalance;
+    return time >= from.getTime() && time <= until.getTime();
+  });
+  return { openingBalance, entries, closingBalance: entries.at(-1)?.runningBalance ?? openingBalance };
+}
+
+export function partyAging(ledger: PartyLedger, now: Date) {
+  const side = ledger.balance < 0 ? 'sales' : 'purchases';
+  const lots = ledger.lots.filter((lot) => lot.side === side).sort((a, b) => ledgerTime(a.date) - ledgerTime(b.date));
+  const outstanding = Math.abs(moneyPaise(ledger.balance));
+  // After applying linked payments, unallocated credits offset the oldest remaining amounts.
+  let offset = Math.max(0, lots.reduce((sum, lot) => sum + lot.amount, 0) - outstanding);
+  const buckets = [0, 0, 0, 0];
+  for (const lot of lots) {
+    const used = Math.min(offset, lot.amount);
+    offset -= used;
+    const time = ledgerTime(lot.date);
+    const age = Number.isFinite(time) ? Math.floor((now.getTime() - time) / 86_400_000) : 0;
+    const bucket = age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3;
+    buckets[bucket] += lot.amount - used;
+  }
+  // An unallocated advance can leave a balance without a dated invoice.
+  buckets[0] += outstanding - buckets.reduce((sum, amount) => sum + amount, 0);
+  return { totalOutstanding: outstanding / 100, d0_30: buckets[0] / 100,
+    d30_60: buckets[1] / 100, d60_90: buckets[2] / 100, d90_plus: buckets[3] / 100 };
+}

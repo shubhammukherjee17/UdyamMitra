@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { postWorkspaceAI } from '@/lib/ai/client';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { Brain, TrendingUp, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts';
@@ -17,7 +18,7 @@ interface AIInsights {
 }
 
 export default function AIInsightsPage() {
-  const { businessId } = useAuth();
+  const { user, businessId } = useAuth();
   const { transactions } = useTransactionStore();
   const [insights, setInsights] = useState<AIInsights | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -46,15 +47,7 @@ export default function AIInsightsPage() {
     }));
 
     try {
-      const res = await fetch('/api/ai/financial-intelligence', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ businessId, transactions: recentTx }),
-      });
-
-      if (!res.ok) throw new Error("Failed to fetch insights");
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
+      const data = await postWorkspaceAI('/api/ai/financial-intelligence', user, businessId, { transactions: recentTx });
 
       setInsights(data.insights);
     } catch (err: unknown) {

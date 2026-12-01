@@ -1,0 +1,49 @@
+import type { Firestore } from 'firebase-admin/firestore';
+import type { Transaction } from '@/types';
+import { collectionCents, invoicePaymentEntry, recordedInvoiceAmounts, type PaymentRequest } from '@/lib/sales/payment';
+import { requireSalesEdit, SaleError } from '@/lib/sales/server';
+
+export async function recordPayment(db: Firestore, uid: string, input: PaymentRequest) {
+  let cents: number;
+  try {
+    cents = collectionCents(input.amount);
+  } catch (error) {
+    throw new SaleError(400, (error as Error).message);
+  }
+  const business = db.collection('businesses').doc(input.businessId);
+  const invoiceRef = business.collection('transactions').doc(input.invoiceId);
+  const paymentRef = business.collection('transactions').doc(`pay-${input.requestId}`);
+  const date = new Date().toISOString();
+  return db.runTransaction(async (tx) => {
+    await requireSalesEdit(tx, business, uid);
+    const [invoiceSnapshot, paymentSnapshot] = await tx.getAll(invoiceRef, paymentRef);
+    const saved = invoiceSnapshot.data() as Omit<Transaction, 'id'> | undefined;
+    if (!saved || saved.type !== 'sale_invoice') throw new SaleError(404, 'Sales invoice not found.');
+    const previous = paymentSnapshot.data() as Omit<Transaction, 'id'> | undefined;
+    if (previous) {
+      if (previous.type !== 'payment_in' || previous.paymentSource !== 'collection' ||
+        previous.recordedBy !== uid || previous.linkedInvoiceId !== input.invoiceId || previous.amountPaid !== cents / 100) {
+        throw new SaleError(409, 'This payment request was already used for a different payment.');
+      }
+      return { invoice: { ...saved, id: invoiceRef.id }, payment: { ...previous, id: paymentRef.id } };
+    }
+    if (saved.status === 'cancelled') throw new SaleError(409, 'This invoice is cancelled.');
+    if (saved.status === 'paid') throw new SaleError(409, 'This invoice is already fully paid.');
+    let amounts;
+    try {
+      amounts = recordedInvoiceAmounts(saved);
+    } catch (error) {
+      throw new SaleError(409, (error as Error).message);
+    }
+    if (cents > amounts.remaining) throw new SaleError(409, 'Amount cannot exceed the current balance due.');
+    const updates = {
+      amountPaid: (amounts.paid + cents) / 100,
+      status: cents === amounts.remaining ? 'paid' as const : 'partially_paid' as const,
+      lastModifiedAt: date, saleRevision: (saved.saleRevision ?? 0) + 1,
+    };
+    const payment = invoicePaymentEntry(saved, invoiceRef.id, paymentRef.id, cents / 100, date, 'collection', uid);
+    tx.update(invoiceRef, updates);
+    tx.create(paymentRef, payment);
+    return { invoice: { ...saved, ...updates, id: invoiceRef.id }, payment: { ...payment, id: paymentRef.id } };
+  });
+}

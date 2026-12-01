@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Party } from '@/types';
 import NumberFlow from '@number-flow/react';
@@ -18,7 +19,8 @@ import {
 } from '@/lib/import/vcardParser';
 
 export default function PartiesPage() {
-  const { parties, isLoading, deleteParty, addParty } = useMasterDataStore();
+  const { deleteParty, addParty } = useMasterDataStore();
+  const { parties, loading: isLoading } = usePartyBalances();
   const { addNotification } = useNotificationStore();
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
@@ -155,10 +157,12 @@ export default function PartiesPage() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className={`font-semibold text-sm flex items-center justify-end ${party.currentBalance > 0 ? 'text-brand-primary' : party.currentBalance < 0 ? 'text-red-500' : 'text-zinc-400'}`}>
-                        <span>₹</span><NumberFlow value={Math.abs(party.currentBalance)} format={{ maximumFractionDigits: 2 }} />
+                        {party.balanceAvailable
+                          ? <><span>₹</span><NumberFlow value={Math.abs(party.currentBalance)} format={{ maximumFractionDigits: 2 }} /></>
+                          : '—'}
                       </div>
                       <span className="text-[9px] font-mono font-semibold uppercase tracking-[0.2em] text-zinc-500 mt-1 block">
-                        {party.currentBalance > 0 ? 'To Pay' : party.currentBalance < 0 ? 'To Receive' : 'Settled'}
+                        {!party.balanceAvailable ? 'Balance unavailable' : party.currentBalance > 0 ? 'To Pay' : party.currentBalance < 0 ? 'To Receive' : 'Settled'}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right flex items-center justify-end gap-1">

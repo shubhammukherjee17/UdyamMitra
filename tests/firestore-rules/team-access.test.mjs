@@ -81,6 +81,32 @@ test('The signed-in business lookup lists only businesses owned by the caller', 
   await assertSucceeds(staffDb.doc('businesses/biz_main').get());
 });
 
+test('Expense viewers can read categories and expenses, while only editors can write categories', async () => {
+  const root = 'businesses/biz_main';
+  const viewer = testEnv.authenticatedContext('expense_viewer').firestore();
+  const category = `${root}/expenseCategories/rent`;
+  const expense = `${root}/expenses/posted`;
+  const movement = `${root}/stock_adjustments/linked_expense`;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await db.doc(`${root}/members/expense_viewer`).set({ status: 'active', permissions: { expenses: 'view' } });
+    await db.doc(expense).set({ amount: 20, categoryId: 'rent' });
+    await db.doc(movement).set({ expenseId: 'posted', type: 'reduce' });
+  });
+  await assertSucceeds(getOwnerDb().doc(category).set({ name: 'Rent' }));
+  await assertSucceeds(viewer.doc(category).get());
+  await assertSucceeds(viewer.doc(expense).get());
+  await assertFails(viewer.doc(category).update({ name: 'Other' }));
+  await assertFails(getOwnerDb().doc(`${root}/expenses/direct`).set({ amount: 20 }));
+  await assertFails(getOwnerDb().doc(expense).update({ amount: 30 }));
+  await assertFails(getOwnerDb().doc(expense).delete());
+  await assertFails(getOwnerDb().doc(movement).update({ expenseId: null }));
+  await assertFails(getOwnerDb().doc(movement).delete());
+  await assertFails(getOwnerDb().doc(`${root}/stock_adjustments/forged_expense`).set({ expenseId: 'posted' }));
+  await assertFails(getOwnerDb().doc(`${root}/stock_adjustments/expense-posted-restore`).set({ type: 'add' }));
+  await assertFails(getOwnerDb().doc(`${root}/_expenseRequests/request`).set({ signature: 'forged' }));
+});
+
 test('Shared transaction queries enforce the signed-in module scope', async () => {
   const path = 'businesses/biz_main/transactions';
   const salesEditor = testEnv.authenticatedContext('sales_user').firestore();
@@ -127,9 +153,14 @@ test('Shared transaction writes follow the record type and edit permission', asy
   ]) {
     for (const type of types) {
       const docPath = `${path}/test_${type}`;
-      const data = { type, number: type, grandTotal: 100 };
+      const data = { type, number: type, grandTotal: 100,
+        ...(type === 'purchase_invoice' ? { status: 'draft', amountPaid: 0 } : {}) };
       await assertFails(viewer.doc(docPath).set(data));
       await assertFails(otherEditor.doc(docPath).set(data));
+      if (type === 'sale_invoice') {
+        await assertFails(editor.doc(docPath).set(data));
+        continue;
+      }
       await assertSucceeds(editor.doc(docPath).set(data));
       await assertSucceeds(viewer.doc(docPath).get());
       await assertFails(otherEditor.doc(docPath).update({ grandTotal: 200 }));
@@ -142,6 +173,56 @@ test('Shared transaction writes follow the record type and edit permission', asy
   }
 });
 
+test('Purchase clients can save drafts but cannot post bills, write receipts or change server records', async () => {
+  const base = 'businesses/biz_main';
+  const draft = getStorekeeperDb().doc(`${base}/transactions/new_purchase_draft`);
+  const posted = `${base}/transactions/posted_purchase`;
+  const receipt = `${base}/transactions/purchase_receipt`;
+  const data = { type: 'purchase_invoice', status: 'draft', grandTotal: 200, amountPaid: 0 };
+  await assertFails(draft.set({ ...data, status: 'unpaid' }));
+  await assertFails(draft.set({ ...data, amountPaid: 10 }));
+  await assertFails(draft.set({ ...data, purchaseRevision: 1 }));
+  await assertSucceeds(draft.set(data));
+  await assertFails(draft.update({ status: 'unpaid' }));
+  await assertFails(draft.update({ stockPosting: { rice: 1 } }));
+  await assertFails(getStorekeeperDb().doc(receipt).set({ type: 'payment_out', linkedInvoiceId: 'posted_purchase' }));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(posted).set({ ...data, status: 'partially_paid', amountPaid: 10, purchaseRevision: 1 });
+    await context.firestore().doc(receipt).set({ type: 'payment_out', linkedInvoiceId: 'posted_purchase', grandTotal: 10 });
+  });
+  const owner = getOwnerDb();
+  await assertSucceeds(owner.doc(posted).get());
+  await assertFails(owner.doc(posted).update({ amountPaid: 80 }));
+  await assertFails(owner.doc(posted).delete());
+  await assertFails(owner.doc(receipt).update({ linkedInvoiceId: null }));
+  await assertFails(owner.doc(receipt).delete());
+  await assertFails(owner.doc(`${base}/_purchaseRequests/request`).set({ billId: 'posted_purchase' }));
+});
+
+test('Purchase order clients cannot set conversion state or bill links directly', async () => {
+  const path = 'businesses/biz_main/transactions';
+  const buyer = getStorekeeperDb();
+  const order = buyer.doc(`${path}/order_conversion`);
+  const draft = buyer.doc(`${path}/draft_conversion`);
+  const pending = { type: 'purchase_order', status: 'sent' };
+  const draftData = { type: 'purchase_invoice', status: 'draft', amountPaid: 0 };
+  await assertFails(order.set({ ...pending, status: 'fully_billed' }));
+  await assertFails(order.set({ ...pending, linkedPurchaseBillId: 'draft_conversion' }));
+  await assertSucceeds(order.set(pending));
+  await assertFails(order.update({ status: 'partially_billed' }));
+  await assertFails(order.update({ status: 'fully_billed', linkedPurchaseBillId: 'draft_conversion' }));
+  await assertFails(draft.set({ ...draftData, linkedPurchaseBillId: 'order_conversion' }));
+  await assertSucceeds(draft.set(draftData));
+  await assertFails(draft.update({ linkedPurchaseBillId: 'order_conversion' }));
+  await testEnv.withSecurityRulesDisabled(context => context.firestore().doc(`${path}/order_conversion`).update({
+    status: 'fully_billed', linkedPurchaseBillId: 'posted_bill',
+  }));
+  const ownerOrder = getOwnerDb().doc(`${path}/order_conversion`);
+  await assertSucceeds(ownerOrder.get());
+  await assertFails(ownerOrder.update({ status: 'sent', linkedPurchaseBillId: null }));
+  await assertFails(ownerOrder.delete());
+});
+
 test('Shared transaction types are required at creation and stay fixed on update', async () => {
   const owner = getOwnerDb();
   const salesEditor = testEnv.authenticatedContext('sales_user').firestore();
@@ -152,7 +233,33 @@ test('Shared transaction types are required at creation and stay fixed on update
   await assertFails(salesEditor.doc(`${path}/sale_fixture`).update({ type: 'payment_in' }));
   await assertFails(owner.doc(`${path}/sale_fixture`).update({ type: 'purchase_invoice' }));
   await assertFails(getRevokedDb().doc(`${path}/sale_fixture`).update({ grandTotal: 200 }));
-  await assertSucceeds(owner.doc(`${path}/sale_fixture`).update({ grandTotal: 6000 }));
+  await assertFails(owner.doc(`${path}/sale_fixture`).update({ grandTotal: 6000 }));
+});
+
+test('Client writes cannot change posted invoice balances or create, change and delete linked receipts', async () => {
+  const path = 'businesses/biz_main/transactions/posted_invoice';
+  await testEnv.withSecurityRulesDisabled((context) => context.firestore().doc(path).set({
+    type: 'sale_invoice', status: 'unpaid', grandTotal: 100, amountPaid: 0, stockPosting: {},
+  }));
+  const sales = testEnv.authenticatedContext('sales_user').firestore();
+  const related = 'businesses/biz_main/transactions/linked_receipt';
+  await assertFails(sales.doc(path).update({ stockPosting: { item: [] } }));
+  await assertFails(sales.doc(path).update({ status: 'cancelled' }));
+  await assertFails(getOwnerDb().doc(path).delete());
+  await assertFails(sales.doc(path).update({ amountPaid: 50, status: 'partially_paid', lastModifiedAt: '2026-12-01' }));
+  await assertFails(getOwnerDb().doc(path).update({ amountPaid: 50 }));
+  await assertFails(sales.doc(related).set({ type: 'payment_in', linkedInvoiceId: 'posted_invoice' }));
+  await testEnv.withSecurityRulesDisabled((context) => context.firestore().doc(related).set({
+    type: 'payment_in', linkedInvoiceId: 'posted_invoice', grandTotal: 50,
+  }));
+  await assertSucceeds(sales.doc(related).get());
+  await assertFails(sales.doc(related).update({ linkedInvoiceId: null }));
+  await assertFails(getOwnerDb().doc(related).delete());
+  const standalone = sales.doc('businesses/biz_main/transactions/manual_receipt');
+  await assertSucceeds(standalone.set({ type: 'payment_in', grandTotal: 25 }));
+  await assertFails(standalone.update({ linkedInvoiceId: 'posted_invoice' }));
+  await assertSucceeds(standalone.update({ grandTotal: 30 }));
+  await assertFails(sales.doc('businesses/biz_main/_saleRequests/receipt').get());
 });
 
 test('An owner retains access to existing transactions without a known type', async () => {

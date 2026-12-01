@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { after, before, beforeEach, test } from 'node:test';
+import { assertFails, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { PROJECT_ID, seedFirestore } from '../fixtures/firestore.mjs';
+
+const rules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
+const emulator = process.env.FIRESTORE_EMULATOR_HOST;
+assert.match(emulator ?? '', /^127\.0\.0\.1:\d+$/);
+const firestore = { host: '127.0.0.1', port: Number(emulator.split(':')[1]) };
+const root = 'businesses/biz_main';
+const itemPath = root + '/items/sample-item';
+const resolver = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('@/')) {
+      return nextResolve(new URL(`../../${specifier.slice(2)}.ts`, import.meta.url).href, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+const { commitStock } = await import('../../lib/inventory/commitStock.ts');
+const { stockAt } = await import('../../lib/inventory/stock.ts');
+let env;
+
+function client(uid = 'owner_user') {
+  return env.authenticatedContext(uid).firestore();
+}
+
+function adjust(type, quantity, godownId = '') {
+  return { kind: 'adjust', itemId: 'sample-item', change: { type, quantity, godownId }, reason: 'Stock check' };
+}
+
+function transfer(quantity, fromGodownId = 'north', toGodownId = 'south') {
+  return { kind: 'transfer', itemId: 'sample-item', quantity, fromGodownId, toGodownId };
+}
+
+function submit(db, id, operation) {
+  return commitStock(db, 'biz_main', id, operation);
+}
+
+async function balances(db) {
+  const item = (await db.doc(itemPath).get({ source: 'server' })).data();
+  return [item.currentStock, stockAt(item, 'north'), stockAt(item, 'south'), stockAt(item, '')];
+}
+
+async function movements(db, collection) {
+  return (await db.collection(`${root}/${collection}`).get({ source: 'server' })).docs.map((record) => record.data());
+}
+
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: PROJECT_ID, firestore: { ...firestore, rules } });
+});
+after(async () => {
+  await env?.cleanup();
+  resolver.deregister();
+});
+beforeEach(async () => {
+  await env.clearFirestore();
+  await seedFirestore(env);
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    const batch = db.batch();
+    batch.set(db.doc(itemPath), {
+      type: 'product', name: 'Synthetic Rice', openingStock: 12, currentStock: 12, lowStockAlertLimit: 2,
+      stockByGodown: [{ godownId: 'north', quantity: 6 }, { godownId: 'south', quantity: 2 }],
+    });
+    batch.set(db.doc(root + '/godowns/north'), { name: 'North' });
+    batch.set(db.doc(root + '/godowns/south'), { name: 'South' });
+    batch.set(db.doc('businesses/biz_other/godowns/foreign'), { name: 'Foreign' });
+    await batch.commit();
+  });
+});
+
+test('adjustment uses real location availability and logs only successful changes', async () => {
+  const db = client();
+  await submit(db, 'pool-reduce', adjust('reduce', 1.25));
+  await submit(db, 'north-add', adjust('add', 2.5, 'north'));
+  await assert.rejects(submit(db, 'pool-overdraw', adjust('reduce', 3)), /global pool/);
+  await assert.rejects(submit(db, 'north-overdraw', adjust('reduce', 9, 'north')), /selected godown/);
+  await assert.rejects(submit(db, 'invalid-quantity', adjust('add', Infinity)), /valid stock quantity/);
+  assert.deepEqual(await balances(client()), [13.25, 8.5, 2, 2.75]);
+  const log = await movements(db, 'stock_adjustments');
+  assert.deepEqual(log.map(({ type, quantity, godownId }) => [type, quantity, godownId]).sort(),
+    [['add', 2.5, 'north'], ['reduce', 1.25, null]]);
+});
+
+test('transfer conserves total stock and rejects missing, identical, and overdrawn godowns', async () => {
+  const db = client('storekeeper_user');
+  await submit(db, 'transfer-1', transfer(3.5));
+  await assert.rejects(submit(db, 'overdraw', transfer(3)), /source godown/);
+  await assert.rejects(submit(db, 'same-place', transfer(1, 'north', 'north')), /different godowns/);
+  await assert.rejects(submit(db, 'another-workspace', transfer(1, 'north', 'foreign')), /no longer available/);
+  assert.deepEqual(await balances(client()), [12, 2.5, 5.5, 4]);
+  const log = await movements(db, 'stock_transfers');
+  assert.equal(log.length, 1);
+  assert.equal(log[0].itemName, 'Synthetic Rice');
+  assert.equal(log[0].quantity, 3.5);
+});
+
+test('overlapping transfer and adjustment cannot oversell the source godown', async () => {
+  const results = await Promise.allSettled([
+    submit(client(), 'concurrent-transfer', transfer(4)),
+    submit(client('storekeeper_user'), 'concurrent-reduce', adjust('reduce', 4, 'north')),
+  ]);
+  assert.equal(results.filter(({ status }) => status === 'fulfilled').length, 1);
+  const [total, north, south, pool] = await balances(client());
+  assert.equal(north, 2);
+  assert.equal(pool, 4);
+  assert.equal(total, north + south + pool);
+  assert.equal((await movements(client(), 'stock_transfers')).length + (await movements(client(), 'stock_adjustments')).length, 1);
+});
+
+test('concurrent retry applies a request once and can return newer state after reload', async () => {
+  const action = transfer(2);
+  const results = await Promise.all([
+    submit(client(), 'same-transfer', action),
+    submit(client('storekeeper_user'), 'same-transfer', action),
+  ]);
+  assert.equal(results.filter(({ applied }) => applied).length, 1);
+  assert.deepEqual(await balances(client()), [12, 4, 4, 4]);
+  await submit(client(), 'later-adjustment', adjust('add', 3));
+  const replay = await submit(client(), 'same-transfer', action);
+  assert.equal(replay.applied, false);
+  assert.equal(replay.transfer.quantity, 2);
+  assert.equal(replay.item.currentStock, 15);
+  await assert.rejects(submit(client(), 'same-transfer', transfer(1)), /different changes/);
+  assert.equal((await movements(client(), 'stock_transfers')).length, 1);
+});
+
+test('absolute counts use current stock, including multi-location edits and no-op retries', async () => {
+  const db = client();
+  await submit(db, 'count-no-change', adjust('set', 4));
+  await submit(db, 'concurrent-restock', adjust('add', 2));
+  assert.equal((await submit(db, 'count-no-change', adjust('set', 4))).applied, false);
+  assert.deepEqual(await balances(client()), [14, 6, 2, 6]);
+  const edit = {
+    kind: 'edit', itemId: 'sample-item',
+    details: {
+      type: 'product', name: 'Updated Rice', unit: 'KG', description: 'Sample',
+      purchasePrice: 25, salePrice: 29, salePercent: 16, taxRate: 5, lowStockAlertLimit: 2,
+    },
+    counts: [{ godownId: 'north', quantity: 5 }, { godownId: 'south', quantity: 3 }, { godownId: '', quantity: 2 }],
+  };
+  await submit(db, 'save-edit', edit);
+  await submit(client(), 'save-edit', edit);
+  assert.deepEqual(await balances(client()), [10, 5, 3, 2]);
+  const item = await db.doc(itemPath).get({ source: 'server' });
+  assert.equal(item.get('name'), 'Updated Rice');
+  assert.equal(item.get('openingStock'), 12);
+  assert.deepEqual((await movements(db, 'stock_adjustments')).map(({ quantity }) => quantity).sort(), [1, 1, 2, 4]);
+});
+
+test('legacy items with only global stock support fractional adjustments without negative rounding residue', async () => {
+  const db = client();
+  await db.doc(itemPath).set({ name: 'Legacy Rice', type: 'product', openingStock: 0.3, currentStock: 0.3 });
+  await submit(db, 'fraction-1', adjust('reduce', 0.1));
+  await submit(db, 'fraction-2', adjust('reduce', 0.2));
+  assert.deepEqual(await balances(client()), [0, 0, 0, 0]);
+});
+
+test('inventory viewers cannot change stock or create receipts and completed receipts are immutable', async () => {
+  const viewer = client('sales_user');
+  await assert.rejects(submit(viewer, 'viewer-edit', adjust('add', 1)), { code: 'permission-denied' });
+  await assert.rejects(submit(client('other_owner'), 'outsider-edit', adjust('add', 1)), { code: 'permission-denied' });
+  await submit(client(), 'immutable', adjust('add', 1));
+  await assertFails(client().doc(root + '/stock_operations/immutable').delete());
+  await assertFails(viewer.doc(root + '/stock_operations/immutable').get());
+});
+
+test('a denied movement write rolls back its stock and receipt, then the same request can retry', async () => {
+  const denied = rules.replace(
+    /match \/stock_adjustments\/\{adjustmentId\} \{[^}]+\}/,
+    "match /stock_adjustments/{adjustmentId} { allow read: if hasPermission(businessId, 'inventory', 'view'); }",
+  );
+  assert.notEqual(denied, rules);
+  const restricted = await initializeTestEnvironment({
+    projectId: PROJECT_ID, firestore: { ...firestore, rules: denied },
+  });
+  const action = adjust('reduce', 1);
+  const db = client();
+  try {
+    await assert.rejects(submit(db, 'retry-after-denial', action), { code: 'permission-denied' });
+    assert.deepEqual(await balances(client()), [12, 6, 2, 4]);
+    assert.equal((await db.doc(root + '/stock_operations/retry-after-denial').get({ source: 'server' })).exists, false);
+  } finally {
+    const restored = await initializeTestEnvironment({ projectId: PROJECT_ID, firestore: { ...firestore, rules } });
+    await Promise.all([restricted.cleanup(), restored.cleanup()]);
+  }
+  assert.equal((await submit(client(), 'retry-after-denial', action)).applied, true);
+  assert.deepEqual(await balances(client()), [11, 6, 2, 3]);
+  assert.equal((await movements(db, 'stock_adjustments')).length, 1);
+});

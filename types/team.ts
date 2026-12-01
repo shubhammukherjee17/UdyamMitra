@@ -1,3 +1,7 @@
+import type { Timestamp } from 'firebase/firestore';
+
+export const TEAM_INVITE_EMAIL = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+
 export type PermissionLevel = 'none' | 'view' | 'edit';
 export type ReportPermissionLevel = 'none' | 'view';
 
@@ -44,6 +48,7 @@ export interface BusinessInvite {
   businessName?: string;
   createdAt: string;
   expiresAt: string;          // e.g. 7 days out (ISO timestamp)
+  expiresAtUtc?: Timestamp;
   status: 'pending' | 'accepted' | 'expired' | 'revoked';
 }
 

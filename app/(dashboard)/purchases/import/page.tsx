@@ -5,6 +5,7 @@ import { workspaceRevision } from '@/lib/workspace/revision';
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { maxAiScanFileBytes, postWorkspaceAI, scanDataUrl } from '@/lib/ai/client';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
@@ -28,7 +29,7 @@ interface ScannedInvoice {
 
 export default function AIImportPurchasesPage() {
   const router = useRouter();
-  const { businessId } = useAuth();
+  const { user, businessId } = useAuth();
   const { addTransaction } = useTransactionStore();
   const { parties } = useMasterDataStore();
   const { addNotification } = useNotificationStore();
@@ -43,8 +44,8 @@ export default function AIImportPurchasesPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      addNotification("File size must be less than 5MB", "error");
+    if (file.size > maxAiScanFileBytes) {
+      addNotification('Choose a document under 3 MB.', 'error');
       return;
     }
 
@@ -68,7 +69,7 @@ export default function AIImportPurchasesPage() {
 
     const reader = new FileReader();
     reader.onload = async (event) => {
-      const base64Str = event.target?.result as string;
+      const base64Str = scanDataUrl(file, event.target?.result as string);
       if (isCurrent()) await processWithAI(base64Str, isCurrent);
     };
     reader.readAsDataURL(file);
@@ -79,23 +80,14 @@ export default function AIImportPurchasesPage() {
     addNotification("Analyzing receipt with AI...", "info");
 
     try {
-      const res = await fetch('/api/vision', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileBase64 })
-      });
-
-      if (!res.ok) {
-        throw new Error(await res.text() || 'Failed to process image');
-      }
-
-      const data = await res.json();
+      const data = await postWorkspaceAI('/api/vision', user, businessId, { fileBase64 });
       const parsedData = parseSafeJSON<ScannedInvoice>(data.result);
 
       // Convert AI output to Draft Invoice
       if (isCurrent()) await createDraftInvoice(parsedData, isCurrent);
 
     } catch (error: unknown) {
+      if (!isCurrent()) return;
       const errorMsg = error instanceof Error ? error.message : String(error);
       console.warn("AI Import failed:", errorMsg);
       addNotification(errorMsg || "AI Analysis failed", "error");
@@ -216,7 +208,7 @@ export default function AIImportPurchasesPage() {
             <button className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-6 py-3 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm">
               <UploadCloud className="w-5 h-5" /> Browse Files
             </button>
-            <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-zinc-500 mt-4">Max size: 5MB</p>
+            <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-zinc-500 mt-4">Under 3 MB</p>
           </div>
         ) : (
           <div className="border border-white/[0.04] rounded-2xl p-12 flex flex-col items-center justify-center text-center bg-white/[0.02]">

@@ -33,6 +33,7 @@ const ROUTE_PERMISSION_MAP: (RoutePermission & { prefix: string })[] = [
 
 function getRoutePermission(pathname: string): RoutePermission | undefined {
   if (/^\/sales\/[^/]+\/payment\/new$/.test(pathname)) return { module: 'sales', level: 'edit' };
+  if (/^\/inventory\/[^/]+$/.test(pathname)) return { module: 'inventory', level: 'edit' };
   return ROUTE_PERMISSION_MAP.find(
     ({ prefix }) => pathname === prefix || pathname.startsWith(prefix + '/'),
   );

@@ -1,102 +1,118 @@
+import { randomUUID } from 'node:crypto';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { NextRequest, NextResponse } from 'next/server';
-import { sendTeamInviteEmail, isSmtpConfigured, resolveBaseUrl } from '@/lib/email/mailer';
+import { z } from 'zod';
+import { getFirebaseAdmin } from '@/lib/firebase/admin';
+import { readBearerToken, verifyRequestToken } from '@/lib/firebase/requestAuth';
+import { isSmtpConfigured, resolveBaseUrl, sendTeamInviteEmail } from '@/lib/email/mailer';
+import { ROLE_DESCRIPTIONS, TEAM_INVITE_EMAIL, type BusinessRole } from '@/types/team';
 
-export async function POST(req: NextRequest) {
+export const runtime = 'nodejs';
+
+const requestSchema = z.object({
+  businessId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  inviteId: z.string().max(254).regex(TEAM_INVITE_EMAIL),
+  mode: z.enum(['send', 'compose']).default('send'),
+}).strict();
+const cooldownMs = 5 * 60_000;
+const ownerWindowMs = 60 * 60_000;
+const maxOwnerAttempts = 20;
+
+class InviteError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const token = readBearerToken(request);
+  if (!token) return NextResponse.json({ success: false, error: 'Sign in to manage invitations.' }, { status: 401 });
+
+  const parsed = requestSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ success: false, error: 'Invalid invitation request.' }, { status: 400 });
+
   try {
-    const body = await req.json();
-    const { 
-      email, 
-      roleTitle = 'Team Member', 
-      businessName = 'Our Business', 
-      inviterName = 'Administrator',
-      appUrl: clientAppUrl
-    } = body;
-
-    if (!email || !email.includes('@')) {
-      return NextResponse.json(
-        { success: false, error: 'Valid email address is required.' },
-        { status: 400 }
-      );
-    }
-
-    // Determine production base URL from client, proxy headers, or server environment
-    let candidateUrl = clientAppUrl;
-    if (!candidateUrl) {
-      const forwardedHost = req.headers.get('x-forwarded-host');
-      const forwardedProto = req.headers.get('x-forwarded-proto') || 'https';
-      if (forwardedHost) {
-        candidateUrl = `${forwardedProto}://${forwardedHost}`;
-      } else {
-        const host = req.headers.get('host');
-        if (host && !host.includes('localhost') && !host.includes('127.0.0.1')) {
-          candidateUrl = `https://${host}`;
-        } else {
-          const origin = req.headers.get('origin') || req.headers.get('referer');
-          if (origin) {
-            candidateUrl = origin;
-          }
-        }
-      }
-    }
-
-    const appUrl = resolveBaseUrl(candidateUrl);
-    const loginUrl = `${appUrl}/login?email=${encodeURIComponent(email)}`;
-    const emailSubject = `Invitation: Join ${businessName} on UdyamMitra`;
-    const emailBody = `Hello,\n\nYou have been invited by ${inviterName} to join the team for ${businessName} on UdyamMitra as ${roleTitle}.\n\nTo accept and access your team workspace, open our website directly:\n${appUrl}\n\nSign in with your email (${email}) to automatically activate your team permissions.\n\nWelcome aboard,\nUdyamMitra Team`;
-
-    // Always prepare a 1-click Web Gmail compose link with production website URL
-    const gmailComposeUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
-      email
-    )}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
-
-    // Check if SMTP credentials exist
+    const app = getFirebaseAdmin();
+    const actor = await verifyRequestToken(app, token);
+    if (!actor) throw new InviteError(401, 'Sign in again to manage invitations.');
+    const { businessId, inviteId, mode } = parsed.data;
+    const db = getFirestore(app);
+    const businessRef = db.collection('businesses').doc(businessId);
+    const inviteRef = businessRef.collection('invites').doc(inviteId);
     const configured = isSmtpConfigured();
+    const smtp = mode === 'send' && configured && actor.email_verified === true;
+    const attemptId = randomUUID();
+    const quotaRef = db.collection('_teamInviteDelivery').doc(actor.uid);
 
-    if (!configured) {
-      return NextResponse.json({
-        success: false,
-        configured: false,
-        message: 'SMTP credentials (SMTP_USER / SMTP_PASS) are not set in environment.',
-        appUrl,
-        loginUrl,
-        gmailComposeUrl,
-      });
-    }
-
-    // Dispatch via Nodemailer / SMTP
-    const result = await sendTeamInviteEmail({
-      to: email,
-      roleTitle,
-      businessName,
-      inviterName,
-      appUrl,
+    const message = await db.runTransaction(async (transaction) => {
+      const business = (await transaction.get(businessRef)).data();
+      if (!business || business.ownerId !== actor.uid) {
+        throw new InviteError(403, 'Only the business owner can manage invitation delivery.');
+      }
+      const invite = (await transaction.get(inviteRef)).data();
+      const now = Date.now();
+      const role = invite?.role as BusinessRole | undefined;
+      if (!invite || invite.status !== 'pending' || invite.email !== inviteId || invite.invitedBy !== actor.uid
+        || !role || role === 'owner' || !Object.hasOwn(ROLE_DESCRIPTIONS, role)
+        || !(invite.expiresAtUtc instanceof Timestamp) || invite.expiresAtUtc.toMillis() <= now) {
+        throw new InviteError(409, 'This invitation is unavailable. Cancel and reissue it if needed.');
+      }
+      if (smtp) {
+        if (invite.deliveryAttemptAt instanceof Timestamp && invite.deliveryAttemptAt.toMillis() > now - cooldownMs) {
+          throw new InviteError(429, 'An invitation email was recently requested. Try again in five minutes.');
+        }
+        const quota = (await transaction.get(quotaRef)).data();
+        const withinWindow = quota?.startedAt instanceof Timestamp && quota.startedAt.toMillis() > now - ownerWindowMs;
+        const attempts = withinWindow && typeof quota?.attempts === 'number' ? quota.attempts : 0;
+        if (attempts >= maxOwnerAttempts) throw new InviteError(429, 'Hourly invitation email limit reached.');
+        transaction.set(quotaRef, {
+          attempts: attempts + 1,
+          startedAt: withinWindow ? quota?.startedAt : Timestamp.fromMillis(now),
+        });
+        transaction.update(inviteRef, { deliveryAttemptAt: Timestamp.fromMillis(now), deliveryAttemptId: attemptId });
+      }
+      const clean = (value: unknown, fallback: string) => typeof value === 'string'
+        ? value.replace(/[\r\n\u0000-\u001f]/g, ' ').trim().slice(0, 120) || fallback : fallback;
+      return {
+        to: invite.email as string,
+        businessName: clean(business.name, 'Your workspace'),
+        inviterName: clean(actor.name, 'The business owner'),
+        roleTitle: ROLE_DESCRIPTIONS[role].title,
+      };
     });
 
-    if (result.success) {
-      return NextResponse.json({
-        success: true,
-        configured: true,
-        message: `Invitation email sent successfully to ${email}!`,
-        appUrl,
-        loginUrl,
-        gmailComposeUrl,
-      });
-    } else {
-      return NextResponse.json({
-        success: false,
-        configured: true,
-        error: result.error,
-        message: `Failed to deliver email via SMTP: ${result.error}`,
-        appUrl,
-        loginUrl,
-        gmailComposeUrl,
-      });
+    const appUrl = resolveBaseUrl();
+    const loginUrl = `${appUrl}/login?team=1`;
+    const query = new URLSearchParams({
+      view: 'cm', fs: '1', to: message.to,
+      su: `Invitation to join ${message.businessName} on UdyamMitra`,
+      body: `${message.inviterName} invited you to join ${message.businessName} as ${message.roleTitle}.\n\nSign in with your verified invited email at ${loginUrl}.`,
+    });
+    const gmailComposeUrl = `https://mail.google.com/mail/?${query}`;
+    const links = { gmailComposeUrl, loginUrl };
+    if (!smtp) return NextResponse.json({
+      ...links, success: false, configured,
+      ...(mode === 'send' && configured && !actor.email_verified
+        ? { error: 'Verify your owner email to send automatically, or open Gmail to send manually.' }
+        : {}),
+    });
+
+    const result = await sendTeamInviteEmail(message).catch(() => ({ success: false }));
+    if (result.success) return NextResponse.json({ ...links, success: true, configured: true });
+
+    // Clear only this attempt so a later request keeps its own cooldown.
+    await db.runTransaction(async (transaction) => {
+      const latest = await transaction.get(inviteRef);
+      if (latest.data()?.deliveryAttemptId === attemptId) {
+        transaction.update(inviteRef, { deliveryAttemptAt: FieldValue.delete(), deliveryAttemptId: FieldValue.delete() });
+      }
+    }).catch(() => console.warn('Could not clear failed invitation delivery reservation.'));
+    return NextResponse.json({ ...links, success: false, configured: true, error: 'Email delivery failed. You can retry or open Gmail.' }, { status: 502 });
+  } catch (error: unknown) {
+    if (error instanceof InviteError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: error.status });
     }
-  } catch (error: any) {
-    console.error('Error in /api/team/invite:', error);
-    return NextResponse.json(
-      { success: false, error: error.message || 'Internal server error' },
-      { status: 500 }
-    );
+    console.error('Invitation service unavailable', (error as { code?: string })?.code);
+    return NextResponse.json({ success: false, error: 'Invitation delivery is unavailable.' }, { status: 503 });
   }
 }

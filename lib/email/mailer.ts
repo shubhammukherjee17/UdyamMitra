@@ -5,52 +5,34 @@ export interface SendInviteEmailParams {
   roleTitle: string;
   businessName: string;
   inviterName?: string;
-  appUrl?: string;
 }
 
 /**
  * Resolves the canonical base URL for production and development.
  * In production, it guarantees that no 'localhost' URL is ever sent to recipients.
  */
-export function resolveBaseUrl(explicitUrl?: string): string {
+export function resolveBaseUrl(): string {
   const isProd = process.env.NODE_ENV === 'production' || !!process.env.VERCEL;
   const canonicalProdUrl = 'https://udyammitra.vercel.app';
 
-  // 1. If explicit URL was provided (e.g. from browser window.location.origin)
-  if (explicitUrl) {
+  const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  for (const candidate of [process.env.APP_URL, process.env.NEXT_PUBLIC_APP_URL, productionHost && `https://${productionHost}`]) {
+    if (!candidate) continue;
     try {
-      const parsed = new URL(explicitUrl);
-      const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '0.0.0.0';
-      if (!isProd || !isLocal) {
-        return parsed.origin;
-      }
+      const url = new URL(candidate);
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      if (url.username || url.password || (isProd && local)) continue;
+      if (url.protocol === 'https:' || (!isProd && local && url.protocol === 'http:')) return url.origin;
     } catch {
-      // Invalid URL format, continue to fallbacks
+      // Continue to the next trusted configuration value.
     }
   }
+  return isProd ? canonicalProdUrl : 'http://localhost:3000';
+}
 
-  // 2. Explicit environment variables
-  if (process.env.NEXT_PUBLIC_APP_URL) {
-    const envUrl = process.env.NEXT_PUBLIC_APP_URL.trim();
-    if (!isProd || (!envUrl.includes('localhost') && !envUrl.includes('127.0.0.1'))) {
-      return envUrl.replace(/\/+$/, '');
-    }
-  }
-
-  // 3. Vercel deployment system variables
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim().replace(/\/+$/, '')}`;
-  }
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL.trim().replace(/\/+$/, '')}`;
-  }
-
-  // 4. Default based on environment
-  if (isProd) {
-    return canonicalProdUrl;
-  }
-
-  return 'http://localhost:3000';
+function escapeHtml(text: string): string {
+  const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return text.replace(/[&<>"']/g, (character) => entities[character]);
 }
 
 export function isSmtpConfigured(): boolean {
@@ -110,7 +92,7 @@ export function createMailerTransport() {
 }
 
 export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
-  const { to, roleTitle, businessName, inviterName, appUrl } = params;
+  const { to, roleTitle, businessName, inviterName } = params;
 
   if (!isSmtpConfigured()) {
     return {
@@ -121,8 +103,8 @@ export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
   }
 
   const transporter = createMailerTransport();
-  const baseUrl = resolveBaseUrl(appUrl);
-  const loginUrl = `${baseUrl}/login?email=${encodeURIComponent(to)}`;
+  const baseUrl = resolveBaseUrl();
+  const loginUrl = `${baseUrl}/login?team=1`;
   const senderEmail = (process.env.SMTP_USER || process.env.EMAIL_USER || 'no-reply@udyammitra.app').trim();
   const fromHeader = process.env.SMTP_FROM || `"UdyamMitra" <${senderEmail}>`;
 
@@ -131,7 +113,7 @@ export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Invitation to join ${businessName} on UdyamMitra</title>
+  <title>Invitation to join ${escapeHtml(businessName)} on UdyamMitra</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0d0f0d; color: #f4f4f5; margin: 0; padding: 24px; }
@@ -160,27 +142,27 @@ export async function sendTeamInviteEmail(params: SendInviteEmailParams) {
     <div class="content">
       <h1>Team Invitation</h1>
       <p>
-        Hello, <strong>${inviterName || 'The business administrator'}</strong> has invited you to join 
-        <strong style="color: #ffffff;">${businessName}</strong> on UdyamMitra with dedicated team access.
+        Hello, <strong>${escapeHtml(inviterName || 'The business administrator')}</strong> has invited you to join
+        <strong style="color: #ffffff;">${escapeHtml(businessName)}</strong> on UdyamMitra with dedicated team access.
       </p>
 
       <div class="card">
         <div style="margin-bottom: 8px;">
           <span style="color: #a1a1aa; font-size: 12px;">Business Vault:</span>
-          <div style="color: #ffffff; font-size: 16px; font-weight: 700; margin-top: 2px;">${businessName}</div>
+          <div style="color: #ffffff; font-size: 16px; font-weight: 700; margin-top: 2px;">${escapeHtml(businessName)}</div>
         </div>
         <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #2e342e;">
           <span style="color: #a1a1aa; font-size: 12px;">Assigned Role:</span>
-          <div style="color: #34d399; font-size: 15px; font-weight: 700; margin-top: 2px;">${roleTitle}</div>
+          <div style="color: #34d399; font-size: 15px; font-weight: 700; margin-top: 2px;">${escapeHtml(roleTitle)}</div>
         </div>
       </div>
 
       <div class="instructions">
-        <strong>Important:</strong> Sign in with this invited email address (<strong>${to}</strong>). Your team privileges are automatically unlocked upon sign-in.
+        <strong>Important:</strong> Verify your invited email address (<strong>${escapeHtml(to)}</strong>) and sign in to accept the invitation.
       </div>
 
       <div class="btn-container">
-        <a href="${baseUrl}" class="btn" target="_blank">Open UdyamMitra Website</a>
+        <a href="${loginUrl}" class="btn" target="_blank">Open invitation sign-in</a>
       </div>
 
       <p style="font-size: 13px; color: #a1a1aa; text-align: center; margin: 16px 0 8px 0;">
@@ -210,14 +192,14 @@ Invited By: ${inviterName || 'Business Owner'}
 Open the website directly to accept and access your team workspace:
 ${baseUrl}
 
-Sign in with your email (${to}) to automatically activate your team permissions.
+Verify your invited email address (${to}) and sign in to accept.
 Direct sign-in link: ${loginUrl}
 `.trim();
 
   try {
     const info = await transporter.sendMail({
       from: fromHeader,
-      to,
+      to: { address: to, name: '' },
       subject: `Invitation: Join ${businessName} as ${roleTitle} on UdyamMitra`,
       text: textContent,
       html: htmlContent,
@@ -229,12 +211,12 @@ Direct sign-in link: ${loginUrl}
       messageId: info.messageId,
       loginUrl,
     };
-  } catch (error: any) {
-    console.error('Failed to send invite email via SMTP:', error);
+  } catch (error: unknown) {
+    console.error('Failed to send invite email via SMTP:', (error as { code?: string })?.code);
     return {
       success: false,
       configured: true,
-      error: error.message || 'SMTP delivery failed',
+      error: 'SMTP delivery failed',
       loginUrl,
     };
   }

@@ -106,10 +106,10 @@ service cloud.firestore {
 
     // Allow users to query pending invites addressed to their email
     match /{path=**}/invites/{inviteId} {
-      allow read: if isAuthenticated() && request.auth.token.email != null && (
-        resource.data.email == request.auth.token.email.lower() ||
-        resource.data.email == request.auth.token.email
-      );
+      allow read: if isAuthenticated()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && resource.data.email == request.auth.token.email.lower();
     }
 
     // ============================================================
@@ -117,6 +117,47 @@ service cloud.firestore {
     // ============================================================
 
     match /businesses/{businessId} {
+      function isCreatingBusinessOwner() {
+        let path = /databases/$(database)/documents/businesses/$(businessId);
+        return isAuthenticated() && !exists(path) && getAfter(path).data.ownerId == request.auth.uid;
+      }
+
+      function isInviteRecipient(email) {
+        return isAuthenticated() && request.auth.token.email_verified == true
+          && request.auth.token.email is string && request.auth.token.email.lower() == email;
+      }
+
+      function isStaffRole(role) {
+        return role in ['manager', 'accountant', 'billing_executive', 'storekeeper', 'custom'];
+      }
+
+      function memberMatchesInvite(member, invite, memberId) {
+        return member.uid == memberId && member.email == invite.email
+          && member.role == invite.role && isStaffRole(member.role)
+          && member.permissions == invite.permissions && member.status == 'active'
+          && member.invitedBy == invite.invitedBy;
+      }
+
+      function isPendingInvite(invite, email) {
+        return isInviteRecipient(email) && invite.email == email && invite.status == 'pending'
+          && invite.expiresAtUtc is timestamp && request.time < invite.expiresAtUtc
+          && invite.invitedBy == get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId;
+      }
+
+      function canClaimMember(member, memberId) {
+        let path = /databases/$(database)/documents/businesses/$(businessId)/invites/$(member.email);
+        let pending = get(path).data;
+        let accepted = getAfter(path).data;
+        return memberId == request.auth.uid && isPendingInvite(pending, member.email)
+          && memberMatchesInvite(member, pending, memberId)
+          && accepted.status == 'accepted' && accepted.acceptedByUid == memberId;
+      }
+
+      function acceptedWithMember(invite) {
+        let uid = request.auth.uid;
+        let path = /databases/$(database)/documents/businesses/$(businessId)/members/$(uid);
+        return !exists(path) && memberMatchesInvite(getAfter(path).data, invite, uid);
+      }
 
       // Anyone authenticated can create a NEW business vault,
       // provided ownerId is strictly set to their own UID.
@@ -142,23 +183,28 @@ service cloud.firestore {
         // Members can view the team roster.
         allow read: if isBusinessMember(businessId);
 
-        // Owner can create members for others (cannot create or replace owner doc)
-        // OR an authenticated user can claim their own member doc upon accepted invite
         allow create: if (
-          isBusinessOwner(businessId) && memberId != request.auth.uid
+          memberId == request.auth.uid && request.resource.data.uid == memberId
+          && request.resource.data.role == 'owner' && request.resource.data.status == 'active'
+          && isCreatingBusinessOwner()
+        ) || (
+          isBusinessOwner(businessId) && request.resource.data.uid == memberId && (
+            (memberId == request.auth.uid && request.resource.data.role == 'owner' && request.resource.data.status == 'active') ||
+            (memberId != request.auth.uid && isStaffRole(request.resource.data.role))
+          )
         ) || (
           isAuthenticated() &&
-          memberId == request.auth.uid &&
-          request.resource.data.uid == request.auth.uid &&
-          request.resource.data.status == 'active' &&
-          request.resource.data.role != 'owner'
+          canClaimMember(request.resource.data, memberId)
         );
 
         // Owner can update member roles/permissions.
         // Owner cannot edit/demote their own owner member doc!
         allow update: if isBusinessOwner(businessId)
           && memberId != request.auth.uid
-          && memberId != get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId;
+          && memberId != get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId
+          && request.resource.data.uid == memberId
+          && (isStaffRole(request.resource.data.role)
+            || (resource.data.role == 'admin' && request.resource.data.role == 'admin'));
 
         // Owner can remove members, but the business owner cannot be removed.
         allow delete: if isBusinessOwner(businessId)
@@ -171,27 +217,37 @@ service cloud.firestore {
       // ==========================================================
 
       match /invites/{inviteId} {
-        // Owner can read all invites; invited user can read their own invite
-        allow read: if isBusinessOwner(businessId) || (
-          isAuthenticated() && request.auth.token.email != null && (
-            resource.data.email == request.auth.token.email.lower() ||
-            resource.data.email == request.auth.token.email
-          )
-        );
+        allow read: if isBusinessOwner(businessId) || isInviteRecipient(resource.data.email);
+        allow delete: if isBusinessOwner(businessId);
 
-        // Only owner can create or revoke (delete) invites
-        allow create, delete: if isBusinessOwner(businessId);
+        function validPendingCreation() {
+          return request.resource.data.keys().hasOnly([
+            'email', 'role', 'permissions', 'invitedBy', 'businessId', 'businessName',
+            'createdAt', 'expiresAt', 'expiresAtUtc', 'status'
+          ])
+          && request.resource.data.email == inviteId && inviteId == inviteId.lower()
+          && inviteId.size() <= 254 && inviteId.matches('[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}')
+          && request.resource.data.businessId == businessId
+          && request.resource.data.invitedBy == request.auth.uid
+          && isStaffRole(request.resource.data.role)
+          && request.resource.data.permissions is map
+          && request.resource.data.status == 'pending'
+          && request.resource.data.expiresAtUtc is timestamp
+          && request.time < request.resource.data.expiresAtUtc
+          && request.resource.data.expiresAtUtc <= request.time + duration.value(8, 'd');
+        }
 
-        // Owner can update invites; invited user can update their invite to 'accepted'
-        allow update: if isBusinessOwner(businessId) || (
-          isAuthenticated() && request.auth.token.email != null && (
-            resource.data.email == request.auth.token.email.lower() ||
-            resource.data.email == request.auth.token.email
-          ) &&
-          request.resource.data.status == 'accepted' &&
-          request.resource.data.email == resource.data.email &&
-          request.resource.data.role == resource.data.role
-        );
+        allow create: if isBusinessOwner(businessId) && validPendingCreation();
+        allow update: if (
+          isBusinessOwner(businessId) && validPendingCreation()
+          && (resource.data.status != 'pending' || !('expiresAtUtc' in resource.data)
+            || resource.data.expiresAtUtc <= request.time)
+        ) || (isPendingInvite(resource.data, inviteId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedByUid', 'acceptedAt'])
+          && request.resource.data.status == 'accepted'
+          && request.resource.data.acceptedByUid == request.auth.uid
+          && request.resource.data.acceptedAt == request.time
+          && acceptedWithMember(resource.data));
       }
 
       // ==========================================================
@@ -223,11 +279,45 @@ service cloud.firestore {
           );
         }
 
+        function isLinkedReceipt(data) {
+          return data.get('type', null) in ['payment_in', 'payment_out'] &&
+            (data.get('linkedInvoiceId', null) != null || 'paymentSource' in data || 'recordedBy' in data);
+        }
+
+        function isPurchaseDraft(data) {
+          return data.get('type', null) == 'purchase_invoice' && data.get('status', '') == 'draft' &&
+            data.get('amountPaid', 0) == 0 && !('stockPosting' in data) && !('purchaseRevision' in data);
+        }
+
+        function isUnconvertedOrder(data) {
+          return data.get('type', null) != 'purchase_order' ||
+            (data.get('linkedPurchaseBillId', null) == null &&
+              !(data.get('status', '') in ['fully_billed', 'partially_billed']));
+        }
+
         allow read: if isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'view');
-        allow create: if canAccessTransaction(request.resource.data, 'edit');
+        // Invoice balances and their payment entries are posted together by the server.
+        allow create: if request.resource.data.type != 'sale_invoice' && !isLinkedReceipt(request.resource.data) &&
+          (request.resource.data.type != 'purchase_invoice' ||
+            (isPurchaseDraft(request.resource.data) && request.resource.data.get('linkedPurchaseBillId', null) == null)) &&
+          isUnconvertedOrder(request.resource.data) &&
+          canAccessTransaction(request.resource.data, 'edit');
         allow update: if request.resource.data.get('type', null) == resource.data.get('type', null) &&
-          (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit'));
-        allow delete: if isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit');
+          (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit')) &&
+          resource.data.get('type', null) != 'sale_invoice' &&
+          (resource.data.get('type', null) != 'purchase_invoice' ||
+            (isPurchaseDraft(resource.data) && isPurchaseDraft(request.resource.data) &&
+              resource.data.get('linkedPurchaseBillId', null) == request.resource.data.get('linkedPurchaseBillId', null))) &&
+          isUnconvertedOrder(resource.data) && isUnconvertedOrder(request.resource.data) &&
+          !isLinkedReceipt(resource.data) && !isLinkedReceipt(request.resource.data);
+        allow delete: if (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit')) &&
+          !isLinkedReceipt(resource.data) &&
+          (resource.data.get('type', null) != 'purchase_invoice' ||
+            (isPurchaseDraft(resource.data) && resource.data.get('linkedPurchaseBillId', null) == null)) &&
+          isUnconvertedOrder(resource.data) &&
+          (resource.data.get('type', null) != 'sale_invoice' ||
+            (!('stockPosting' in resource.data) && resource.data.get('amountPaid', 0) == 0 &&
+              !(resource.data.get('status', '') in ['paid', 'partially_paid'])));
       }
 
       // Customers and suppliers
@@ -254,16 +344,32 @@ service cloud.firestore {
         allow write: if hasPermission(businessId, 'inventory', 'edit');
       }
 
+      function isExpenseMovement(adjustmentId, data) {
+        return adjustmentId.matches('expense-.*') || 'expenseId' in data;
+      }
+
       // Stock adjustments
       match /stock_adjustments/{adjustmentId} {
         allow read: if hasPermission(businessId, 'inventory', 'view');
-        allow write: if hasPermission(businessId, 'inventory', 'edit');
+        allow create: if hasPermission(businessId, 'inventory', 'edit') && !isExpenseMovement(adjustmentId, request.resource.data);
+        allow update: if hasPermission(businessId, 'inventory', 'edit') &&
+          !isExpenseMovement(adjustmentId, resource.data) && !isExpenseMovement(adjustmentId, request.resource.data);
+        allow delete: if hasPermission(businessId, 'inventory', 'edit') && !isExpenseMovement(adjustmentId, resource.data);
+      }
+
+      // Completed stock requests are immutable so a retry cannot apply them again.
+      match /stock_operations/{operationId} {
+        allow get: if hasPermission(businessId, 'inventory', 'edit');
+        allow create: if hasPermission(businessId, 'inventory', 'edit')
+          && request.resource.data.signature is string
+          && request.resource.data.signature.matches('[a-f0-9]{64}')
+          && request.resource.data.kind in ['adjust', 'transfer', 'edit']
+          && request.resource.data.itemId is string;
       }
 
       // Expenses
       match /expenses/{expenseId} {
         allow read: if hasPermission(businessId, 'expenses', 'view');
-        allow write: if hasPermission(businessId, 'expenses', 'edit');
       }
 
       // Expense categories
@@ -363,6 +469,9 @@ service cloud.firestore {
 
         // Edit requires clinic edit permission
         allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow create: if settingsId == 'general' && isCreatingBusinessOwner()
+          && getAfter(/databases/$(database)/documents/businesses/$(businessId)).data.industry
+            in ['clinic', 'hospital', 'healthcare', 'polyclinic', 'pharmacy'];
       }
     }
 

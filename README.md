@@ -242,6 +242,16 @@ NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID="G-XXXXXXXXXX"
 NVIDIA_API_KEY="nvapi-your_nvidia_nim_api_key"
 ```
 
+Team invitation delivery and the cloud AI routes use Firebase Admin on the server. Use Application Default Credentials where available, or set `FIREBASE_ADMIN_SERVICE_ACCOUNT` to a service-account JSON value in the server environment. Use the same Firebase project as the client. [Firebase Admin setup](https://firebase.google.com/docs/admin/setup)
+
+For invitations, set `APP_URL` to the canonical HTTPS app origin and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, and `SMTP_PASS` for automated delivery. Owners with verified email can send automatically. The Team page offers a Gmail draft when SMTP is unavailable.
+
+Cloud AI uses the signed-in user's permissions for the selected workspace. Chat, tax, transaction extraction, and financial insights require AI Tools access. Purchase receipt scanning requires Purchases edit access. Inventory scanning requires Inventory edit access. The chat widget still answers supported ledger questions locally.
+
+Password recovery uses Firebase Authentication email actions. Keep Email/Password and Google enabled for their respective sign-in flows, and add the app domain under **Authentication → Settings → Authorized domains** so the reset flow can return to sign-in. [Firebase email action settings](https://firebase.google.com/docs/auth/web/passing-state-in-email-actions)
+
+Sales invoice posting also uses Firebase Admin on the server. Deploy the app and its Firestore rules together when releasing this workflow. [Sales invoice testing and deployment](TESTING.md#sales-invoice-posting)
+
 ### 3. Deploy Firestore Security Rules
 
 Deploy the included security rules to safeguard user profiles and business vaults:

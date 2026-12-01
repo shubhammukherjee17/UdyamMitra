@@ -1,5 +1,9 @@
 'use client';
 
+import { useAuth } from '@/hooks/useAuth';
+import { maxAiScanFileBytes, postWorkspaceAI } from '@/lib/ai/client';
+import { workspaceRevision } from '@/lib/workspace/revision';
+
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -12,6 +16,7 @@ import { parseSafeJSON } from '@/lib/utils';
 const PRESET_MARGINS = [10, 15, 20, 25, 30, 40, 50];
 
 export default function NewInventoryItemPage() {
+  const { user, businessId } = useAuth();
   const router = useRouter();
   const { addItem } = useMasterDataStore();
   const { addNotification } = useNotificationStore();
@@ -85,27 +90,22 @@ export default function NewInventoryItemPage() {
   const handleItemScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > maxAiScanFileBytes) {
+      addNotification('Choose a document under 3 MB.', 'error');
+      return;
+    }
 
     setIsScanning(true);
     addNotification("Scanning product label / photo with OCR...", "info");
 
     try {
       const reader = new FileReader();
+      const isCurrent = workspaceRevision.capture();
       reader.onload = async (event) => {
+        if (!isCurrent()) return;
         try {
           const base64 = event.target?.result as string;
-          const res = await fetch('/api/vision', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode: 'item', imageBase64: base64 })
-          });
-
-          const data = await res.json();
-          if (!res.ok) {
-            addNotification(data.error || "Failed to scan item intelligently.", 'error');
-            setIsScanning(false);
-            return;
-          }
+          const data = await postWorkspaceAI('/api/vision', user, businessId, { mode: 'item', imageBase64: base64 });
 
           if (data.result) {
             const parsed = parseSafeJSON<Record<string, any>>(data.result);
@@ -139,7 +139,7 @@ export default function NewInventoryItemPage() {
           setIsScanning(false);
         } catch (err) {
           console.error(err);
-          addNotification("Failed to scan product label.", "error");
+          if (isCurrent()) addNotification(err instanceof Error ? err.message : 'Failed to scan product label.', 'error');
           setIsScanning(false);
         }
       };
