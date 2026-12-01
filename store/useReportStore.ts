@@ -1,95 +1,128 @@
 import { create } from 'zustand';
-import { collection, addDoc, getDocs, doc, getDoc, query, where, orderBy, deleteDoc } from 'firebase/firestore';
+import {
+  addDoc, collection, deleteField, doc, getDocFromServer, getDocsFromServer,
+  query, runTransaction, where,
+} from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
-import { ReportSnapshot } from '@/types';
+import type { ReportSnapshot, ReportSnapshotViewData } from '@/types';
+import { workspaceRevision } from '@/lib/workspace/revision';
 
 interface ReportStore {
   snapshots: ReportSnapshot[];
   isLoading: boolean;
+  loadError: boolean;
   businessId: string | null;
   setBusinessId: (id: string | null) => void;
   fetchSnapshots: () => Promise<void>;
-  getSnapshot: (id: string) => Promise<ReportSnapshot | null>;
-  saveSnapshot: (snapshotData: Omit<ReportSnapshot, 'id' | 'createdAt'>) => Promise<string>;
+  saveSnapshot: (data: Omit<ReportSnapshot, 'id' | 'createdAt' | 'shareId'>) => Promise<void>;
+  publishSnapshot: (id: string) => Promise<void>;
+  revokeSnapshot: (id: string) => Promise<void>;
   deleteSnapshot: (id: string) => Promise<void>;
 }
 
-export const useReportStore = create<ReportStore>((set, get) => ({
-  snapshots: [],
-  isLoading: false,
-  businessId: null,
+const snapshotsCollection = 'report_snapshots';
+const linksCollection = 'report_share_links';
 
-  setBusinessId: (id) => {
-    set({ businessId: id });
-    if (id) {
-      get().fetchSnapshots();
-    } else {
-      set({ snapshots: [] });
-    }
-  },
+export async function readPrivateReport(id: string, businessId: string): Promise<ReportSnapshotViewData | null> {
+  const snapshot = await getDocFromServer(doc(db, snapshotsCollection, id));
+  const data = snapshot.data() as ReportSnapshot | undefined;
+  return data?.businessId === businessId ? data : null;
+}
 
-  fetchSnapshots: async () => {
-    const { businessId } = get();
-    if (!businessId) return;
+export async function readSharedReport(id: string): Promise<ReportSnapshotViewData | null> {
+  const link = await getDocFromServer(doc(db, linksCollection, id));
+  return link.exists() ? link.data().report as ReportSnapshotViewData : null;
+}
 
-    set({ isLoading: true });
-    try {
-      const q = query(
-        collection(db, 'report_snapshots'),
-        where('businessId', '==', businessId),
-        orderBy('createdAt', 'desc')
-      );
-      const snapshot = await getDocs(q);
-      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ReportSnapshot));
-      set({ snapshots: data });
-    } catch (error) {
-      console.error("Failed to fetch report snapshots:", error);
-    } finally {
-      set({ isLoading: false });
-    }
-  },
+export const useReportStore = create<ReportStore>((set, get) => {
+  let fetchVersion = 0;
 
-  getSnapshot: async (id: string) => {
-    try {
-      const docRef = doc(db, 'report_snapshots', id);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        return { id: docSnap.id, ...docSnap.data() } as ReportSnapshot;
+  return {
+    snapshots: [],
+    isLoading: false,
+    loadError: false,
+    businessId: null,
+
+    setBusinessId: (businessId) => {
+      if (get().businessId === businessId) return;
+      fetchVersion++;
+      set({ businessId, snapshots: [], isLoading: Boolean(businessId), loadError: false });
+    },
+
+    fetchSnapshots: async () => {
+      const { businessId } = get();
+      if (!businessId) return;
+
+      const version = ++fetchVersion;
+      set({ isLoading: true, loadError: false });
+      try {
+        const result = await getDocsFromServer(query(
+          collection(db, snapshotsCollection), where('businessId', '==', businessId),
+        ));
+        const snapshots = result.docs
+          .map((document) => ({ ...document.data(), id: document.id }) as ReportSnapshot)
+          .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+        if (version === fetchVersion) set({ snapshots, isLoading: false });
+      } catch (error) {
+        if (version !== fetchVersion) return;
+        console.error('Failed to fetch report snapshots', error);
+        set({ snapshots: [], isLoading: false, loadError: true });
       }
-      return null;
-    } catch (error) {
-      console.error("Failed to fetch snapshot details:", error);
-      return null;
-    }
-  },
+    },
 
-  saveSnapshot: async (snapshotData) => {
-    try {
-      set({ isLoading: true });
-      const docRef = await addDoc(collection(db, 'report_snapshots'), {
-        ...snapshotData,
-        createdAt: new Date().toISOString()
+    saveSnapshot: async (data) => {
+      await addDoc(collection(db, snapshotsCollection), { ...data, createdAt: new Date().toISOString() });
+    },
+
+    publishSnapshot: async (id) => {
+      const isCurrent = workspaceRevision.capture();
+      const source = doc(db, snapshotsCollection, id);
+      const link = doc(collection(db, linksCollection));
+
+      await runTransaction(db, async (transaction) => {
+        const result = await transaction.get(source);
+        const snapshot = result.data() as ReportSnapshot | undefined;
+        if (!snapshot) throw new Error('Report snapshot is unavailable.');
+        if (snapshot.shareId) return;
+
+        const { name, type, createdAt, dateRange, filters, data } = snapshot;
+        const report: ReportSnapshotViewData = {
+          name, type, createdAt, dateRange, data,
+          filters: {
+            partyId: (filters?.partyId ?? 'all') === 'all' ? 'all' : 'filtered',
+            itemId: (filters?.itemId ?? 'all') === 'all' ? 'all' : 'filtered',
+          },
+        };
+        transaction.set(link, { snapshotId: id, report });
+        transaction.update(source, { shareId: link.id });
       });
-      await get().fetchSnapshots();
-      return docRef.id;
-    } catch (error) {
-      console.error("Failed to save report snapshot:", error);
-      throw error;
-    } finally {
-      set({ isLoading: false });
-    }
-  },
+      if (isCurrent()) await get().fetchSnapshots();
+    },
 
-  deleteSnapshot: async (id: string) => {
-    try {
-      set({ isLoading: true });
-      await deleteDoc(doc(db, 'report_snapshots', id));
-      await get().fetchSnapshots();
-    } catch (error) {
-      console.error("Failed to delete snapshot:", error);
-      throw error;
-    } finally {
-      set({ isLoading: false });
-    }
-  }
-}));
+    revokeSnapshot: async (id) => {
+      const isCurrent = workspaceRevision.capture();
+      const source = doc(db, snapshotsCollection, id);
+      await runTransaction(db, async (transaction) => {
+        const result = await transaction.get(source);
+        const shareId = result.data()?.shareId as string | undefined;
+        if (!shareId) return;
+        transaction.delete(doc(db, linksCollection, shareId));
+        transaction.update(source, { shareId: deleteField() });
+      });
+      if (isCurrent()) await get().fetchSnapshots();
+    },
+
+    deleteSnapshot: async (id) => {
+      const isCurrent = workspaceRevision.capture();
+      const source = doc(db, snapshotsCollection, id);
+      await runTransaction(db, async (transaction) => {
+        const result = await transaction.get(source);
+        if (!result.exists()) return;
+        const shareId = result.data().shareId as string | undefined;
+        if (shareId) transaction.delete(doc(db, linksCollection, shareId));
+        transaction.delete(source);
+      });
+      if (isCurrent()) await get().fetchSnapshots();
+    },
+  };
+});

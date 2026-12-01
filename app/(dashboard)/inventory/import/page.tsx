@@ -1,5 +1,7 @@
 'use client';
 
+import { workspaceRevision } from '@/lib/workspace/revision';
+
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
@@ -196,6 +198,7 @@ export default function ImportItemsPage() {
   };
 
   const handleImport = async () => {
+    const isCurrent = workspaceRevision.capture();
     if (importRows.length === 0) return;
 
     setIsProcessing(true);
@@ -206,6 +209,7 @@ export default function ImportItemsPage() {
     const newErrors: string[] = [];
 
     for (let i = 0; i < importRows.length; i++) {
+      if (!isCurrent()) return;
       const row = importRows[i];
       if (!row.name) {
         failCount++;
@@ -234,6 +238,7 @@ export default function ImportItemsPage() {
       }
     }
 
+    if (!isCurrent()) return;
     if (successCount > 0) {
       addNotification(`Successfully imported ${successCount} items to inventory!`, 'success');
     }

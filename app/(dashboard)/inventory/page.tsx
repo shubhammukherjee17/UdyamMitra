@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
-import { useAuth, usePermission } from '@/hooks/useAuth';
+import { usePermission } from '@/hooks/useAuth';
 import { Item } from '@/types';
 import NumberFlow from '@number-flow/react';
 import { Plus, Search, Edit, Trash2, X, AlertTriangle, ArrowRightLeft, Database, Upload } from 'lucide-react';
@@ -14,15 +14,11 @@ import { useRouter } from 'next/navigation';
 type InventoryTab = 'items' | 'godowns' | 'transfers';
 
 export default function InventoryPage() {
-  const { items, godowns, isLoading, deleteItem, adjustStock, setBusinessId } = useMasterDataStore();
-  const { businessId } = useAuth();
+  const { items, godowns, isLoading, deleteItem, adjustStock } = useMasterDataStore();
   const canEditInventory = usePermission('inventory', 'edit');
   const { addNotification } = useNotificationStore();
   const router = useRouter();
 
-  useEffect(() => {
-    setBusinessId(businessId);
-  }, [businessId, setBusinessId]);
   
   const [activeTab, setActiveTab] = useState<InventoryTab>('items');
   const [searchTerm, setSearchTerm] = useState('');

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth, NewBusinessInput } from '@/hooks/useAuth';
 import {
@@ -23,6 +23,7 @@ export default function SettingsPage() {
   const { 
     profile, 
     business: currentBusiness, 
+    userBusinesses,
     updateCurrentBusiness, 
     createNewBusiness,
     isOwner,
@@ -30,13 +31,12 @@ export default function SettingsPage() {
     checkPermission,
     activeBusinessRole
   } = useAuth();
-  const [business, setBusiness] = useState<Business | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [business, setBusiness] = useState<Business | null>(currentBusiness);
   const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   // Multi-business list state
-  const [allBusinesses, setAllBusinesses] = useState<Business[]>([]);
+  const allBusinesses = userBusinesses.map((item) => item.business);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isCreatingBusiness, setIsCreatingBusiness] = useState(false);
   const [newBizForm, setNewBizForm] = useState<NewBusinessInput>({
@@ -49,36 +49,15 @@ export default function SettingsPage() {
     upiId: ''
   });
 
+  const currentBusinessId = currentBusiness?.id;
   useEffect(() => {
-    async function fetchBusinessData() {
-      if (profile?.currentBusinessId) {
-        try {
-          const b = await getDocument<Business>('businesses', profile.currentBusinessId);
-          setBusiness(b);
-        } catch (e) {
-          console.error('Error fetching business', e);
-        }
-      }
-
-      // Fetch all businesses user is linked to
-      if (profile?.businesses && profile.businesses.length > 0) {
-        try {
-          const bizList = await Promise.all(
-            profile.businesses.map(async (item) => {
-              const doc = await getDocument<Business>('businesses', item.businessId);
-              return doc;
-            })
-          );
-          setAllBusinesses(bizList.filter((b): b is Business => b !== null));
-        } catch (e) {
-          console.error('Error fetching user businesses', e);
-        }
-      }
-
-      setLoading(false);
-    }
-    fetchBusinessData();
-  }, [profile]);
+    if (!currentBusinessId) return;
+    let active = true;
+    getDocument<Business>('businesses', currentBusinessId)
+      .then((savedBusiness) => { if (active && savedBusiness) setBusiness(savedBusiness); })
+      .catch((error) => { if (active) console.error('Error fetching business', error); });
+    return () => { active = false; };
+  }, [currentBusinessId]);
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -160,11 +139,11 @@ export default function SettingsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile?.currentBusinessId || !business) return;
+    if (!currentBusiness || !business) return;
 
     setIsSaving(true);
     try {
-      await updateDocument('businesses', profile.currentBusinessId, {
+      await updateDocument('businesses', currentBusiness.id, {
         name: business.name || '',
         industry: business.industry || 'other',
         gstin: business.gstin || '',
@@ -193,12 +172,7 @@ export default function SettingsPage() {
 
     setIsCreatingBusiness(true);
     try {
-      const newId = await createNewBusiness(newBizForm);
-      const createdBiz = await getDocument<Business>('businesses', newId);
-      if (createdBiz) {
-        setBusiness(createdBiz);
-        setAllBusinesses((prev) => [...prev, createdBiz]);
-      }
+      await createNewBusiness(newBizForm);
       setIsCreateModalOpen(false);
       setNewBizForm({
         name: '',
@@ -218,14 +192,6 @@ export default function SettingsPage() {
       setIsCreatingBusiness(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center h-64 text-slate-500">
-        <Loader2 className="w-8 h-8 animate-spin text-[#54D68C]" />
-      </div>
-    );
-  }
 
   return (
     <div className="max-w-4xl space-y-6 pb-20">
@@ -299,7 +265,7 @@ export default function SettingsPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-1">
             {allBusinesses.map((b) => {
-              const isCurrent = b.id === profile?.currentBusinessId;
+              const isCurrent = b.id === currentBusiness?.id;
               const isClinicBiz = ['clinic', 'hospital', 'healthcare', 'polyclinic'].includes(
                 (b.industry || '').toLowerCase()
               );

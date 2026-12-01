@@ -16,12 +16,13 @@ import { useNotificationStore } from '@/store/useNotificationStore';
 import { numberToWords } from '@/utils/numberToWords';
 
 export default function InvoiceViewPage() {
+  const addNotification = useNotificationStore((state) => state.addNotification);
   const params = useParams();
   const router = useRouter();
   const { profile } = useAuth();
   const canEditSales = usePermission('sales', 'edit');
   const { transactions, isLoading, updateTransaction } = useTransactionStore();
-  const { parties, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
+  const { parties } = useMasterDataStore();
   const [isGenerating, setIsGenerating] = useState(false);
 
   const invoiceId = params.id as string;
@@ -29,12 +30,6 @@ export default function InvoiceViewPage() {
   const balanceDue = invoice ? invoice.grandTotal - invoice.amountPaid : 0;
   
   const [business, setBusiness] = useState<Business | null>(null);
-
-  useEffect(() => {
-    if (profile?.currentBusinessId) {
-      setBusinessIdMaster(profile.currentBusinessId);
-    }
-  }, [profile, setBusinessIdMaster]);
 
   useEffect(() => {
     if (!isLoading && !invoice) {
@@ -62,7 +57,7 @@ export default function InvoiceViewPage() {
 
   const handleRecordPayment = () => {
     if (balanceDue <= 0) {
-      useNotificationStore.getState().addNotification('Invoice is already fully paid.', 'info');
+      addNotification('Invoice is already fully paid.', 'info');
       return;
     }
     
@@ -75,7 +70,7 @@ export default function InvoiceViewPage() {
       await generateInvoicePDF(invoice, business || { name: profile?.name || 'My Business' }, 'save', party);
     } catch (error) {
       console.error('Failed to generate PDF', error);
-      useNotificationStore.getState().addNotification('Failed to generate PDF', 'error');
+      addNotification('Failed to generate PDF', 'error');
     } finally {
       setIsGenerating(false);
     }
@@ -96,11 +91,11 @@ export default function InvoiceViewPage() {
           files: [file]
         });
       } else {
-        useNotificationStore.getState().addNotification('Sharing files is not supported on this device/browser. Please download the PDF and share manually.', 'warning');
+        addNotification('Sharing files is not supported on this device/browser. Please download the PDF and share manually.', 'warning');
       }
     } catch (error) {
       console.error('Failed to share PDF', error);
-      useNotificationStore.getState().addNotification('Failed to share PDF', 'error');
+      addNotification('Failed to share PDF', 'error');
     } finally {
       setIsGenerating(false);
     }

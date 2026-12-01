@@ -1,7 +1,7 @@
 'use client';
 
 import { useAuth } from '@/hooks/useAuth';
-import { useMemo, useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import NumberFlow from '@number-flow/react';
 import {
   Wallet,
@@ -23,19 +23,13 @@ import { format, isSameDay, startOfMonth, endOfMonth, isWithinInterval, subMonth
 type IncomeTimeframe = 'this_month' | 'month_select' | 'all_time';
 
 export default function DashboardPage() {
-  const { user, profile, businessId, logout } = useAuth();
+  const { user, profile, logout } = useAuth();
   const { parties } = useMasterDataStore();
   const { transactions } = useTransactionStore();
   const { accounts } = useBankStore();
 
   const [timeframe, setTimeframe] = useState<IncomeTimeframe>('this_month');
   const [selectedMonthOffset, setSelectedMonthOffset] = useState<number>(0); // 0 = current month, 1 = last month, 2 = 2 months ago...
-
-  useEffect(() => {
-    if (businessId) {
-      useBankStore.getState().setBusinessId(businessId);
-    }
-  }, [businessId]);
 
   // Generate last 12 months list for month-by-month selector
   const monthOptions = useMemo(() => {

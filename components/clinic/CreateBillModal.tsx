@@ -1,5 +1,7 @@
 'use client';
 
+import { workspaceRevision } from '@/lib/workspace/revision';
+
 import { useState, useMemo, useEffect } from 'react';
 import {
   X,
@@ -176,6 +178,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
   }, [grandTotal, amountPaid]);
 
   const handleSubmit = async (andPrint: boolean = false) => {
+    const isCurrent = workspaceRevision.capture();
     let patId = selectedPatientId;
     let patName = selectedPatient?.name || '';
     let patPhone = selectedPatient?.phone || '';
@@ -245,7 +248,9 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
       createdBy: settings.activeRole
     };
 
+    if (!isCurrent()) return;
     const newDocId = await addBill(billData);
+    if (!isCurrent()) return;
     const created = { id: newDocId, ...billData };
 
     if (onBillCreated) {

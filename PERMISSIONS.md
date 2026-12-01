@@ -76,10 +76,15 @@
 | • Read clinic header/Rx terms | ✅ | ✅ | ✅ | ❌ | `isBusinessMember()` |
 | • Update clinic branding/tax | ✅ | ✅ | ❌ | ❌ | `isBusinessAdmin()` |
 | **Report Snapshots (`report_snapshots`)** |
-| • Read shared report | ✅ | ✅ | ✅ | ✅ (Public) | `allow read: if true;` |
-| • Create report snapshot | ✅ | ✅ | ✅ | ❌ | `isBusinessMember(request.resource.data.businessId)` |
-| • Modify snapshot data | ❌ | ❌ | ❌ | ❌ | `allow update: if false;` |
-| • Delete report snapshot | ✅ | ✅ | ❌ | ❌ | `isBusinessAdmin(resource.data.businessId)` |
+| • Read or list private snapshots | ✅ | With reports access | With reports access | ❌ | `hasPermission(businessId, 'reports', 'view')` |
+| • Save a private snapshot | ✅ | With reports access | With reports access | ❌ | Reports access and the caller's own creator ID |
+| • Modify saved report content | ❌ | ❌ | ❌ | ❌ | Content is immutable |
+| • Publish, revoke, or delete | ✅ | ❌ | ❌ | ❌ | `isBusinessOwner(businessId)` |
+| **Public Report Links (`report_share_links`)** |
+| • Open an active link | With link | With link | With link | With link | Direct read of the link that the saved snapshot currently references |
+| • List public links | ❌ | ❌ | ❌ | ❌ | Collection listing is denied |
+
+Existing snapshots remain available privately. Previous URLs that use a snapshot ID expire under this policy. An owner can open the saved snapshot and enable a fresh public link. Revoking a link or deleting the snapshot clears the public record in the same transaction.
 
 ---
 

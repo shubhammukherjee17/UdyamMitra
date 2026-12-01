@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
+import { workspaceRevision } from '@/lib/workspace/revision';
 
 export interface BankAccount {
   id: string;
@@ -30,29 +31,28 @@ export const useBankStore = create<BankState>((set, get) => ({
   businessId: null,
 
   setBusinessId: (id) => {
-    set({ businessId: id });
-    if (id) {
-      get().fetchAccounts();
-    } else {
-      set({ accounts: [] });
-    }
+    set({ businessId: id, accounts: [], isLoading: Boolean(id) });
+    if (id) void get().fetchAccounts();
   },
 
   fetchAccounts: async () => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId } = get();
     if (!businessId) return;
 
     set({ isLoading: true });
     try {
       const data = await getCollection<BankAccount>(`businesses/${businessId}/bank_accounts`);
-      set({ accounts: data, isLoading: false });
+      if (isCurrent()) set({ accounts: data, isLoading: false });
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Error fetching bank accounts:", error);
       set({ isLoading: false });
     }
   },
 
   addAccount: async (data) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, accounts } = get();
     if (!businessId) throw new Error("No business selected");
     
@@ -60,28 +60,30 @@ export const useBankStore = create<BankState>((set, get) => ({
     const docId = await addDocument(`businesses/${businessId}/bank_accounts`, newData);
     
     const newAcct = { id: docId, ...newData } as BankAccount;
-    set({ accounts: [...accounts, newAcct] });
+    if (isCurrent()) set({ accounts: [...accounts, newAcct] });
     return docId;
   },
 
   updateAccount: async (id, updates) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, accounts } = get();
     if (!businessId) throw new Error("No business selected");
 
     await updateDocument(`businesses/${businessId}/bank_accounts`, id, updates);
     
-    set({
+    if (isCurrent()) set({
       accounts: accounts.map(a => a.id === id ? { ...a, ...updates } : a)
     });
   },
 
   deleteAccount: async (id) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, accounts } = get();
     if (!businessId) throw new Error("No business selected");
 
     await deleteDocument(`businesses/${businessId}/bank_accounts`, id);
     
-    set({
+    if (isCurrent()) set({
       accounts: accounts.filter(a => a.id !== id)
     });
   }

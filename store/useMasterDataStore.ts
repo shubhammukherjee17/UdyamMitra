@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { Party, Item, Godown, StockTransfer } from '@/types';
 import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
 import { sendSystemNotification } from '@/hooks/useSystemNotifications';
+import { workspaceRevision } from '@/lib/workspace/revision';
 
 interface MasterDataState {
   parties: Party[];
@@ -10,9 +11,11 @@ interface MasterDataState {
   stockTransfers: StockTransfer[];
   isLoading: boolean;
   businessId: string | null;
+  canViewParties: boolean;
+  canViewInventory: boolean;
 
   // Actions
-  setBusinessId: (id: string | null) => void;
+  setBusinessId: (id: string | null, canViewParties?: boolean, canViewInventory?: boolean) => void;
   fetchData: () => Promise<void>;
 
   addParty: (party: Omit<Party, 'id' | 'currentBalance'>) => Promise<string>;
@@ -39,28 +42,31 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   stockTransfers: [],
   isLoading: false,
   businessId: null,
+  canViewParties: false,
+  canViewInventory: false,
 
-  setBusinessId: (id) => {
-    set({ businessId: id });
-    if (id) {
-      get().fetchData();
-    } else {
-      set({ parties: [], items: [], godowns: [], stockTransfers: [] });
-    }
+  setBusinessId: (id, canViewParties = false, canViewInventory = false) => {
+    set({
+      businessId: id, canViewParties, canViewInventory, isLoading: Boolean(id),
+      parties: [], items: [], godowns: [], stockTransfers: [],
+    });
+    if (id) void get().fetchData();
   },
 
   fetchData: async () => {
-    const { businessId } = get();
+    const isCurrent = workspaceRevision.capture();
+    const { businessId, canViewParties, canViewInventory } = get();
     if (!businessId) return;
 
     set({ isLoading: true });
     try {
       const [partiesData, itemsData, godownsData, transfersData] = await Promise.all([
-        getCollection<Party>(`businesses/${businessId}/parties`),
-        getCollection<Item>(`businesses/${businessId}/items`),
-        getCollection<Godown>(`businesses/${businessId}/godowns`),
-        getCollection<StockTransfer>(`businesses/${businessId}/stock_transfers`)
+        canViewParties ? getCollection<Party>(`businesses/${businessId}/parties`) : [],
+        canViewInventory ? getCollection<Item>(`businesses/${businessId}/items`) : [],
+        canViewInventory ? getCollection<Godown>(`businesses/${businessId}/godowns`) : [],
+        canViewInventory ? getCollection<StockTransfer>(`businesses/${businessId}/stock_transfers`) : [],
       ]);
+      if (!isCurrent()) return;
       set({
         parties: partiesData,
         items: itemsData,
@@ -69,12 +75,14 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
         isLoading: false
       });
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Error fetching master data:", error);
       set({ isLoading: false });
     }
   },
 
   addParty: async (partyData) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, parties } = get();
     if (!businessId) throw new Error("No business selected");
 
@@ -83,33 +91,36 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const docId = await addDocument(`businesses/${businessId}/parties`, newPartyData);
 
     const newParty = { id: docId, ...newPartyData } as Party;
-    set({ parties: [...parties, newParty] });
+    if (isCurrent()) set({ parties: [...parties, newParty] });
     return docId;
   },
 
   updateParty: async (id, updates) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, parties } = get();
     if (!businessId) throw new Error("No business selected");
 
     await updateDocument(`businesses/${businessId}/parties`, id, updates);
 
-    set({
+    if (isCurrent()) set({
       parties: parties.map(p => p.id === id ? { ...p, ...updates } : p)
     });
   },
 
   deleteParty: async (id) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, parties } = get();
     if (!businessId) throw new Error("No business selected");
 
     await deleteDocument(`businesses/${businessId}/parties`, id);
 
-    set({
+    if (isCurrent()) set({
       parties: parties.filter(p => p.id !== id)
     });
   },
 
   addItem: async (itemData) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, items } = get();
     if (!businessId) throw new Error("No business selected");
 
@@ -118,33 +129,36 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const docId = await addDocument(`businesses/${businessId}/items`, newItemData);
 
     const newItem = { id: docId, ...newItemData } as Item;
-    set({ items: [...items, newItem] });
+    if (isCurrent()) set({ items: [...items, newItem] });
     return docId;
   },
 
   updateItem: async (id, updates) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, items } = get();
     if (!businessId) throw new Error("No business selected");
 
     await updateDocument(`businesses/${businessId}/items`, id, updates);
 
-    set({
+    if (isCurrent()) set({
       items: items.map(i => i.id === id ? { ...i, ...updates } : i)
     });
   },
 
   deleteItem: async (id) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, items } = get();
     if (!businessId) throw new Error("No business selected");
 
     await deleteDocument(`businesses/${businessId}/items`, id);
 
-    set({
+    if (isCurrent()) set({
       items: items.filter(i => i.id !== id)
     });
   },
 
   adjustStock: async (itemId, type, quantity, reason, notes, godownId) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, items } = get();
     if (!businessId) throw new Error("No business selected");
 
@@ -193,12 +207,13 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     await addDocument(`businesses/${businessId}/stock_adjustments`, adjRecord);
 
     // 3. Update local state
-    set({
+    if (isCurrent()) set({
       items: items.map(i => i.id === itemId ? { ...i, currentStock: newStock, stockByGodown: newStockByGodown } : i)
     });
   },
 
   addGodown: async (godownData) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, godowns } = get();
     if (!businessId) throw new Error("No business selected");
 
@@ -216,6 +231,7 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const docId = await addDocument(`businesses/${businessId}/godowns`, { ...godownData, isDefault });
     const newGodown = { id: docId, ...godownData, isDefault } as Godown;
 
+    if (!isCurrent()) return docId;
     // Refresh to get clean state if requested default changed things
     if (isDefault && godowns.length > 0) {
       get().fetchData();
@@ -227,6 +243,7 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   },
 
   updateGodown: async (id, updates) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, godowns } = get();
     if (!businessId) throw new Error("No business selected");
 
@@ -238,18 +255,20 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     }
 
     await updateDocument(`businesses/${businessId}/godowns`, id, updates);
-    get().fetchData(); // Simplest to refetch to ensure default states sync
+    if (isCurrent()) void get().fetchData(); // Simplest to refetch to ensure default states sync
   },
 
   deleteGodown: async (id) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, godowns } = get();
     if (!businessId) throw new Error("No business selected");
 
     await deleteDocument(`businesses/${businessId}/godowns`, id);
-    set({ godowns: godowns.filter(g => g.id !== id) });
+    if (isCurrent()) set({ godowns: godowns.filter(g => g.id !== id) });
   },
 
   transferStock: async (transfer) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, items, stockTransfers } = get();
     if (!businessId) throw new Error("No business selected");
 
@@ -285,7 +304,7 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const docId = await addDocument(`businesses/${businessId}/stock_transfers`, txRecord);
 
     // 3. Update local state
-    set({
+    if (isCurrent()) set({
       items: items.map(i => i.id === transfer.itemId ? { ...i, stockByGodown } : i),
       stockTransfers: [{ id: docId, ...txRecord } as StockTransfer, ...stockTransfers]
     });

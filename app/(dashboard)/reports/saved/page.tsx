@@ -1,50 +1,47 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useReportStore } from '@/store/useReportStore';
 import { useAuth } from '@/hooks/useAuth';
 import { format } from 'date-fns';
-import { ArrowLeft, FileText, Share2, Trash2, Calendar, Link as LinkIcon, Loader2 } from 'lucide-react';
+import { ArrowLeft, FileText, Trash2, Calendar, Loader2 } from 'lucide-react';
 import Link from 'next/link';
+import { useNotificationStore } from '@/store/useNotificationStore';
 
 export default function SavedReportsPage() {
-  const router = useRouter();
-  const { profile } = useAuth();
-  const { snapshots, isLoading, setBusinessId, deleteSnapshot } = useReportStore();
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const { businessId, isOwner, user } = useAuth();
+  const {
+    snapshots, isLoading, loadError, businessId: loadedBusinessId,
+    fetchSnapshots, publishSnapshot, revokeSnapshot, deleteSnapshot,
+  } = useReportStore();
+  const addNotification = useNotificationStore((state) => state.addNotification);
+  const [pending, setPending] = useState(false);
+  const userId = user?.uid;
 
   useEffect(() => {
-    if (profile?.currentBusinessId) {
-      setBusinessId(profile.currentBusinessId);
-    }
-  }, [profile, setBusinessId]);
+    if (userId && businessId) void fetchSnapshots();
+  }, [businessId, userId, fetchSnapshots]);
 
-  const handleShare = async (id: string, name: string) => {
-    const url = `${window.location.origin}/share/report/${id}`;
-    
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: name,
-          text: `Check out this financial report: ${name}`,
-          url: url,
-        });
-        return;
-      } catch (err) {
-        console.error("Share failed", err);
-      }
+  const copyLink = async (shareId: string) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/share/report/${shareId}`);
+      addNotification('Public link copied.', 'success');
+    } catch {
+      addNotification('Could not copy the link. Open it and copy the address from your browser.', 'error');
     }
-    
-    // Fallback to clipboard
-    navigator.clipboard.writeText(url);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to delete this saved report snapshot?")) {
-      await deleteSnapshot(id);
+  const changeSharing = async (action: () => Promise<void>, confirmation: string, success: string) => {
+    if (pending || !window.confirm(confirmation)) return;
+    setPending(true);
+    try {
+      await action();
+      addNotification(success, 'success');
+    } catch (error) {
+      console.error('Failed to change saved report', error);
+      addNotification('Could not complete the report action.', 'error');
+    } finally {
+      setPending(false);
     }
   };
 
@@ -64,15 +61,20 @@ export default function SavedReportsPage() {
             </span>
             Saved Reports
           </h1>
-          <p className="text-sm font-medium text-zinc-400 mt-1">Access your historical report snapshots and share them.</p>
+          <p className="text-sm font-medium text-zinc-400 mt-1">Snapshots are private until the owner enables a public link.</p>
         </div>
       </div>
 
       <div className="bg-[#111] rounded-2xl shadow-sm border border-white/10 overflow-hidden min-h-[400px]">
-        {isLoading ? (
+        {isLoading || !userId || loadedBusinessId !== businessId ? (
           <div className="flex flex-col items-center justify-center h-[400px] text-zinc-500">
             <Loader2 className="w-8 h-8 animate-spin mb-4 text-brand-primary" />
             <p>Loading your saved snapshots...</p>
+          </div>
+        ) : loadError ? (
+          <div className="flex flex-col items-center justify-center h-[400px] gap-4 text-zinc-400">
+            <p>Could not load saved reports.</p>
+            <button className="font-semibold text-brand-primary" onClick={() => void fetchSnapshots()}>Retry</button>
           </div>
         ) : snapshots.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-[400px] text-zinc-500 p-8 text-center">
@@ -92,26 +94,57 @@ export default function SavedReportsPage() {
                   <div className="flex flex-wrap items-center gap-4 mt-2 text-xs font-semibold text-zinc-500 font-mono tracking-wider">
                     <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> {format(new Date(snapshot.createdAt), 'MMM dd, yyyy')}</span>
                     <span className="uppercase text-brand-primary bg-brand-primary/10 px-2 py-0.5 rounded border border-brand-primary/20">{snapshot.type.replace('_', ' ')}</span>
+                    <span>{snapshot.shareId ? 'Public link enabled' : 'Private'}</span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <Link href={`/share/report/${snapshot.id}`} target="_blank" className="px-4 py-2 bg-white/5 hover:bg-white/10 text-white rounded-xl font-semibold text-sm transition-colors flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link href={`/reports/saved/${snapshot.id}`} className="px-4 py-2 bg-white/5 hover:bg-white/10 text-white rounded-xl font-semibold text-sm transition-colors flex items-center gap-2">
                     Open
                   </Link>
-                  <button 
-                    onClick={() => handleShare(snapshot.id, snapshot.name)}
-                    className="px-4 py-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-500 border border-blue-500/20 rounded-xl font-semibold text-sm transition-colors flex items-center gap-2"
-                  >
-                    {copiedId === snapshot.id ? <LinkIcon className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
-                    {copiedId === snapshot.id ? 'Copied!' : 'Share'}
-                  </button>
-                  <button 
-                    onClick={() => handleDelete(snapshot.id)}
-                    className="p-2 text-slate-500 hover:bg-red-500/10 hover:text-red-500 rounded-xl transition-colors"
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
+                  {snapshot.shareId && (
+                    <>
+                      <Link href={`/share/report/${snapshot.shareId}`} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-blue-400">
+                        Open public link
+                      </Link>
+                      <button onClick={() => copyLink(snapshot.shareId!)} className="text-sm font-semibold text-blue-400">
+                        Copy link
+                      </button>
+                    </>
+                  )}
+                  {isOwner && (
+                    <>
+                      {snapshot.shareId ? (
+                        <button disabled={pending} onClick={() => changeSharing(
+                          () => revokeSnapshot(snapshot.id),
+                          'Revoke public access to this report?',
+                          'Public link revoked.',
+                        )} className="text-sm font-semibold text-amber-400 disabled:opacity-50">
+                          Revoke link
+                        </button>
+                      ) : (
+                        <button disabled={pending} onClick={() => changeSharing(
+                          () => publishSnapshot(snapshot.id),
+                          'Anyone with the link will be able to read this financial snapshot. Enable the public link?',
+                          'Public link enabled.',
+                        )} className="text-sm font-semibold text-blue-400 disabled:opacity-50">
+                          Enable public link
+                        </button>
+                      )}
+                      <button
+                        disabled={pending}
+                        aria-label={`Delete ${snapshot.name}`}
+                        onClick={() => changeSharing(
+                          () => deleteSnapshot(snapshot.id),
+                          'Delete this saved report and revoke any public link?',
+                          'Saved report deleted.',
+                        )}
+                        className="p-2 text-slate-500 hover:bg-red-500/10 hover:text-red-500 rounded-xl transition-colors disabled:opacity-50"
+                      >
+                        <Trash2 className="w-5 h-5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             ))}

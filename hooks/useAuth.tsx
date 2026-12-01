@@ -1,12 +1,12 @@
 'use client';
-import { useState, useEffect, createContext, useContext, useMemo, useCallback } from 'react';
+import { useState, useEffect, createContext, useContext, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged, User, signOut as firebaseSignOut } from 'firebase/auth';
 import { 
   collection, 
   collectionGroup, 
   query, 
   where, 
-  getDocs, 
+  getDocsFromServer,
   doc, 
   onSnapshot, 
   setDoc, 
@@ -22,10 +22,10 @@ import {
   BusinessMember, 
   BusinessInvite, 
   OWNER_PERMISSIONS, 
-  ROLE_PRESETS, 
   getDefaultPermissionsForRole, 
   hasPermissionLevel 
 } from '@/types';
+import { createRevision } from '@/lib/workspace/revision';
 
 export interface NewBusinessInput {
   name: string;
@@ -98,12 +98,25 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [activePermissions, setActivePermissions] = useState<ModulePermissions | null>(null);
   const [userBusinesses, setUserBusinesses] = useState<UserBusinessItem[]>([]);
   const [memberships, setMemberships] = useState<BusinessMember[]>([]);
+  const [requests] = useState(createRevision);
+  const switching = useRef(false);
+  const selectedBusinessId = useRef<string | null>(null);
+
+  const selectBusiness = (next: Business | null) => {
+    selectedBusinessId.current = next?.id ?? null;
+    setBusiness(next);
+  };
+
+  const getActiveMember = async (businessId: string, uid: string) => {
+    const member = await getDocument<BusinessMember>(`businesses/${businessId}/members`, uid);
+    return member && (!member.status || member.status === 'active') ? member : null;
+  };
 
   /**
    * Automatically process pending invites matching user's verified email.
    * Promotes invite to active member doc in businesses/{businessId}/members/{user.uid}
    */
-  const processPendingInvites = async (firebaseUser: User) => {
+  const processPendingInvites = async (firebaseUser: User, isCurrent: () => boolean) => {
     if (!firebaseUser.email) return;
     const normalizedEmail = firebaseUser.email.toLowerCase().trim();
 
@@ -113,9 +126,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         where('email', '==', normalizedEmail),
         where('status', '==', 'pending')
       );
-      const inviteSnaps = await getDocs(invitesQuery);
+      const inviteSnaps = await getDocsFromServer(invitesQuery);
 
       for (const inviteDoc of inviteSnaps.docs) {
+        if (!isCurrent()) return;
         const inviteData = inviteDoc.data() as BusinessInvite;
 
         // Check expiration
@@ -151,6 +165,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         }, { merge: true });
 
         // 2. Mark invite accepted
+        if (!isCurrent()) return;
         await updateDoc(inviteDoc.ref, {
           status: 'accepted',
           acceptedByUid: firebaseUser.uid,
@@ -165,7 +180,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   /**
    * Fetch all accessible businesses (owned + member vaults)
    */
-  const fetchAllBusinessesAndActiveVault = async (firebaseUser: User, userProfile: UserProfile | null) => {
+  const fetchAllBusinessesAndActiveVault = async (
+    firebaseUser: User, userProfile: UserProfile | null, isCurrent: () => boolean,
+  ) => {
     const items: UserBusinessItem[] = [];
     const activeMembers: BusinessMember[] = [];
     const seenBusinessIds = new Set<string>();
@@ -176,9 +193,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         collection(db, 'businesses'),
         where('ownerId', '==', firebaseUser.uid)
       );
-      const ownedSnaps = await getDocs(ownedQuery);
+      const ownedSnaps = await getDocsFromServer(ownedQuery);
 
       for (const bDoc of ownedSnaps.docs) {
+        if (!isCurrent()) return;
         const bData = { id: bDoc.id, ...bDoc.data() } as Business;
         seenBusinessIds.add(bData.id);
         items.push({
@@ -213,9 +231,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           where('uid', '==', firebaseUser.uid),
           where('status', '==', 'active')
         );
-        const memberSnaps = await getDocs(memberQuery);
+        const memberSnaps = await getDocsFromServer(memberQuery);
 
         for (const mDoc of memberSnaps.docs) {
+          if (!isCurrent()) return;
           const mData = mDoc.data() as BusinessMember;
           activeMembers.push(mData);
 
@@ -227,7 +246,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             seenBusinessIds.add(bizId);
             const b = await getDocument<Business>('businesses', bizId);
             if (b) {
-              const role = mData.role || 'custom';
+              const role = mData.role && mData.role !== 'owner' ? mData.role : 'custom';
               const permissions = mData.permissions || getDefaultPermissionsForRole(role);
               items.push({
                 business: b,
@@ -244,23 +263,27 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // 3. Fallback: check profile.businesses array for any existing records
       if (userProfile?.businesses && userProfile.businesses.length > 0) {
         for (const pb of userProfile.businesses) {
+          if (!isCurrent()) return;
           if (!seenBusinessIds.has(pb.businessId)) {
-            seenBusinessIds.add(pb.businessId);
-            const b = await getDocument<Business>('businesses', pb.businessId);
-            if (b) {
+            try {
+              const b = await getDocument<Business>('businesses', pb.businessId);
+              if (!b) continue;
               const isActualOwner = b.ownerId === firebaseUser.uid;
-              const role: BusinessRole = isActualOwner ? 'owner' : (pb.role as BusinessRole) || 'billing_executive';
-              const permissions = isActualOwner ? OWNER_PERMISSIONS : getDefaultPermissionsForRole(role);
-              items.push({
-                business: b,
-                role,
-                permissions
-              });
+              const member = isActualOwner ? null : await getActiveMember(b.id, firebaseUser.uid);
+              if (!isActualOwner && !member) continue;
+              const role = isActualOwner ? 'owner'
+                : member?.role && member.role !== 'owner' ? member.role : 'custom';
+              const permissions = isActualOwner ? OWNER_PERMISSIONS : member?.permissions || getDefaultPermissionsForRole(role);
+              seenBusinessIds.add(b.id);
+              items.push({ business: b, role, permissions });
+            } catch {
+              // A revoked workspace can still be listed in the user's older profile.
             }
           }
         }
       }
 
+      if (!isCurrent()) return;
       setUserBusinesses(items);
       setMemberships(activeMembers);
 
@@ -278,19 +301,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         if (userProfile && selectedBizItem.business.id !== userProfile.currentBusinessId) {
           try {
             await updateDocument('users', firebaseUser.uid, { currentBusinessId: selectedBizItem.business.id });
-            setProfile((prev) => (prev ? { ...prev, currentBusinessId: selectedBizItem!.business.id } : null));
+            const selectedId = selectedBizItem.business.id;
+            if (isCurrent()) setProfile((prev) => (prev ? { ...prev, currentBusinessId: selectedId } : null));
           } catch {
             // Ignore
           }
         }
       }
 
+      if (!isCurrent()) return;
       if (selectedBizItem) {
-        setBusiness(selectedBizItem.business);
-        setActiveBusinessRole(selectedBizItem.role);
-        setActivePermissions(selectedBizItem.permissions);
+        selectBusiness(selectedBizItem.business);
+        setActiveBusinessRole(selectedBizItem.role === 'owner' ? 'owner' : null);
+        setActivePermissions(selectedBizItem.role === 'owner' ? OWNER_PERMISSIONS : null);
       } else {
-        setBusiness(null);
+        selectBusiness(null);
         setActiveBusinessRole(null);
         setActivePermissions(null);
       }
@@ -299,25 +324,28 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
-  const fetchProfileAndBusiness = async (firebaseUser: User) => {
+  const fetchProfileAndBusiness = async (firebaseUser: User, isCurrent: () => boolean) => {
     try {
       // 1. Process any pending invites first
-      await processPendingInvites(firebaseUser);
+      await processPendingInvites(firebaseUser, isCurrent);
+      if (!isCurrent()) return;
 
       // 2. Fetch or create user profile
       let userProfile = await getDocument<UserProfile>('users', firebaseUser.uid);
 
       if (!userProfile) {
         await new Promise((r) => setTimeout(r, 600));
+        if (!isCurrent()) return;
         userProfile = await getDocument<UserProfile>('users', firebaseUser.uid);
       }
 
+      if (!isCurrent()) return;
       if (userProfile) {
         setProfile(userProfile);
       }
 
       // 3. Load all accessible businesses and active vault
-      await fetchAllBusinessesAndActiveVault(firebaseUser, userProfile);
+      await fetchAllBusinessesAndActiveVault(firebaseUser, userProfile, isCurrent);
     } catch (err) {
       console.error('Error in AuthProvider fetchProfileAndBusiness:', err);
     }
@@ -325,21 +353,28 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      requests.invalidate();
+      const stillCurrent = requests.capture();
+      const isCurrent = () => stillCurrent() && auth.currentUser === firebaseUser;
+      switching.current = false;
+      setLoading(Boolean(firebaseUser));
       setUser(firebaseUser);
+      setProfile(null);
+      selectBusiness(null);
+      setActiveBusinessRole(null);
+      setActivePermissions(null);
+      setUserBusinesses([]);
+      setMemberships([]);
       if (firebaseUser) {
-        await fetchProfileAndBusiness(firebaseUser);
-      } else {
-        setProfile(null);
-        setBusiness(null);
-        setActiveBusinessRole(null);
-        setActivePermissions(null);
-        setUserBusinesses([]);
-        setMemberships([]);
+        await fetchProfileAndBusiness(firebaseUser, isCurrent);
       }
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      requests.invalidate();
+      unsubscribe();
+    };
   }, []);
 
   // Real-time listener on active member document for instantaneous role / permission sync
@@ -353,80 +388,111 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return;
     }
 
+    let subscribed = true;
+    const isCurrentMembership = () => subscribed && auth.currentUser === user
+      && selectedBusinessId.current === business.id;
     const memberDocRef = doc(db, `businesses/${business.id}/members`, user.uid);
-    const unsubMember = onSnapshot(memberDocRef, (snap) => {
-      if (!snap.exists()) {
-        // Access was removed
+    const clearPermissions = () => {
+      if (isCurrentMembership()) {
         setActiveBusinessRole(null);
         setActivePermissions(null);
+      }
+    };
+    const unsubMember = onSnapshot(memberDocRef, { includeMetadataChanges: true }, (snap) => {
+      if (!isCurrentMembership()) return;
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) {
+        clearPermissions();
         return;
       }
 
-      const mData = snap.data() as BusinessMember;
-      if (mData.status === 'revoked') {
-        // Immediate access cut-off
-        setActiveBusinessRole(null);
-        setActivePermissions(null);
+      const member = snap.data() as BusinessMember | undefined;
+      if (!member || (member.status && member.status !== 'active')) {
+        clearPermissions();
+        setUserBusinesses((items) => items.filter((item) => item.business.id !== business.id));
       } else {
-        const role = mData.role || 'custom';
-        const perms = mData.permissions || getDefaultPermissionsForRole(role);
+        const role = member.role && member.role !== 'owner' ? member.role : 'custom';
+        const perms = member.permissions || getDefaultPermissionsForRole(role);
         setActiveBusinessRole(role);
         setActivePermissions(perms);
+        setUserBusinesses((items) => items.some((item) => item.business.id === business.id)
+          ? items.map((item) => item.business.id === business.id ? { business, role, permissions: perms } : item)
+          : [...items, { business, role, permissions: perms }]);
       }
     }, (error) => {
+      clearPermissions();
       console.warn('Realtime member listener error:', error);
     });
 
-    return () => unsubMember();
+    return () => {
+      subscribed = false;
+      unsubMember();
+    };
   }, [user, business]);
 
   const refreshProfile = async () => {
-    const activeUser = user || auth.currentUser;
-    if (activeUser) {
-      await fetchProfileAndBusiness(activeUser);
-    }
+    const activeUser = auth.currentUser;
+    if (!activeUser || switching.current) return;
+    requests.invalidate();
+    const stillCurrent = requests.capture();
+    const isCurrent = () => stillCurrent() && auth.currentUser === activeUser;
+    setLoading(true);
+    await fetchProfileAndBusiness(activeUser, isCurrent);
+    if (isCurrent()) setLoading(false);
   };
 
   const logout = async () => {
-    await firebaseSignOut(auth);
+    setLoading(true);
+    requests.invalidate();
+    switching.current = false;
+    try {
+      await firebaseSignOut(auth);
+    } catch (error) {
+      setLoading(false);
+      throw error;
+    }
   };
 
   const updateCurrentBusiness = async (newBizId: string) => {
-    if (!user) return;
+    if (!user || switching.current || newBizId === business?.id ||
+      !userBusinesses.some((item) => item.business.id === newBizId)) return;
+    switching.current = true;
+    requests.invalidate();
+    const stillCurrent = requests.capture();
+    const isCurrent = () => stillCurrent() && auth.currentUser === user;
+    setLoading(true);
     try {
-      await updateDocument('users', user.uid, { currentBusinessId: newBizId });
-      setProfile((prev) => (prev ? { ...prev, currentBusinessId: newBizId } : null));
+      const freshBiz = await getDocument<Business>('businesses', newBizId);
+      if (!isCurrent() || !freshBiz) return;
+      const owned = freshBiz.ownerId === user.uid;
+      const member = owned ? null : await getActiveMember(newBizId, user.uid);
+      if (!isCurrent() || (!owned && !member)) return;
 
-      // Find in local loaded businesses
-      const item = userBusinesses.find((b) => b.business.id === newBizId);
-      if (item) {
-        setBusiness(item.business);
-        setActiveBusinessRole(item.role);
-        setActivePermissions(item.permissions);
-      } else {
-        const freshBiz = await getDocument<Business>('businesses', newBizId);
-        if (freshBiz) {
-          const isOwned = freshBiz.ownerId === user.uid;
-          const role: BusinessRole = isOwned ? 'owner' : 'custom';
-          const perms = isOwned ? OWNER_PERMISSIONS : getDefaultPermissionsForRole(role);
-          setBusiness(freshBiz);
-          setActiveBusinessRole(role);
-          setActivePermissions(perms);
-        }
-      }
+      await updateDocument('users', user.uid, { currentBusinessId: newBizId });
+      if (!isCurrent()) return;
+      setProfile((prev) => (prev ? { ...prev, currentBusinessId: newBizId } : null));
+      selectBusiness(freshBiz);
+      setActiveBusinessRole(owned ? 'owner' : null);
+      setActivePermissions(owned ? OWNER_PERMISSIONS : null);
     } catch (e) {
       console.error('Error switching active business:', e);
+    } finally {
+      if (isCurrent()) {
+        switching.current = false;
+        setLoading(false);
+      }
     }
   };
 
   const updateBusinessIndustry = async (industry: string) => {
-    if (!profile?.currentBusinessId) return;
-    await updateDocument('businesses', profile.currentBusinessId, { industry });
-    setBusiness((prev) => (prev ? { ...prev, industry } : null));
+    if (!business || !activeBusinessRole) return;
+    const isCurrent = requests.capture();
+    await updateDocument('businesses', business.id, { industry });
+    if (isCurrent()) setBusiness((prev) => (prev?.id === business.id ? { ...prev, industry } : prev));
   };
 
   const createNewBusiness = async (data: NewBusinessInput): Promise<string> => {
     if (!user) throw new Error('Not authenticated');
+    const isCurrent = requests.capture();
 
     const newBusinessData = {
       name: data.name,
@@ -441,6 +507,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     };
 
     const newBusinessId = await addDocument('businesses', newBusinessData);
+    if (!isCurrent()) throw new Error('Workspace session changed.');
 
     // 1. Provision owner member document
     await setDoc(doc(db, `businesses/${newBusinessId}/members`, user.uid), {
@@ -461,6 +528,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     );
 
     if (isClinicIndustry) {
+      if (!isCurrent()) throw new Error('Workspace session changed.');
       await setDoc(doc(db, `businesses/${newBusinessId}/clinic_settings`, 'general'), {
         clinicName: data.name,
         doctorInCharge: profile?.name || user.displayName || '',
@@ -482,11 +550,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const currentBusinesses = profile?.businesses || [];
     const updatedBusinesses = [...currentBusinesses, { businessId: newBusinessId, role: 'owner' as const }];
 
+    if (!isCurrent()) throw new Error('Workspace session changed.');
     await updateDocument('users', user.uid, {
       currentBusinessId: newBusinessId,
       businesses: updatedBusinesses
     });
 
+    if (!isCurrent()) throw new Error('Workspace session changed.');
     const createdBiz = { id: newBusinessId, ...newBusinessData } as Business;
 
     setProfile((prev) =>
@@ -499,7 +569,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         : null
     );
 
-    setBusiness(createdBiz);
+    selectBusiness(createdBiz);
     setActiveBusinessRole('owner');
     setActivePermissions(OWNER_PERMISSIONS);
     setUserBusinesses((prev) => [
@@ -511,9 +581,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const isClinic = useMemo(() => {
+    if (!activeBusinessRole) return false;
     const ind = (business?.industry || '').toLowerCase().trim();
     return ind === 'clinic' || ind === 'hospital' || ind === 'healthcare' || ind === 'polyclinic';
-  }, [business?.industry]);
+  }, [activeBusinessRole, business?.industry]);
 
   const isPremium = useMemo(() => {
     if (!profile) return false;
@@ -521,8 +592,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, [profile?.plan, profile?.trialExpiresAt]);
 
   const isOwner = useMemo(() => {
-    return activeBusinessRole === 'owner' || (business?.ownerId != null && business.ownerId === user?.uid);
-  }, [activeBusinessRole, business?.ownerId, user?.uid]);
+    return business?.ownerId != null && business.ownerId === user?.uid;
+  }, [business?.ownerId, user?.uid]);
 
   const canManageTeam = useMemo(() => {
     return isOwner; // Only owner can manage team
@@ -540,9 +611,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       value={{
         user,
         profile,
-        business,
+        business: activeBusinessRole ? business : null,
         loading,
-        businessId: business?.id || profile?.currentBusinessId || null,
+        businessId: activeBusinessRole ? business?.id ?? null : null,
         activeBusinessRole,
         activePermissions,
         isOwner,

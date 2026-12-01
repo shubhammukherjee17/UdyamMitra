@@ -2,8 +2,8 @@ import { db } from "./config";
 import { 
   collection, 
   doc, 
-  getDoc, 
-  getDocs, 
+  getDocFromServer,
+  getDocsFromServer,
   addDoc, 
   setDoc, 
   updateDoc, 
@@ -18,7 +18,7 @@ import {
 
 export const getDocument = async <T = DocumentData>(path: string, id: string): Promise<T | null> => {
   const docRef = doc(db, path, id);
-  const docSnap = await getDoc(docRef);
+  const docSnap = await getDocFromServer(docRef);
   if (docSnap.exists()) {
     return { id: docSnap.id, ...docSnap.data() } as T;
   }
@@ -30,7 +30,7 @@ export const getCollection = async <T = DocumentData>(
   constraints: QueryConstraint[] = []
 ): Promise<T[]> => {
   const q = query(collection(db, path), ...constraints);
-  const querySnapshot = await getDocs(q);
+  const querySnapshot = await getDocsFromServer(q);
   return querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }) as T);
 };
 

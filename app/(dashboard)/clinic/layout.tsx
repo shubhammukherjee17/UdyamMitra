@@ -1,11 +1,18 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import { Stethoscope, ShieldAlert, ArrowRight, Settings } from 'lucide-react';
+import { useClinicStore } from '@/store/useClinicStore';
+import { Stethoscope, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
 export default function ClinicLayout({ children }: { children: React.ReactNode }) {
   const { isClinic, business, updateBusinessIndustry, loading } = useAuth();
+  const fetchClinicData = useClinicStore((state) => state.fetchClinicData);
+
+  useEffect(() => {
+    if (isClinic) void fetchClinicData();
+  }, [isClinic, fetchClinicData]);
 
   if (loading) {
     return (

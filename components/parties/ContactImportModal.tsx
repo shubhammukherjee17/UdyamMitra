@@ -1,5 +1,7 @@
 'use client';
 
+import { workspaceRevision } from '@/lib/workspace/revision';
+
 import React, { useState, useRef, useMemo } from 'react';
 import {
   X,
@@ -263,6 +265,7 @@ export function ContactImportModal({
 
   // Submit and batch import into useMasterDataStore
   const handleExecuteImport = async () => {
+    const isCurrent = workspaceRevision.capture();
     const toImport = draftContacts.filter(c => c.selected && c.name.trim());
     if (toImport.length === 0) return;
 
@@ -272,6 +275,7 @@ export function ContactImportModal({
     try {
       let imported = 0;
       for (const contact of toImport) {
+        if (!isCurrent()) return;
         await addParty({
           type: contact.type,
           name: contact.name.trim(),
@@ -285,6 +289,7 @@ export function ContactImportModal({
         imported++;
       }
 
+      if (!isCurrent()) return;
       onImportSuccess(imported);
       onClose();
       // Reset state

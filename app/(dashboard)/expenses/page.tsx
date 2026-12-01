@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from 'react';
 import { useExpenseStore } from '@/store/useExpenseStore';
-import { useAuth } from '@/hooks/useAuth';
 import NumberFlow from '@number-flow/react';
 import { Plus, Search, Eye, IndianRupee, Trash2, X, Save } from 'lucide-react';
 import { format } from 'date-fns';
@@ -22,17 +21,16 @@ type ExpenseFormData = {
 };
 
 export default function ExpensesPage() {
-  const { businessId } = useAuth();
-  const { expenses, categories, isLoading, setBusinessId, addExpense, deleteExpense, clearAllExpenses } = useExpenseStore();
-  const { items, setBusinessId: setMasterBusinessId } = useMasterDataStore();
+  const addNotification = useNotificationStore((state) => state.addNotification);
+  const { expenses, categories, isLoading, fetchData, addExpense, deleteExpense, clearAllExpenses } = useExpenseStore();
+  const { items } = useMasterDataStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [isSlideOverOpen, setIsSlideOverOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    setBusinessId(businessId);
-    setMasterBusinessId(businessId);
-  }, [businessId, setBusinessId, setMasterBusinessId]);
+    void fetchData(true);
+  }, [fetchData]);
 
   const filteredExpenses = expenses.filter(e => 
     e.categoryName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -101,12 +99,12 @@ export default function ExpensesPage() {
         lostItemName: data.isInventoryLoss ? items.find(i => i.id === data.lostItemId)?.name : undefined,
         lostQuantity: data.isInventoryLoss ? data.lostQuantity : undefined,
       });
-      useNotificationStore.getState().addNotification('Expense added successfully', 'success');
+      addNotification('Expense added successfully', 'success');
       reset();
       setIsSlideOverOpen(false);
     } catch (error) {
       console.error(error);
-      useNotificationStore.getState().addNotification('Failed to add expense', 'error');
+      addNotification('Failed to add expense', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -116,9 +114,9 @@ export default function ExpensesPage() {
     if (confirm("Are you sure you want to delete this expense?")) {
       try {
         await deleteExpense(id);
-        useNotificationStore.getState().addNotification('Expense deleted', 'success');
+        addNotification('Expense deleted', 'success');
       } catch (error) {
-        useNotificationStore.getState().addNotification('Failed to delete expense', 'error');
+        addNotification('Failed to delete expense', 'error');
       }
     }
   };
@@ -129,10 +127,10 @@ export default function ExpensesPage() {
       setIsSubmitting(true);
       try {
         await clearAllExpenses();
-        useNotificationStore.getState().addNotification('All expenses removed successfully', 'success');
+        addNotification('All expenses removed successfully', 'success');
       } catch (error) {
         console.error(error);
-        useNotificationStore.getState().addNotification('Failed to remove all expenses', 'error');
+        addNotification('Failed to remove all expenses', 'error');
       } finally {
         setIsSubmitting(false);
       }
@@ -382,7 +380,7 @@ export default function ExpensesPage() {
                         if (file) {
                           const reader = new FileReader();
                           reader.onloadend = () => {
-                            useNotificationStore.getState().addNotification('Receipt image attached successfully', 'success');
+                            addNotification('Receipt image attached successfully', 'success');
                           };
                           reader.readAsDataURL(file);
                         }

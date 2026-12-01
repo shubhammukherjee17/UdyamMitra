@@ -2,15 +2,17 @@ import { create } from 'zustand';
 import { Expense, ExpenseCategory } from '@/types';
 import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { createRevision, workspaceRevision } from '@/lib/workspace/revision';
 
 interface ExpenseState {
   expenses: Expense[];
   categories: ExpenseCategory[];
   isLoading: boolean;
   businessId: string | null;
+  canEditCategories: boolean;
 
-  setBusinessId: (id: string | null) => void;
-  fetchData: () => Promise<void>;
+  setBusinessId: (id: string | null, canEditCategories?: boolean) => void;
+  fetchData: (initializeCategories?: boolean) => Promise<void>;
 
   addExpense: (expense: Omit<Expense, 'id' | 'createdAt'>) => Promise<string>;
   updateExpense: (id: string, updates: Partial<Expense>) => Promise<void>;
@@ -20,26 +22,25 @@ interface ExpenseState {
   addCategory: (category: Omit<ExpenseCategory, 'id'>) => Promise<string>;
 }
 
+const expenseFetch = createRevision();
+
 export const useExpenseStore = create<ExpenseState>((set, get) => ({
   expenses: [],
   categories: [],
   isLoading: false,
   businessId: null,
+  canEditCategories: false,
 
-  setBusinessId: (id) => {
-    set({ businessId: id });
-    if (id) {
-      get().fetchData();
-    } else {
-      set({ expenses: [], categories: [] });
-    }
+  setBusinessId: (id, canEditCategories = false) => {
+    expenseFetch.invalidate();
+    set({ businessId: id, expenses: [], categories: [], isLoading: Boolean(id), canEditCategories });
   },
 
-  fetchData: async () => {
-    const { businessId } = get();
+  fetchData: async (initializeCategories = false) => {
+    const { businessId, canEditCategories } = get();
     if (!businessId) return;
-
-    if (get().isLoading) return;
+    expenseFetch.invalidate();
+    const isCurrent = expenseFetch.capture();
 
     set({ isLoading: true });
     try {
@@ -47,6 +48,7 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
         getCollection<Expense>(`businesses/${businessId}/expenses`),
         getCollection<ExpenseCategory>(`businesses/${businessId}/expenseCategories`)
       ]);
+      if (!isCurrent()) return;
 
       const uniqueNames = new Set<string>();
       const duplicateIds: string[] = [];
@@ -63,10 +65,6 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
       });
 
       // Async cleanup of duplicates
-      duplicateIds.forEach(id => {
-        deleteDocument(`businesses/${businessId}/expenseCategories`, id).catch(console.error);
-      });
-
       const defaultCategories = [
         { name: 'Rent', type: 'indirect' as const },
         { name: 'Utilities', type: 'indirect' as const },
@@ -76,25 +74,33 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
         { name: 'Inventory Loss', type: 'direct' as const }
       ];
 
-      for (const defCat of defaultCategories) {
-        if (!uniqueNames.has(defCat.name.toLowerCase())) {
-          const docId = await addDocument(`businesses/${businessId}/expenseCategories`, defCat);
-          validCategories.push({ id: docId, ...defCat } as ExpenseCategory);
-          uniqueNames.add(defCat.name.toLowerCase());
+      if (initializeCategories && canEditCategories) {
+        duplicateIds.forEach(id => {
+          deleteDocument(`businesses/${businessId}/expenseCategories`, id).catch(console.error);
+        });
+        for (const defCat of defaultCategories) {
+          if (!isCurrent()) return;
+          if (!uniqueNames.has(defCat.name.toLowerCase())) {
+            const docId = await addDocument(`businesses/${businessId}/expenseCategories`, defCat);
+            validCategories.push({ id: docId, ...defCat } as ExpenseCategory);
+            uniqueNames.add(defCat.name.toLowerCase());
+          }
         }
       }
 
       validCategories.sort((a, b) => a.name.localeCompare(b.name));
       expensesData.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-      set({ expenses: expensesData, categories: validCategories, isLoading: false });
+      if (isCurrent()) set({ expenses: expensesData, categories: validCategories, isLoading: false });
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Error fetching expense data:", error);
       set({ isLoading: false });
     }
   },
 
   addExpense: async (data) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, expenses } = get();
     if (!businessId) throw new Error("No business selected");
 
@@ -116,22 +122,24 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
     const docId = await addDocument(`businesses/${businessId}/expenses`, newExpenseData);
 
     const newExpense = { id: docId, ...newExpenseData } as Expense;
-    set({ expenses: [newExpense, ...expenses] });
+    if (isCurrent()) set({ expenses: [newExpense, ...expenses] });
     return docId;
   },
 
   updateExpense: async (id, updates) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, expenses } = get();
     if (!businessId) throw new Error("No business selected");
 
     await updateDocument(`businesses/${businessId}/expenses`, id, updates);
 
-    set({
+    if (isCurrent()) set({
       expenses: expenses.map(e => e.id === id ? { ...e, ...updates } : e)
     });
   },
 
   deleteExpense: async (id) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, expenses } = get();
     if (!businessId) throw new Error("No business selected");
     const expenseToDelete = expenses.find(e => e.id === id);
@@ -148,18 +156,20 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
 
     await deleteDocument(`businesses/${businessId}/expenses`, id);
 
-    set({
+    if (isCurrent()) set({
       expenses: expenses.filter(e => e.id !== id)
     });
   },
 
   clearAllExpenses: async () => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, expenses } = get();
     if (!businessId) throw new Error("No business selected");
 
     const items = useMasterDataStore.getState().items;
 
     for (const exp of expenses) {
+      if (!isCurrent()) return;
       if (exp.isInventoryLoss && exp.lostItemId && exp.lostQuantity) {
         const targetItem = items.find(i => i.id === exp.lostItemId);
         if (targetItem) {
@@ -170,17 +180,18 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
       await deleteDocument(`businesses/${businessId}/expenses`, exp.id);
     }
 
-    set({ expenses: [] });
+    if (isCurrent()) set({ expenses: [] });
   },
 
   addCategory: async (data) => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId, categories } = get();
     if (!businessId) throw new Error("No business selected");
 
     const docId = await addDocument(`businesses/${businessId}/expenseCategories`, data);
 
     const newCat = { id: docId, ...data } as ExpenseCategory;
-    set({ categories: [...categories, newCat] });
+    if (isCurrent()) set({ categories: [...categories, newCat] });
     return docId;
   }
 }));

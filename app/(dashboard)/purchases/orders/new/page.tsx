@@ -1,11 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
-import { useAuth } from '@/hooks/useAuth';
 import { Transaction, TransactionItem } from '@/types';
 import { ArrowLeft, Plus, Trash2, Save, Send } from 'lucide-react';
 import { format } from 'date-fns';
@@ -24,15 +23,11 @@ type POFormData = {
 };
 
 export default function NewPurchaseOrderPage() {
+  const addNotification = useNotificationStore((state) => state.addNotification);
   const router = useRouter();
-  const { parties, items: inventoryItems, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
+  const { parties, items: inventoryItems } = useMasterDataStore();
   const { addTransaction } = useTransactionStore();
-  const { businessId } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    setBusinessIdMaster(businessId);
-  }, [businessId, setBusinessIdMaster]);
 
   // We show vendors for purchase orders
   const vendors = parties.filter(p => p.type === 'vendor');
@@ -78,7 +73,7 @@ export default function NewPurchaseOrderPage() {
 
   const onSubmit = async (data: POFormData) => {
     if (data.items.length === 0 || !data.items[0].itemId) {
-      useNotificationStore.getState().addNotification("Please add at least one item", 'warning');
+      addNotification("Please add at least one item", 'warning');
       return;
     }
 
@@ -122,11 +117,11 @@ export default function NewPurchaseOrderPage() {
       };
 
       await addTransaction(transactionData);
-      useNotificationStore.getState().addNotification("Purchase Order created successfully.", 'success');
+      addNotification("Purchase Order created successfully.", 'success');
       router.push('/purchases/orders');
     } catch (error) {
       console.error("Error saving PO:", error);
-      useNotificationStore.getState().addNotification("Failed to save Purchase Order.", 'error');
+      addNotification("Failed to save Purchase Order.", 'error');
       setIsSubmitting(false);
     }
   };

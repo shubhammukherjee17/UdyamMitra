@@ -7,7 +7,7 @@ import { useMasterDataStore } from './useMasterDataStore';
 
 interface TransactionAccess {
   businessId: string;
-  scope: TransactionReadScope;
+  scope: TransactionReadScope | null;
 }
 
 interface TransactionState {
@@ -43,13 +43,13 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
   setAccess: (access) => {
     if (get().access === access) return;
-    set({ access, transactions: [], isLoading: Boolean(access) });
-    if (access) void get().fetchTransactions();
+    set({ access, transactions: [], isLoading: Boolean(access?.scope) });
+    if (access?.scope) void get().fetchTransactions();
   },
 
   fetchTransactions: async () => {
     const { access } = get();
-    if (!access) return;
+    if (!access?.scope) return;
 
     set({ isLoading: true });
     try {
@@ -69,7 +69,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
   addTransaction: async (data) => {
     const { access } = get();
-    if (!access) throw new Error("No transaction access");
+    if (!access?.scope) throw new Error("No transaction access");
     const { businessId } = access;
 
     // Determine status from amount paid
@@ -87,6 +87,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     if (data.type === 'sale_invoice') {
       const masterStore = useMasterDataStore.getState();
       for (const item of data.items) {
+        if (get().access !== access) break;
         try {
           await masterStore.adjustStock(
             item.itemId,
@@ -102,6 +103,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     } else if (data.type === 'purchase_invoice' && status !== 'draft') {
       const masterStore = useMasterDataStore.getState();
       for (const item of data.items) {
+        if (get().access !== access) break;
         try {
           // If items don't exist yet, we only increment existing items via their ID.
           // Walk-in custom items won't trigger stock tracking unless added to master previously.
@@ -129,7 +131,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
   updateTransaction: async (id, updates) => {
     const { access, transactions } = get();
-    if (!access) throw new Error("No transaction access");
+    if (!access?.scope) throw new Error("No transaction access");
 
     const existing = transactions.find(t => t.id === id);
     if (!existing) throw new Error("Transaction not found");
@@ -159,7 +161,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
   deleteTransaction: async (id) => {
     const { access } = get();
-    if (!access) throw new Error("No transaction access");
+    if (!access?.scope) throw new Error("No transaction access");
 
     await deleteDocument(`businesses/${access.businessId}/transactions`, id);
 
@@ -169,7 +171,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   },
 
   convertPoToInvoice: async (poId) => {
-    const { transactions, addTransaction, updateTransaction } = get();
+    const { access, transactions, addTransaction, updateTransaction } = get();
     const po = transactions.find(t => t.id === poId);
     
     if (!po) throw new Error("Purchase Order not found");
@@ -196,6 +198,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
     // Add the new invoice
     const newInvoiceId = await addTransaction(newInvoiceData);
+    if (get().access !== access) return newInvoiceId;
 
     // Update PO status
     await updateTransaction(poId, { status: 'fully_billed' });

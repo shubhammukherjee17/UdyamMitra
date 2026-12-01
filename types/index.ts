@@ -169,11 +169,18 @@ export interface ReportSnapshotData {
 export interface ReportSnapshot {
   id: string;
   businessId: string;
-  type: 'pnl' | 'gst' | 'stock' | 'outstanding' | 'dead_stock' | 'sales_party' | 'sales_item';
+  type: 'pnl' | 'balance_sheet' | 'cash_flow' | 'gst' | 'sales_register' | 'purchase_register'
+    | 'party_ledger' | 'receivables_aging' | 'payables_aging' | 'day_book' | 'expense_category'
+    | 'tax_summary' | 'stock' | 'outstanding' | 'dead_stock' | 'sales_party' | 'sales_item';
   name: string;
   dateRange: { start: string; end: string };
   filters: { partyId?: string; itemId?: string };
   data: ReportSnapshotData; // The calculated totals and table rows at the time of saving
   createdAt: string;
   createdBy: string;
+  shareId?: string;
 }
+
+export type ReportSnapshotViewData = Pick<
+  ReportSnapshot, 'name' | 'type' | 'createdAt' | 'dateRange' | 'filters' | 'data'
+>;

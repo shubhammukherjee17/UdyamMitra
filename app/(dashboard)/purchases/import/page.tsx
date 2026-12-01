@@ -1,5 +1,7 @@
 'use client';
 
+import { workspaceRevision } from '@/lib/workspace/revision';
+
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
@@ -37,6 +39,7 @@ export default function AIImportPurchasesPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const isCurrent = workspaceRevision.capture();
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -66,12 +69,12 @@ export default function AIImportPurchasesPage() {
     const reader = new FileReader();
     reader.onload = async (event) => {
       const base64Str = event.target?.result as string;
-      await processWithAI(base64Str);
+      if (isCurrent()) await processWithAI(base64Str, isCurrent);
     };
     reader.readAsDataURL(file);
   };
 
-  const processWithAI = async (fileBase64: string) => {
+  const processWithAI = async (fileBase64: string, isCurrent: () => boolean) => {
     setIsProcessing(true);
     addNotification("Analyzing receipt with AI...", "info");
 
@@ -90,7 +93,7 @@ export default function AIImportPurchasesPage() {
       const parsedData = parseSafeJSON<ScannedInvoice>(data.result);
 
       // Convert AI output to Draft Invoice
-      await createDraftInvoice(parsedData);
+      if (isCurrent()) await createDraftInvoice(parsedData, isCurrent);
 
     } catch (error: unknown) {
       const errorMsg = error instanceof Error ? error.message : String(error);
@@ -103,7 +106,7 @@ export default function AIImportPurchasesPage() {
     }
   };
 
-  const createDraftInvoice = async (aiData: ScannedInvoice) => {
+  const createDraftInvoice = async (aiData: ScannedInvoice, isCurrent: () => boolean) => {
     try {
       // 1. Try to match vendor by name, otherwise default to a 'walk-in' / unknown
       const vendorName = aiData.vendorName || "Unknown Vendor";
@@ -151,6 +154,7 @@ export default function AIImportPurchasesPage() {
       };
 
       const docId = await addTransaction(draftInvoice);
+      if (!isCurrent()) return;
       
       addNotification("Draft created! Please verify details.", "success");
       router.push(`/purchases/new?editId=${docId}`);

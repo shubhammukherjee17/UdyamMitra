@@ -1,5 +1,7 @@
 'use client';
 
+import { workspaceRevision } from '@/lib/workspace/revision';
+
 import { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -48,6 +50,7 @@ export default function RecordPaymentPage() {
   }, [isLoading, invoice, balanceDue, reset, router, invoiceId, addNotification]);
 
   const onSubmit = async (data: PaymentFormData) => {
+    const isCurrent = workspaceRevision.capture();
     if (!invoice) return;
 
     if (data.amount <= 0) {
@@ -70,6 +73,7 @@ export default function RecordPaymentPage() {
         status: newStatus
       });
 
+      if (!isCurrent()) return;
       // 2. Add a new payment_in transaction on the date of payment (today)
       const { addTransaction } = useTransactionStore.getState();
       await addTransaction({
@@ -90,6 +94,7 @@ export default function RecordPaymentPage() {
         linkedInvoiceId: invoice.id
       });
 
+      if (!isCurrent()) return;
       addNotification('Payment recorded successfully.', 'success');
       router.push(`/sales/${invoiceId}`);
     } catch (e) {

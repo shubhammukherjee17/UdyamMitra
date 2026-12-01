@@ -1,10 +1,11 @@
 'use client';
+
+import { workspaceRevision } from '@/lib/workspace/revision';
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
-import { useAuth } from '@/hooks/useAuth';
 import { Transaction, TransactionItem } from '@/types';
 import { ArrowLeft, Plus, Trash2, Save, Sparkles, Loader2, ImagePlus } from 'lucide-react';
 import { format } from 'date-fns';
@@ -32,20 +33,16 @@ interface ScannedItem {
 }
 
 export default function NewPurchasePage() {
+  const addNotification = useNotificationStore((state) => state.addNotification);
   const router = useRouter();
   const searchParams = useSearchParams();
   const fromPoId = searchParams.get('fromPo');
   const editId = searchParams.get('editId');
 
-  const { parties, items: inventoryItems, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
+  const { parties, items: inventoryItems } = useMasterDataStore();
   const { transactions, addTransaction, updateTransaction } = useTransactionStore();
-  const { businessId } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
-
-  useEffect(() => {
-    setBusinessIdMaster(businessId);
-  }, [businessId, setBusinessIdMaster]);
 
   // We show vendors for purchases
   const vendors = parties.filter(p => p.type === 'vendor');
@@ -140,14 +137,14 @@ export default function NewPurchasePage() {
           });
           
           if (res.status === 403) {
-            useNotificationStore.getState().addNotification("⚠️ API Error! Please ensure 'NVIDIA_API_KEY' is configured in your .env file and restart the server.", 'error');
+            addNotification("⚠️ API Error! Please ensure 'NVIDIA_API_KEY' is configured in your .env file and restart the server.", 'error');
             setIsScanning(false);
             return;
           }
 
           const data = await res.json();
           if (!res.ok) {
-            useNotificationStore.getState().addNotification(data.error || "Failed to scan receipt intelligently.", 'error');
+            addNotification(data.error || "Failed to scan receipt intelligently.", 'error');
             setIsScanning(false);
             return;
           }
@@ -175,13 +172,13 @@ export default function NewPurchasePage() {
                 netAmount: 0
               })));
             }
-            useNotificationStore.getState().addNotification("Receipt scanned intelligently!", "success");
+            addNotification("Receipt scanned intelligently!", "success");
           }
           setIsScanning(false);
         } catch (err: unknown) {
           const errorMsg = err instanceof Error ? err.message : String(err);
           console.error(errorMsg);
-          useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
+          addNotification("Failed to scan receipt intelligently.", 'error');
           setIsScanning(false);
         }
       };
@@ -189,14 +186,15 @@ export default function NewPurchasePage() {
     } catch (e: unknown) {
       const errorMsg = e instanceof Error ? e.message : String(e);
       console.warn("Read file error:", errorMsg);
-      useNotificationStore.getState().addNotification("Failed to scan receipt intelligently.", 'error');
+      addNotification("Failed to scan receipt intelligently.", 'error');
       setIsScanning(false);
     }
   };
 
   const onSubmit = async (data: InvoiceFormData) => {
+    const isCurrent = workspaceRevision.capture();
     if (data.items.length === 0 || !data.items[0].itemId) {
-      useNotificationStore.getState().addNotification("Please add at least one item", 'warning');
+      addNotification("Please add at least one item", 'warning');
       return;
     }
 
@@ -243,6 +241,7 @@ export default function NewPurchasePage() {
         await updateTransaction(editId, transactionData);
       } else {
         const newBillId = await addTransaction(transactionData);
+        if (!isCurrent()) return;
 
         // If we converted from a PO, update the original PO status
         if (fromPoId) {
@@ -253,11 +252,12 @@ export default function NewPurchasePage() {
       }
 
       // OPTIONAL TODO: trigger stock updates here using a Firebase Edge function or batch writes.
-      useNotificationStore.getState().addNotification('Purchase Bill saved successfully!', 'success');
+      if (!isCurrent()) return;
+      addNotification('Purchase Bill saved successfully!', 'success');
       router.push('/purchases');
     } catch (error) {
       console.error("Error saving bill:", error);
-      useNotificationStore.getState().addNotification("Failed to save purchase bill.", 'error');
+      addNotification("Failed to save purchase bill.", 'error');
       setIsSubmitting(false);
     }
   };

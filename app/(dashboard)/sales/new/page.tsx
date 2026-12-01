@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
-import { useAuth } from '@/hooks/useAuth';
 import { Transaction, TransactionItem } from '@/types';
 import { ArrowLeft, Plus, Trash2, Save } from 'lucide-react';
 import { format } from 'date-fns';
@@ -25,17 +24,13 @@ type InvoiceFormData = {
 };
 
 export default function NewSalePage() {
+  const addNotification = useNotificationStore((state) => state.addNotification);
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get('editId');
-  const { parties, items: inventoryItems, setBusinessId: setBusinessIdMaster } = useMasterDataStore();
+  const { parties, items: inventoryItems } = useMasterDataStore();
   const { transactions, addTransaction, updateTransaction } = useTransactionStore();
-  const { businessId } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    setBusinessIdMaster(businessId);
-  }, [businessId, setBusinessIdMaster]);
 
   const customers = parties.filter(p => p.type === 'customer');
 
@@ -102,7 +97,7 @@ export default function NewSalePage() {
 
   const onSubmit = async (data: InvoiceFormData) => {
     if (data.items.length === 0 || !data.items[0].itemId) {
-      useNotificationStore.getState().addNotification("Please add at least one item", 'warning');
+      addNotification("Please add at least one item", 'warning');
       return;
     }
 
@@ -116,7 +111,7 @@ export default function NewSalePage() {
       const newReceivable = currentReceivable + grandTotal - (data.amountPaid || 0);
 
       if (newReceivable > selectedParty.creditLimit) {
-        useNotificationStore.getState().addNotification(`Cannot create invoice. Credit limit of ₹${selectedParty.creditLimit} will be exceeded.\nCurrent Owed: ₹${currentReceivable.toLocaleString('en-IN', { maximumFractionDigits: 2 })}\nNew Invoice: ₹${grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, 'error');
+        addNotification(`Cannot create invoice. Credit limit of ₹${selectedParty.creditLimit} will be exceeded.\nCurrent Owed: ₹${currentReceivable.toLocaleString('en-IN', { maximumFractionDigits: 2 })}\nNew Invoice: ₹${grandTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, 'error');
         return;
       }
     }
@@ -167,16 +162,16 @@ export default function NewSalePage() {
 
       if (editId) {
         await updateTransaction(editId, transactionData);
-        useNotificationStore.getState().addNotification('Invoice updated successfully.', 'success');
+        addNotification('Invoice updated successfully.', 'success');
       } else {
         await addTransaction(transactionData);
-        useNotificationStore.getState().addNotification('Invoice created successfully.', 'success');
+        addNotification('Invoice created successfully.', 'success');
       }
       router.push('/sales');
     } catch (error) {
       console.error("Error saving invoice:", error);
       const errorMessage = error instanceof Error ? error.message : "Failed to save invoice.";
-      useNotificationStore.getState().addNotification(errorMessage, 'error');
+      addNotification(errorMessage, 'error');
       setIsSubmitting(false);
     }
   };

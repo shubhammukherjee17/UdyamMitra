@@ -22,6 +22,32 @@ The rules suite uses the demo project `demo-udyammitra-rbac-test` and requires a
 
 The emulator suite checks team roster permissions, owner protection, revocation, direct `sales` permissions, and cross-business and clinic isolation. It also tests the application's shared `transactions` collection with owner, sales-only, purchases-only, read-only, and revoked roles. The tests use the same transaction type groups as the app's Firestore queries and cover all six supported types.
 
+### Report snapshot checks
+
+The [report-sharing suite](tests/firestore-rules/report-sharing.test.mjs) checks private document reads and scoped lists, owner-only publishing, anonymous access by active link, and atomic revocation and deletion.
+
+1. Save a snapshot in **Reports**. Open **Saved Reports** and verify the snapshot is private. A user with report access can open it there.
+2. As the owner, enable and copy a public link. Open it in a signed-out browser. A legacy URL that uses the private snapshot ID should show **Report Not Found**.
+3. Revoke the link and reload it in the signed-out browser. The private snapshot should still open for authorized users. Enable sharing again and check that the old URL stays unavailable.
+4. Delete the shared snapshot. Verify that the new public URL and the private snapshot both become unavailable.
+
+### Workspace isolation checks
+
+1. Open a workspace with distinct invoices, contacts, and reports. Hold its reads in the test browser until after switching to a second workspace.
+2. Release the first workspace's responses. Verify that the dashboard, lists, and search still show data from the second workspace only.
+3. Sign out and sign in as a different test user in the same tab. Check Sales, search, and Clinic for that user's records.
+4. In a separate session, revoke a staff member while they have a list open. Verify the list is removed, search omits the old data, and the staff member cannot reopen the restricted route.
+
+### Firestore rules releases
+
+When a checkpoint changes rules, run `npm run test:rules` and review the diff in [firestore.rules](firestore.rules). Publish that file in the Firebase Console under **Firestore Database → Rules**, or deploy it with the Firebase CLI after signing in and confirming the target project and any edits made in the console.
+
+```bash
+firebase deploy --only firestore:rules --project PROJECT_ID
+```
+
+[Firebase rules deployment guide](https://firebase.google.com/docs/rules/manage-deploy)
+
 ---
 
 ## 2. Manual QA Verification Checklist

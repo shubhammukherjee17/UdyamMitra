@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useBankStore } from '@/store/useBankStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
@@ -19,10 +19,11 @@ type FintechTab = 'accounts' | 'credit_score' | 'loans' | 'invoice_discounting' 
 
 export default function BankingPage() {
   const { businessId, profile } = useAuth();
-  const { accounts, isLoading: accountsLoading, setBusinessId, deleteAccount } = useBankStore();
+  const { accounts, isLoading: accountsLoading, deleteAccount } = useBankStore();
   const { transactions } = useTransactionStore();
   const { parties } = useMasterDataStore();
-  const { expenses } = useExpenseStore();
+  const { expenses, fetchData: fetchExpenses } = useExpenseStore();
+  useEffect(() => { void fetchExpenses(); }, [fetchExpenses]);
   const { addNotification } = useNotificationStore();
   const router = useRouter();
 
@@ -46,12 +47,6 @@ export default function BankingPage() {
 
   // Invoice Discounting State
   const [discountingInvoiceId, setDiscountingInvoiceId] = useState<string>('');
-
-  useEffect(() => {
-    if (businessId) {
-      setBusinessId(businessId);
-    }
-  }, [businessId, setBusinessId]);
 
   const handleDelete = async (id: string, name: string) => {
     if (confirm(`Are you sure you want to delete account: ${name}?`)) {

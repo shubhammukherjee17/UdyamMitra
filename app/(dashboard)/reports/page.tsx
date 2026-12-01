@@ -20,32 +20,17 @@ import Link from 'next/link';
 import { format, parseISO, startOfMonth, endOfMonth, differenceInDays } from 'date-fns';
 import { downloadPDF, downloadCSV, downloadXLSX, downloadJSON, ExportColumn } from '@/utils/export';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
+import type { ReportSnapshot } from '@/types';
 
-type ReportTab =
-  | 'pnl'
-  | 'balance_sheet'
-  | 'cash_flow'
-  | 'gst'
-  | 'sales_register'
-  | 'purchase_register'
-  | 'party_ledger'
-  | 'receivables_aging'
-  | 'payables_aging'
-  | 'day_book'
-  | 'expense_category'
-  | 'tax_summary'
-  | 'stock'
-  | 'dead_stock'
-  | 'sales_party'
-  | 'sales_item';
+type ReportTab = Exclude<ReportSnapshot['type'], 'outstanding'>;
 
 export default function ReportsPage() {
-  const { profile } = useAuth();
+  const { profile, user, businessId } = useAuth();
   const { transactions, isLoading: txLoading } = useTransactionStore();
   const { items, parties, isLoading: itemsLoading } = useMasterDataStore();
-  const { expenses, isLoading: expLoading, setBusinessId: setExpBusinessId } = useExpenseStore();
-  const { accounts, setBusinessId: setBankBusinessId } = useBankStore();
-  const { saveSnapshot, setBusinessId: setReportBusinessId } = useReportStore();
+  const { expenses, isLoading: expLoading, fetchData: fetchExpenses } = useExpenseStore();
+  const { accounts } = useBankStore();
+  const saveSnapshot = useReportStore((state) => state.saveSnapshot);
   const { addNotification } = useNotificationStore();
 
   const [activeTab, setActiveTab] = useState<ReportTab>('pnl');
@@ -84,12 +69,8 @@ export default function ReportsPage() {
   const itemsPerPage = 12;
 
   useEffect(() => {
-    if (profile?.currentBusinessId) {
-      setExpBusinessId(profile.currentBusinessId);
-      setReportBusinessId(profile.currentBusinessId);
-      setBankBusinessId(profile.currentBusinessId);
-    }
-  }, [profile, setExpBusinessId, setReportBusinessId, setBankBusinessId]);
+    void fetchExpenses();
+  }, [fetchExpenses]);
 
   useEffect(() => {
     if (parties.length > 0 && !selectedLedgerPartyId) {
@@ -528,18 +509,18 @@ export default function ReportsPage() {
   };
 
   const handleSaveSnapshot = async () => {
-    if (!profile?.currentBusinessId) return;
+    if (!businessId || !user) return;
     try {
       await saveSnapshot({
-        businessId: profile.currentBusinessId,
-        type: activeTab as any,
+        businessId,
+        type: activeTab,
         name: `${activeTab.toUpperCase()} Report - ${format(new Date(), 'MMM dd yyyy')}`,
         dateRange: { start: appliedStartDate, end: appliedEndDate },
         filters: { partyId: appliedPartyId, itemId: appliedItemId },
         data: { sales, cogs, grossProfit, totalExpenses, operatingExpenses, totalInventoryLoss, netProfit, totalReceivables, totalPayables },
-        createdBy: profile.id
+        createdBy: user.uid
       });
-      addNotification('Report Snapshot Saved to Saved Reports!', 'success');
+      addNotification('Private snapshot saved to Saved Reports.', 'success');
     } catch {
       addNotification('Failed to save snapshot', 'error');
     }

@@ -17,6 +17,7 @@ import {
   ClinicPaymentMethod
 } from '@/types/clinic';
 import { getCollection, getDocument, setDocument, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
+import { workspaceRevision } from '@/lib/workspace/revision';
 
 // Default Blank Clinic Settings
 const defaultSettings: ClinicSettings = {
@@ -96,7 +97,7 @@ interface ClinicState {
   logAudit: (log: Omit<ClinicAuditLog, 'id' | 'timestamp'>) => void;
 }
 
-export const useClinicStore = create<ClinicState>((set, get) => ({
+const initialClinicData = {
   doctors: [],
   services: [],
   inventory: [],
@@ -109,17 +110,19 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
   stockAdjustments: [],
   auditLogs: [],
   settings: defaultSettings,
+};
+
+export const useClinicStore = create<ClinicState>((set, get) => ({
+  ...initialClinicData,
   isLoading: false,
   businessId: null,
 
   setBusinessId: (id) => {
-    set({ businessId: id });
-    if (id) {
-      get().fetchClinicData();
-    }
+    set({ ...initialClinicData, businessId: id, isLoading: Boolean(id) });
   },
 
   fetchClinicData: async () => {
+    const isCurrent = workspaceRevision.capture();
     const { businessId } = get();
     if (!businessId) return;
 
@@ -152,6 +155,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
         getCollection<ClinicAuditLog>(`businesses/${businessId}/clinic_audits`).catch(() => []),
         getDocument<ClinicSettings>(`businesses/${businessId}/clinic_settings`, 'general').catch(() => null)
       ]);
+      if (!isCurrent()) return;
 
       set({
         bills: billsData,
@@ -169,6 +173,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
         isLoading: false
       });
     } catch (err) {
+      if (!isCurrent()) return;
       console.error('Error fetching clinic data:', err);
       set({ isLoading: false });
     }

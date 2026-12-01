@@ -367,22 +367,79 @@ service cloud.firestore {
     }
 
     // ============================================================
-    // REPORT SNAPSHOTS (PUBLIC SHARING & BUSINESS ISOLATION)
+    // PRIVATE REPORT SNAPSHOTS AND REVOCABLE PUBLIC LINKS
     // ============================================================
     match /report_snapshots/{snapshotId} {
-      // Allow reading shared reports publicly (e.g. /share/report/[id]) or by business members
-      allow read: if true;
+      function linkPath(shareId) {
+        return /databases/$(database)/documents/report_share_links/$(shareId);
+      }
 
-      // Only authenticated members with reports permission can create snapshot reports
+      function linkRemoved(data) {
+        return !('shareId' in data) || !existsAfter(linkPath(data.shareId));
+      }
+
+      allow get, list: if hasPermission(resource.data.businessId, 'reports', 'view');
+
       allow create: if isAuthenticated()
-        && hasPermission(request.resource.data.businessId, 'reports', 'view');
+        && hasPermission(request.resource.data.businessId, 'reports', 'view')
+        && request.resource.data.createdBy == request.auth.uid
+        && !('shareId' in request.resource.data);
 
-      // Snapshots are immutable historical point-in-time captures
-      allow update: if false;
+      // Only sharing metadata may change. Publishing must create the matching link atomically.
+      allow update: if isBusinessOwner(resource.data.businessId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shareId'])
+        && (
+          (!('shareId' in request.resource.data) && linkRemoved(resource.data))
+          || (
+            !('shareId' in resource.data)
+            && request.resource.data.shareId is string
+            && !exists(linkPath(request.resource.data.shareId))
+            && getAfter(linkPath(request.resource.data.shareId)).data.snapshotId == snapshotId
+          )
+        );
 
-      // Only business owners can delete snapshots
-      allow delete: if isAuthenticated()
-        && isBusinessOwner(resource.data.businessId);
+      allow delete: if isBusinessOwner(resource.data.businessId) && linkRemoved(resource.data);
+    }
+
+    match /report_share_links/{shareId} {
+      function sourcePath(snapshotId) {
+        return /databases/$(database)/documents/report_snapshots/$(snapshotId);
+      }
+
+      function matchesSnapshot(data, snapshot) {
+        return data.report == {
+          'name': snapshot.name,
+          'type': snapshot.type,
+          'createdAt': snapshot.createdAt,
+          'dateRange': snapshot.dateRange,
+          'filters': {
+            'partyId': snapshot.get('filters', {}).get('partyId', 'all') == 'all' ? 'all' : 'filtered',
+            'itemId': snapshot.get('filters', {}).get('itemId', 'all') == 'all' ? 'all' : 'filtered'
+          },
+          'data': snapshot.data
+        };
+      }
+
+      function isPublishing(data, snapshotId) {
+        let before = get(sourcePath(snapshotId)).data;
+        let after = getAfter(sourcePath(snapshotId)).data;
+        return isBusinessOwner(before.businessId)
+          && before.get('shareId', '') != shareId
+          && after.shareId == shareId
+          && matchesSnapshot(data, after);
+      }
+
+      allow get: if get(sourcePath(resource.data.snapshotId)).data.shareId == shareId;
+      allow create: if request.resource.data.keys().hasOnly(['snapshotId', 'report'])
+        && request.resource.data.snapshotId is string
+        && request.resource.data.snapshotId != shareId
+        && isPublishing(request.resource.data, request.resource.data.snapshotId);
+      allow delete: if isBusinessOwner(get(sourcePath(resource.data.snapshotId)).data.businessId)
+        && (
+          !existsAfter(sourcePath(resource.data.snapshotId))
+          || getAfter(sourcePath(resource.data.snapshotId)).data.get('shareId', '') != shareId
+        );
+      allow list, update: if false;
     }
 
     // ============================================================
