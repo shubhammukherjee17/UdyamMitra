@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Transaction } from '@/types';
 import { invoicePayment } from '@/lib/sales/invoice';
-import { isPostedTransaction } from '@/lib/parties/ledger';
+import { cashMovements } from '@/lib/transactions/cashFlow';
 
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 export const paymentRequest = z.object({
@@ -31,31 +31,17 @@ export function invoiceBalanceDue(invoice: Pick<Transaction, 'grandTotal' | 'amo
   }
 }
 
-function cashPayments(
-  period: Transaction[], all: Transaction[],
-  chargeType: 'sale_invoice' | 'purchase_invoice', paymentType: 'payment_in' | 'payment_out',
-) {
-  const linked = new Map<string, number>();
-  for (const payment of all) {
-    if (payment.type === paymentType && payment.linkedInvoiceId && isPostedTransaction(payment)) {
-      linked.set(payment.linkedInvoiceId, (linked.get(payment.linkedInvoiceId) ?? 0) + Math.round(payment.grandTotal * 100));
-    }
-  }
-  return period.reduce((sum, row) => {
-    if (!isPostedTransaction(row)) return sum;
-    if (row.type === paymentType) return sum + Math.round(row.grandTotal * 100);
-    // Older invoices may have a recorded amount with no linked receipt.
-    if (row.type === chargeType) return sum + Math.max(0, Math.round((row.amountPaid ?? 0) * 100) - (linked.get(row.id) ?? 0));
-    return sum;
-  }, 0) / 100;
+function cashPayments(period: Transaction[], all: Transaction[], direction: 'inflow' | 'outflow') {
+  const ids = new Set(period.map(row => row.id));
+  return cashMovements(all).reduce((sum, row) => sum + (row.direction === direction && ids.has(row.recordId) ? row.paise : 0), 0) / 100;
 }
 
 export function salesCashReceipts(period: Transaction[], all: Transaction[]) {
-  return cashPayments(period, all, 'sale_invoice', 'payment_in');
+  return cashPayments(period, all, 'inflow');
 }
 
 export function purchaseCashPayments(period: Transaction[], all: Transaction[]) {
-  return cashPayments(period, all, 'purchase_invoice', 'payment_out');
+  return cashPayments(period, all, 'outflow');
 }
 
 export function collectionCents(amount: number) {

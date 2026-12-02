@@ -7,8 +7,6 @@ import {
   Wallet,
   ShoppingBag,
   TrendingUp,
-  Sparkles,
-  LogOut,
   Calendar,
   Filter
 } from 'lucide-react';
@@ -19,16 +17,19 @@ import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { isPostedTransaction, partyBalanceTotals } from '@/lib/parties/ledger';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useBankStore } from '@/store/useBankStore';
-import { format, isSameDay, startOfMonth, endOfMonth, isWithinInterval, subMonths } from 'date-fns';
+import { useOperationalCashFlow } from '@/hooks/useOperationalCashFlow';
+import { cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
+import { format, startOfMonth, endOfMonth, subDays, subMonths } from 'date-fns';
 
 type IncomeTimeframe = 'this_month' | 'month_select' | 'all_time';
 
 export default function DashboardPage() {
-  const { user, profile, logout } = useAuth();
+  const { user, profile } = useAuth();
   const { parties, salesAvailable, purchasesAvailable } = usePartyBalances();
   const { transactions: records } = useTransactionStore();
   const transactions = useMemo(() => records.filter((row) => row.type !== 'purchase_invoice' || isPostedTransaction(row)), [records]);
   const { accounts } = useBankStore();
+  const { movements, visibility, loading: cashLoading } = useOperationalCashFlow();
 
   const [timeframe, setTimeframe] = useState<IncomeTimeframe>('this_month');
   const [selectedMonthOffset, setSelectedMonthOffset] = useState<number>(0); // 0 = current month, 1 = last month, 2 = 2 months ago...
@@ -54,11 +55,7 @@ export default function DashboardPage() {
     totalBankCash,
     totalReceivables,
     totalPayables,
-    periodIncome, 
-    periodIncomeLabel,
-    todayRevenue, 
-    openInvoicesCount, 
-    totalExpenseMonth, 
+    periodLabel, periodCash, todayInflows,
     recentTransactions, 
     chartData, 
     distributionData, 
@@ -74,88 +71,14 @@ export default function DashboardPage() {
     const netWorkingCapital = totalBankCash + totalReceivables - totalPayables;
 
 
-    // 2. Calculate Period Income based on timeframe filter
-    let calculatedPeriodIncome = 0;
-    let incomeLabel = 'This Month Income';
-
-    if (timeframe === 'all_time') {
-      incomeLabel = 'All-Time Cumulative Income';
-      transactions.forEach(tx => {
-        if (tx.type === 'sale_invoice') {
-          calculatedPeriodIncome += tx.amountPaid;
-        } else if (tx.type === 'payment_in') {
-          calculatedPeriodIncome += tx.grandTotal;
-        }
-      });
-    } else if (timeframe === 'month_select') {
-      incomeLabel = `${currentMonthOpt.label} Income`;
-      transactions.forEach(tx => {
-        const txDate = new Date(tx.date);
-        if (isWithinInterval(txDate, { start: currentMonthOpt.start, end: currentMonthOpt.end })) {
-          if (tx.type === 'sale_invoice') {
-            calculatedPeriodIncome += tx.amountPaid;
-          } else if (tx.type === 'payment_in') {
-            calculatedPeriodIncome += tx.grandTotal;
-          }
-        }
-      });
-    } else {
-      // Default: 'this_month'
-      incomeLabel = `${format(today, 'MMMM yyyy')} Income`;
-      const thisMonthStart = startOfMonth(today);
-      const thisMonthEnd = endOfMonth(today);
-      transactions.forEach(tx => {
-        const txDate = new Date(tx.date);
-        if (isWithinInterval(txDate, { start: thisMonthStart, end: thisMonthEnd })) {
-          if (tx.type === 'sale_invoice') {
-            calculatedPeriodIncome += tx.amountPaid;
-          } else if (tx.type === 'payment_in') {
-            calculatedPeriodIncome += tx.grandTotal;
-          }
-        }
-      });
-    }
-
-    // 3. Daily Revenue (Cash Collected Today)
-    let dailyRev = 0;
-
-    // 4. Open Invoices
-    let openInvCount = 0;
-
-    // 5. Total Expenses (Current Month or Selected Month)
-    let totalExpense = 0;
-    const expenseStart = timeframe === 'month_select' ? currentMonthOpt.start : startOfMonth(today);
-    const expenseEnd = timeframe === 'month_select' ? currentMonthOpt.end : endOfMonth(today);
-
-    transactions.forEach(tx => {
-      const txDate = new Date(tx.date);
-
-      if (isSameDay(txDate, today)) {
-        if (tx.type === 'sale_invoice') {
-          const linkedPaymentsSum = transactions
-            .filter(p => p.type === 'payment_in' && p.linkedInvoiceId === tx.id)
-            .reduce((sum, p) => sum + p.grandTotal, 0);
-          dailyRev += (tx.amountPaid - linkedPaymentsSum);
-        } else if (tx.type === 'payment_in') {
-          dailyRev += tx.grandTotal;
-        }
-      }
-
-      if (tx.type === 'sale_invoice' && tx.status !== 'paid') {
-        openInvCount++;
-      }
-
-      if (tx.type === 'purchase_invoice') {
-        if (timeframe === 'all_time') {
-          totalExpense += tx.grandTotal;
-        } else {
-          if (isWithinInterval(txDate, { start: expenseStart, end: expenseEnd })) {
-            totalExpense += tx.grandTotal;
-          }
-        }
-      }
-    });
-
+    const period = timeframe === 'all_time' ? undefined
+      : timeframe === 'month_select' ? currentMonthOpt : monthOptions[0];
+    const periodLabel = period?.label ?? 'All time';
+    const periodCash = visibleCashTotals(cashTotals(movements, period ? {
+      start: format(period.start, 'yyyy-MM-dd'), end: format(period.end, 'yyyy-MM-dd'),
+    } : undefined), visibility);
+    const todayKey = format(today, 'yyyy-MM-dd');
+    const todayInflows = visibleCashTotals(cashTotals(movements, { start: todayKey, end: todayKey }), visibility).inflows;
     // 6. Recent Transactions
     const recent = [...transactions]
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -198,48 +121,17 @@ export default function DashboardPage() {
         };
       });
 
-    // 7. Last 7 Days Chart Data
-    const dynamicChartData = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const dayLabel = format(d, 'MMM dd');
-      
-      let dayRev = 0;
-      let dayExp = 0;
-      
-      transactions.forEach(tx => {
-        if (isSameDay(new Date(tx.date), d)) {
-          if (tx.type === 'sale_invoice') {
-            const linkedPaymentsSum = transactions
-              .filter(p => p.type === 'payment_in' && p.linkedInvoiceId === tx.id)
-              .reduce((sum, p) => sum + p.grandTotal, 0);
-            dayRev += (tx.amountPaid - linkedPaymentsSum);
-          } else if (tx.type === 'payment_in') {
-            dayRev += tx.grandTotal;
-          } else if (tx.type === 'purchase_invoice') {
-            const linkedPaymentsSum = transactions
-              .filter(p => p.type === 'payment_out' && p.linkedInvoiceId === tx.id)
-              .reduce((sum, p) => sum + p.grandTotal, 0);
-            dayExp += (tx.amountPaid - linkedPaymentsSum);
-          } else if (tx.type === 'payment_out') {
-            dayExp += tx.grandTotal;
-          }
-        }
-      });
-      
-      dynamicChartData.push({
-        name: dayLabel,
-        Revenue: dayRev,
-        Expenses: dayExp
-      });
-    }
+    const dynamicChartData = Array.from({ length: 7 }, (_, index) => {
+      const day = subDays(today, 6 - index);
+      const key = format(day, 'yyyy-MM-dd');
+      const { inflows, outflows } = visibleCashTotals(cashTotals(movements, { start: key, end: key }), visibility);
+      return { name: format(day, 'MMM dd'), Inflows: inflows, Outflows: outflows };
+    });
 
     const dData = [
-      { name: 'Income', value: calculatedPeriodIncome },
-      { name: 'Expenses', value: totalExpense }
+      { name: 'Inflows', value: periodCash.inflows },
+      { name: 'Outflows', value: periodCash.outflows },
     ];
-
     const partyVolumes: Record<string, number> = {};
     transactions.forEach(tx => {
        if (tx.partyName && (tx.type === 'sale_invoice' || tx.type === 'purchase_invoice')) {
@@ -257,17 +149,13 @@ export default function DashboardPage() {
       totalBankCash,
       totalReceivables,
       totalPayables,
-      periodIncome: calculatedPeriodIncome,
-      periodIncomeLabel: incomeLabel,
-      todayRevenue: dailyRev,
-      openInvoicesCount: openInvCount,
-      totalExpenseMonth: totalExpense,
+      periodLabel, periodCash, todayInflows,
       recentTransactions: recent,
       chartData: dynamicChartData,
       distributionData: dData,
       topPartiesData: pData
     };
-  }, [accounts, parties, transactions, timeframe, selectedMonthOffset, monthOptions]);
+  }, [accounts, parties, transactions, timeframe, selectedMonthOffset, monthOptions, movements, visibility]);
 
 
   return (
@@ -276,7 +164,7 @@ export default function DashboardPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/[0.08] pb-6">
         <div>
           <h1 className="text-3xl font-heading font-bold text-white tracking-tight leading-tight">Financial Intelligence</h1>
-          <p className="text-[#9A9C97] font-medium text-sm mt-1">Real-time revenue, income breakdown & business vault</p>
+          <p className="text-[#9A9C97] font-medium text-sm mt-1">Cash flow, balances, and recent activity</p>
         </div>
 
         <div className="flex items-center gap-4 flex-wrap">
@@ -303,7 +191,7 @@ export default function DashboardPage() {
       <div className="bg-[#111310] p-4 rounded-2xl border border-white/[0.08] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-2 text-sm font-bold text-white">
           <Filter className="w-4 h-4 text-[#54D68C]" />
-          <span>Income & Metric Timeframe:</span>
+          <span>Cash flow period</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
@@ -408,38 +296,22 @@ export default function DashboardPage() {
                 />
                 <XAxis dataKey="name" hide />
                 <YAxis hide domain={[0, 'auto']} />
-                <Area type="monotone" dataKey="Revenue" stroke="#33D17A" strokeWidth={2} fillOpacity={1} fill="url(#colorRevenue)" />
-                <Area type="monotone" dataKey="Expenses" stroke="#9A9C97" strokeWidth={1} strokeDasharray="4 4" fillOpacity={0} />
+                <Area type="monotone" dataKey="Inflows" stroke="#33D17A" strokeWidth={2} fillOpacity={1} fill="url(#colorRevenue)" />
+                <Area type="monotone" dataKey="Outflows" stroke="#9A9C97" strokeWidth={1} strokeDasharray="4 4" fillOpacity={0} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Predictive Analysis Card */}
-        <div className="col-span-1 bg-[#111310] rounded-2xl p-5 sm:p-8 border border-white/[0.08] shadow-sm flex flex-col relative overflow-hidden">
-          <div className="flex items-center gap-2 mb-6">
-            <Sparkles className="w-5 h-5 text-emerald-400" />
-            <h3 className="text-base font-heading font-bold text-white">Predictive Analysis</h3>
-          </div>
-
-          <p className="text-zinc-400 text-sm leading-relaxed mb-auto">
-            Cash flow optimization detected.<br />
-            Reducing inventory lag could yield <span className="text-emerald-400 font-semibold">+12.4%</span> margin by Q4.
+        <div className="col-span-1 rounded-2xl border border-white/[0.08] bg-[#111310] p-5 shadow-sm sm:p-8">
+          <h2 className="text-base font-heading font-bold text-white">Net Operating Cash Flow</h2>
+          <p className="mt-2 text-sm text-zinc-400">{periodLabel}</p>
+          <p className="mt-4 text-2xl font-bold text-white">
+            {periodCash.net === null ? (cashLoading ? 'Loading…' : 'Unavailable') : <>₹<NumberFlow value={periodCash.net} format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></>}
           </p>
-
-          <div className="mt-8 border border-white/[0.08] p-4 rounded-xl bg-white/[0.01]">
-            <div className="flex justify-between items-center mb-3">
-              <span className="text-[9px] uppercase tracking-[0.2em] font-mono font-semibold text-zinc-500">Confidence Level</span>
-              <span className="text-[10px] font-mono font-semibold text-emerald-400">94%</span>
-            </div>
-            <div className="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
-              <div className="h-full bg-emerald-500 rounded-full w-[94%]"></div>
-            </div>
-          </div>
         </div>
 
       </div>
-
       {/* Row 2: 3 KPI Metrics (Dynamic Income, Daily Rev, Expenses) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
 
@@ -449,9 +321,9 @@ export default function DashboardPage() {
             <TrendingUp className="w-6 h-6 text-[#54D68C]" />
           </div>
           <div>
-            <p className="text-[10px] uppercase font-semibold font-mono text-[#54D68C] tracking-[0.15em]">{periodIncomeLabel}</p>
+            <p className="text-[10px] uppercase font-semibold font-mono text-[#54D68C] tracking-[0.15em]">Cash Inflows ({periodLabel})</p>
             <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
-              <span>₹</span><NumberFlow value={periodIncome} format={{ maximumFractionDigits: 2 }} />
+              {periodCash.inflows === null ? (cashLoading ? 'Loading…' : 'Unavailable') : <>₹<NumberFlow value={periodCash.inflows} format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></>}
             </p>
           </div>
         </div>
@@ -462,9 +334,9 @@ export default function DashboardPage() {
             <ShoppingBag className="w-6 h-6 text-blue-400" />
           </div>
           <div>
-            <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Daily Revenue (Today)</p>
+            <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Cash Inflows Today</p>
             <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
-              <span>₹</span><NumberFlow value={todayRevenue} format={{ maximumFractionDigits: 2 }} />
+              {todayInflows === null ? (cashLoading ? 'Loading…' : 'Unavailable') : <>₹<NumberFlow value={todayInflows} format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></>}
             </p>
           </div>
         </div>
@@ -475,9 +347,9 @@ export default function DashboardPage() {
             <Wallet className="w-6 h-6 text-[#9A9C97]" />
           </div>
           <div>
-            <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Expenses ({timeframe === 'all_time' ? 'All Time' : 'Period'})</p>
+            <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Cash Outflows ({periodLabel})</p>
             <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
-              <span>₹</span><NumberFlow value={totalExpenseMonth} format={{ maximumFractionDigits: 2 }} />
+              {periodCash.outflows === null ? (cashLoading ? 'Loading…' : 'Unavailable') : <>₹<NumberFlow value={periodCash.outflows} format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></>}
             </p>
           </div>
         </div>
@@ -489,9 +361,11 @@ export default function DashboardPage() {
         {/* Transaction Distribution */}
         <div className="bg-[#111310] rounded-2xl p-6 border border-white/[0.08] shadow-sm flex flex-col">
           <h3 className="text-lg font-heading font-bold text-white mb-1">Cash Distribution</h3>
-          <p className="text-[9px] font-mono font-semibold uppercase text-[#9A9C97] tracking-[0.2em] mb-6">Income vs Expenses ({periodIncomeLabel})</p>
+          <p className="text-[9px] font-mono font-semibold uppercase text-[#9A9C97] tracking-[0.2em] mb-6">Inflows and outflows ({periodLabel})</p>
           <div className="flex-1 min-h-[250px] w-full relative">
-            {distributionData[0].value === 0 && distributionData[1].value === 0 ? (
+            {periodCash.net === null ? (
+              <div className="absolute inset-0 flex items-center justify-center text-sm text-zinc-400">{cashLoading ? 'Loading cash flow…' : 'Cash distribution unavailable'}</div>
+            ) : distributionData[0].value === 0 && distributionData[1].value === 0 ? (
                <div className="absolute inset-0 flex items-center justify-center text-sm font-medium text-[#9A9C97]">No transaction data for this period</div>
             ) : (
                 <ResponsiveContainer width="100%" height="100%">

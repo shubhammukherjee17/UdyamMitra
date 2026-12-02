@@ -11,6 +11,7 @@ interface ExpenseState {
   expenses: Expense[];
   categories: ExpenseCategory[];
   isLoading: boolean;
+  expensesReady: boolean;
   businessId: string | null;
   canEditCategories: boolean;
   setBusinessId: (id: string | null, canEditCategories?: boolean) => void;
@@ -53,12 +54,13 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
   expenses: [],
   categories: [],
   isLoading: false,
+  expensesReady: false,
   businessId: null,
   canEditCategories: false,
 
   setBusinessId: (id, canEditCategories = false) => {
     expenseFetch.invalidate();
-    set({ businessId: id, expenses: [], categories: [], isLoading: Boolean(id), canEditCategories });
+    set({ businessId: id, expenses: [], categories: [], isLoading: Boolean(id), expensesReady: false, canEditCategories });
   },
 
   fetchData: async (initializeCategories = false) => {
@@ -96,11 +98,12 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
         expenses: expenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
         categories: [...categories.values()].sort((a, b) => a.name.localeCompare(b.name)),
         isLoading: false,
+        expensesReady: true,
       });
     } catch (error) {
       if (!isCurrent()) return;
       console.error('Error fetching expense data:', error);
-      set({ isLoading: false });
+      set({ isLoading: false, expensesReady: false });
     }
   },
 

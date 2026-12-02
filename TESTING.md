@@ -240,3 +240,12 @@ Release the updated [Firestore rules](firestore.rules) with the app. The contact
 4. Test a partial payment with a synthetic UPI address. Confirm the QR uses the saved outstanding amount, invoice number and workspace name. With a missing or invalid UPI ID, the invoice explains payment is unavailable and leaves out the QR. Fully paid, cancelled and draft invoices also omit the payment QR.
 
 This checkpoint uses the existing business, party, and invoice read permissions. It needs no new Firestore rule changes.
+
+## Cash flow and dashboard totals
+
+1. Post a sales invoice dated in the previous month with an initial payment of ₹30.10. Record a later payment of ₹50.00 in the current month. Expect ₹30.10 in the earlier month, ₹50.00 in the current month, and ₹80.10 across both periods. Compare the dashboard month and all-time views with the Cash Flow report.
+2. Add a linked vendor payment of ₹40.01 and an ordinary expense of ₹12.31 in the current month. Expect ₹52.32 in current outflows. An inventory loss affects profit and stock but leaves cash outflows unchanged. Verify the report CSV and Excel totals match the displayed figures.
+3. Filter the current period by an item from the earlier invoice. Its linked payment is still included. An item filter selects payments for invoices containing that item at their full recorded amount. General operating expenses with no item association are excluded by the item filter.
+4. Sign in with sales access only and reports view. Inflows remain visible. Outflows and net cash flow show Unavailable. Test a legacy invoice with a stored paid amount. Amounts with no matching receipt remain on the invoice date.
+
+This checkpoint uses the existing Firestore read permissions and needs no new rules.

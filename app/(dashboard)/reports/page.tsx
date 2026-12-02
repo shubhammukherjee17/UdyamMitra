@@ -21,19 +21,22 @@ import { format, parseISO, startOfMonth, endOfMonth, differenceInDays } from 'da
 import { downloadPDF, downloadCSV, downloadXLSX, downloadJSON, ExportColumn } from '@/utils/export';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
 import type { ReportSnapshot } from '@/types';
-import { purchaseCashPayments, salesCashReceipts } from '@/lib/sales/payment';
+import { cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
+import { useOperationalCashFlow } from '@/hooks/useOperationalCashFlow';
 import { isPostedTransaction } from '@/lib/parties/ledger';
 import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { partyAging, partyBalanceTotals, partyLedgerPeriod } from '@/lib/parties/ledger';
 
 type ReportTab = Exclude<ReportSnapshot['type'], 'outstanding'>;
+const displayCash = (amount: number | null, currency = '') => amount === null ? 'Unavailable' : `${currency}${amount.toFixed(2)}`;
 
 export default function ReportsPage() {
   const { profile, user, businessId } = useAuth();
   const { transactions, isLoading: txLoading } = useTransactionStore();
   const { items, isLoading: itemsLoading } = useMasterDataStore();
   const { parties, ledgers } = usePartyBalances();
-  const { expenses, isLoading: expLoading, fetchData: fetchExpenses } = useExpenseStore();
+  const { expenses, isLoading: expLoading } = useExpenseStore();
+  const { movements, visibility: cashVisibility } = useOperationalCashFlow();
   const { accounts } = useBankStore();
   const saveSnapshot = useReportStore((state) => state.saveSnapshot);
   const { addNotification } = useNotificationStore();
@@ -60,6 +63,10 @@ export default function ReportsPage() {
   const isFilterDirty = startDate !== appliedStartDate || endDate !== appliedEndDate || filterPartyId !== appliedPartyId || filterItemId !== appliedItemId;
 
   const handleApplyFilters = () => {
+    if (!startDate || !endDate || startDate > endDate) {
+      addNotification('Choose a start date on or before the end date.', 'warning');
+      return;
+    }
     setAppliedStartDate(startDate);
     setAppliedEndDate(endDate);
     setAppliedPartyId(filterPartyId);
@@ -72,10 +79,6 @@ export default function ReportsPage() {
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 12;
-
-  useEffect(() => {
-    void fetchExpenses();
-  }, [fetchExpenses]);
 
   useEffect(() => {
     if (parties.length > 0 && !selectedLedgerPartyId) {
@@ -194,9 +197,16 @@ export default function ReportsPage() {
   const ownerEquity = totalAssets - totalLiabilities;
 
   // 3. Cash Flow Calc
-  const cashInflows = salesCashReceipts(filteredTx, transactions);
-  const cashOutflows = purchaseCashPayments(filteredTx, transactions) + operatingExpenses;
-  const netCashFlow = cashInflows - cashOutflows;
+  const { inflows: cashInflows, outflows: cashOutflows, net: netCashFlow } = useMemo(() =>
+    visibleCashTotals(cashTotals(movements, {
+      start: appliedStartDate, end: appliedEndDate, partyId: appliedPartyId, itemId: appliedItemId,
+    }), cashVisibility),
+  [movements, cashVisibility, appliedStartDate, appliedEndDate, appliedPartyId, appliedItemId]);
+  const cashExportRows = [
+    { Metric: 'Total Inflows', Amount: cashInflows ?? 'Unavailable' },
+    { Metric: 'Total Outflows', Amount: cashOutflows ?? 'Unavailable' },
+    { Metric: 'Net Operating Cash Flow', Amount: netCashFlow ?? 'Unavailable' },
+  ];
 
   // 4. Aging and 5. Party Ledger
   const aging = activeParties.flatMap((party) => {
@@ -384,12 +394,12 @@ export default function ReportsPage() {
       ];
     } else if (activeTab === 'cash_flow') {
       title = 'Cash Flow Statement';
-      summary = { 'Cash Inflows': `Rs. ${cashInflows.toFixed(2)}`, 'Cash Outflows': `Rs. ${cashOutflows.toFixed(2)}`, 'Net Cash Flow': `Rs. ${netCashFlow.toFixed(2)}` };
+      summary = { 'Cash Inflows': displayCash(cashInflows, 'Rs. '), 'Cash Outflows': displayCash(cashOutflows, 'Rs. '), 'Net Cash Flow': displayCash(netCashFlow, 'Rs. ') };
       cols = [{ header: 'Activity', dataKey: 'activity' }, { header: 'Type', dataKey: 'type' }, { header: 'Amount (Rs)', dataKey: 'amount' }];
       rows = [
-        { activity: 'Customer Payments & Cash Sales', type: 'Inflow', amount: cashInflows.toFixed(2) },
-        { activity: 'Vendor Payments & Expenses', type: 'Outflow', amount: cashOutflows.toFixed(2) },
-        { activity: 'Net Operating Cash Flow', type: 'Net Change', amount: netCashFlow.toFixed(2) }
+        { activity: 'Customer Payments & Cash Sales', type: 'Inflow', amount: displayCash(cashInflows) },
+        { activity: 'Vendor Payments & Expenses', type: 'Outflow', amount: displayCash(cashOutflows) },
+        { activity: 'Net Operating Cash Flow', type: 'Net Change', amount: displayCash(netCashFlow) }
       ];
     } else if (activeTab === 'receivables_aging' || activeTab === 'payables_aging') {
       title = activeTab === 'payables_aging' ? 'Payables Aging Summary' : 'Receivables Aging Summary';
@@ -416,7 +426,9 @@ export default function ReportsPage() {
   const handleExportCSV = () => {
     let title = `${activeTab}_export`;
     let rows: Record<string, unknown>[] = [];
-    if (activeTab === 'day_book') {
+    if (activeTab === 'cash_flow') {
+      rows = cashExportRows;
+    } else if (activeTab === 'day_book') {
       rows = dayBookEntries.map(d => ({ Date: d.date, Type: d.type, Reference: d.ref, Party: d.party, Amount: d.amount, Mode: d.mode }));
     } else if (activeTab === 'receivables_aging' || activeTab === 'payables_aging') {
       rows = agingRows;
@@ -434,7 +446,9 @@ export default function ReportsPage() {
   const handleExportXLSX = () => {
     let title = `${activeTab}_excel_report`;
     let rows: Record<string, unknown>[] = [];
-    if (activeTab === 'pnl') {
+    if (activeTab === 'cash_flow') {
+      rows = cashExportRows;
+    } else if (activeTab === 'pnl') {
       rows = [
         { Metric: 'Sales Revenue', Amount: sales },
         { Metric: 'COGS', Amount: cogs },
@@ -646,15 +660,15 @@ export default function ReportsPage() {
 
             <div className="flex flex-1 flex-wrap items-center gap-3 w-full sm:w-auto">
               <div className="flex items-center gap-2 flex-1 sm:flex-none">
-                <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A] w-full sm:w-auto [color-scheme:dark]" />
+                <input type="date" aria-label="Start date" value={startDate} onChange={e => setStartDate(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A] w-full sm:w-auto [color-scheme:dark]" />
                 <span className="text-zinc-600 text-xs">-</span>
-                <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A] w-full sm:w-auto [color-scheme:dark]" />
+                <input type="date" aria-label="End date" value={endDate} onChange={e => setEndDate(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A] w-full sm:w-auto [color-scheme:dark]" />
               </div>
-              <select value={filterPartyId} onChange={e => setFilterPartyId(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A]">
+              <select aria-label="Filter by party" value={filterPartyId} onChange={e => setFilterPartyId(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A]">
                 <option value="all">All Parties</option>
                 {parties.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
-              <select value={filterItemId} onChange={e => setFilterItemId(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A]">
+              <select aria-label="Filter by item" value={filterItemId} onChange={e => setFilterItemId(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A]">
                 <option value="all">All Items</option>
                 {items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
               </select>
@@ -819,21 +833,22 @@ export default function ReportsPage() {
                 <div className="bg-[#0A0A0A] p-8 rounded-2xl border border-white/[0.04] space-y-6 max-w-4xl">
                   <div>
                     <h2 className="text-xl font-heading font-semibold text-white">Cash Flow Statement</h2>
-                    <p className="text-xs text-zinc-400 mt-1">Real inflow vs outflow from operational transactions</p>
+                    <p className="text-xs text-zinc-400 mt-1">{appliedStartDate} to {appliedEndDate}</p>
+                    {(cashInflows === null || cashOutflows === null) && <p className="mt-2 text-xs text-zinc-400">Complete totals require access to sales, purchases, and expenses.</p>}
                   </div>
 
                   <div className="grid sm:grid-cols-3 gap-4">
                     <div className="p-6 bg-blue-500/10 border border-blue-500/20 rounded-2xl">
                       <span className="text-[10px] font-mono uppercase tracking-widest text-blue-400 font-bold">Total Inflows</span>
-                      <p className="text-2xl font-bold text-blue-400 mt-2">₹{cashInflows.toFixed(2)}</p>
+                      <p className="text-2xl font-bold text-blue-400 mt-2">{displayCash(cashInflows, '₹')}</p>
                     </div>
                     <div className="p-6 bg-amber-500/10 border border-amber-500/20 rounded-2xl">
                       <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold">Total Outflows</span>
-                      <p className="text-2xl font-bold text-amber-400 mt-2">₹{cashOutflows.toFixed(2)}</p>
+                      <p className="text-2xl font-bold text-amber-400 mt-2">{displayCash(cashOutflows, '₹')}</p>
                     </div>
-                    <div className={`p-6 border rounded-2xl ${netCashFlow >= 0 ? 'bg-[#33D17A]/10 border-[#33D17A]/20' : 'bg-red-500/10 border-red-500/20'}`}>
-                      <span className={`text-[10px] font-mono uppercase tracking-widest font-bold ${netCashFlow >= 0 ? 'text-[#54D68C]' : 'text-red-400'}`}>Net Operating Flow</span>
-                      <p className={`text-2xl font-bold mt-2 ${netCashFlow >= 0 ? 'text-[#33D17A]' : 'text-red-500'}`}>₹{netCashFlow.toFixed(2)}</p>
+                    <div className="p-6 border border-white/10 rounded-2xl">
+                      <span className="text-[10px] font-mono uppercase tracking-widest font-bold text-zinc-400">Net Operating Flow</span>
+                      <p className={`text-2xl font-bold mt-2 ${netCashFlow !== null && netCashFlow < 0 ? 'text-red-400' : 'text-white'}`}>{displayCash(netCashFlow, '₹')}</p>
                     </div>
                   </div>
                 </div>

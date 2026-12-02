@@ -132,9 +132,11 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
 
 ## C. Financial output and release workflows
 
-- [ ] **17. Cash flow and dashboard totals**
+- [x] **17. Cash flow and dashboard totals**
   Count linked payments once and recognize receipts in the appropriate period. Align dashboard and report figures where they describe the same measure.
   - **Acceptance test.** An invoice with initial and later payments contributes the expected amount once when payments land within or across reporting periods.
+  - All 163 automated tests and the production Webpack build passed. Edge verified actual invoice and payment posting, prior-month, current-month and combined totals, CSV and Excel parity, item and party filters, and restricted-access totals.
+  - Dashboard and report use the same operating cash-flow calculation. Inventory losses are non-cash. This checkpoint uses the existing Firestore rules. [Retest steps](TESTING.md#cash-flow-and-dashboard-totals)
 - [ ] **18. Financial statement and export parity**
   Validate statements, registers, aging, and stock reports against a fixed ledger. Fix discrepancies in filters and exported figures.
   - **Acceptance test.** Compare P&L, balance sheet, cash flow and selected reports against expected totals. Compare screen, PDF, CSV, and spreadsheet data for the same filters.
@@ -225,4 +227,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 17 covers cash flow and dashboard totals. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 18 covers financial statement and export parity. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
