@@ -17,6 +17,7 @@ import {
   Plus
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
+import { usePermission } from '@/hooks/useAuth';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { AddPatientModal } from '@/components/clinic/AddPatientModal';
 import { CreateBillModal } from '@/components/clinic/CreateBillModal';
@@ -24,6 +25,7 @@ import { BillReceiptModal } from '@/components/clinic/BillReceiptModal';
 import { Patient, ClinicBill } from '@/types/clinic';
 
 export default function ClinicPatientsPage() {
+  const canEdit = usePermission('clinic', 'edit');
   const { patients, bills } = useClinicStore();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -49,7 +51,7 @@ export default function ClinicPatientsPage() {
   const patientBills = useMemo(() => {
     if (!selectedPatient) return [];
     return bills.filter(
-      (b) => b.patientId === selectedPatient.id || b.patientName.toLowerCase() === selectedPatient.name.toLowerCase()
+      (b) => b.patientId === selectedPatient.id
     );
   }, [bills, selectedPatient]);
 
@@ -64,13 +66,13 @@ export default function ClinicPatientsPage() {
           <p className="text-xs text-[#9A9C97]">Manage patient profiles, transaction ledgers and contact records</p>
         </div>
 
-        <button
+        {canEdit && <button
           onClick={() => setIsAddPatientOpen(true)}
           className="flex items-center gap-1.5 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2 rounded-full transition-all shadow-md"
         >
           <UserPlus className="w-4 h-4 stroke-[3]" />
           <span>Register Patient</span>
-        </button>
+        </button>}
       </div>
 
       {/* Search and Table Grid */}
@@ -277,7 +279,7 @@ export default function ClinicPatientsPage() {
 
             <div className="flex items-center justify-between px-6 py-3 border-t border-white/[0.08] bg-[#1c1f1a]">
               <span className="text-[11px] text-[#9A9C97]">Registration Date: {new Date(selectedPatient.createdAt).toLocaleDateString()}</span>
-              <button
+              {canEdit && <button
                 onClick={() => {
                   setSelectedPatient(null);
                   setIsNewBillOpen(true);
@@ -285,7 +287,7 @@ export default function ClinicPatientsPage() {
                 className="px-4 py-1.5 rounded-full bg-[#54D68C] text-[#062E1B] font-heading font-bold text-xs shadow-md"
               >
                 + New Bill for Patient
-              </button>
+              </button>}
             </div>
           </div>
         </div>

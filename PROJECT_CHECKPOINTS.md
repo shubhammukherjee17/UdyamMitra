@@ -167,18 +167,23 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   - **Acceptance test.** Check permitted and restricted routes, invoice/item/party search, no-results behavior, and tray actions on desktop and mobile.
   - All 193 automated tests and the production Webpack build passed. Edge verified desktop and mobile navigation, owner and restricted staff routes, invoice and bill destinations, focused read-only party and item results, the search keyboard shortcut, and notification actions.
   - Switching workspaces clears prior search records and notifications. This checkpoint uses the existing Firestore rules. [Retest steps](TESTING.md#workspace-navigation-and-search)
-- [ ] **24. Margin calculator**
+- [x] **24. Margin calculator**
   Verify the standalone calculator and correct invalid-input handling and rounding if needed.
   - **Acceptance test.** Compare margin and markup modes against known inputs, including zero cost, decimal values, and invalid values.
+  - All 198 automated tests and the production Webpack build passed. Edge verified pricing modes, scheme estimates, invalid and zero values, and the mobile read-only view.
+  - The calculator rounds the pre-GST price up to a paise when needed and uses invoice GST rounding. Applying a catalog price saves the regular pre-GST amount. Edge verified that a new invoice uses the same rate and total. This checkpoint uses the existing Firestore rules. [Retest steps](TESTING.md#margin-calculator)
 - [ ] **25. Core release checks**
   Clear lint errors, add CI for the documented commands, and add browser checks for the signed-in owner and staff journeys.
   - **Acceptance test.** CI passes. A test business completes onboarding, team access, invoice to payment, purchase to stock, and export using the app's normal screens.
+  - Local verification passed. A clean install, lint with zero errors, all 198 automated tests, the production build, and the Chromium owner and staff journey succeeded. The browser test checked stock movement from 5 to 9 to 7, a ₹236 invoice and collection, access restrictions, and the exported Day Book amounts. [Retest steps](TESTING.md#core-release-browser-checks)
+  - Pending the first successful GitHub Actions run for the new workflow. The core browser journey passed again after the dependency updates in checkpoint 26. The audit reported zero critical and 12 high findings in the production dependency tree. Checkpoint 25 uses the existing Firestore rules.
 
 ## D. Clinic workspace
 
-- [ ] **26. Clinic access and directories**
+- [x] **26. Clinic access and directories**
   Verify and repair industry gating, clinical access and the patient, doctor, service and settings workflows.
   - **Acceptance test.** Authorized staff can save and reload synthetic records. General-business users and staff without clinic access are denied.
+  - Clinic directory writes now wait for Firestore confirmation. Chromium verified patient, doctor, service, and settings persistence, legacy doctor removal, and viewer, retail, and restricted staff access. All 199 automated tests, both Chromium journeys, and the production Webpack build passed locally. Publish the updated rules before rollout. [Retest steps](TESTING.md#clinic-access-and-directories)
 - [ ] **27. Clinic bill and stock posting**
   Save the bill and pharmacy stock changes consistently and surface persistence failures.
   - **Acceptance test.** Test a service-only bill, a mixed pharmacy bill, a failed stock write, and a retry. Confirm the receipt and exact stock from a second session.
@@ -239,4 +244,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 24 covers the margin calculator. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 27 covers clinic bill and stock posting. The first hosted run from checkpoint 25 and the clinic rules rollout remain pending. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.

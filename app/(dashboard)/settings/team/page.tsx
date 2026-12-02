@@ -777,7 +777,7 @@ export default function TeamManagementPage() {
                             value={currentPerm}
                             disabled={module === 'settings'} // Settings edit is restricted to owner
                             onChange={(e) => {
-                              const val = e.target.value as any;
+                              const val = e.target.value as ModulePermissions[typeof module];
                               setCustomPermissions((prev) => ({ ...prev, [module]: val }));
                             }}
                             className="bg-[#141714] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white focus:outline-none focus:border-emerald-500"
@@ -922,7 +922,7 @@ export default function TeamManagementPage() {
                             value={currentPerm}
                             disabled={module === 'settings'}
                             onChange={(e) => {
-                              const val = e.target.value as any;
+                              const val = e.target.value as ModulePermissions[typeof module];
                               setEditPermissions((prev) => ({ ...prev, [module]: val }));
                             }}
                             className="bg-[#141714] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white focus:outline-none focus:border-emerald-500"
@@ -1056,7 +1056,7 @@ export default function TeamManagementPage() {
                     <strong className="text-white text-xs">Option 1: Send via Gmail Web (No Setup Needed)</strong>
                   </div>
                   <p className="text-zinc-300 text-[11px] leading-relaxed">
-                    Click the button below to open a pre-filled invitation draft in your browser's Gmail. Review and send it in 1 second!
+                    Open the invitation draft in Gmail, then review and send it.
                   </p>
                   <a
                     href={smtpModalInfo.gmailComposeUrl}

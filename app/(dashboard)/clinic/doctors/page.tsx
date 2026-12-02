@@ -15,16 +15,28 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
+import { usePermission } from '@/hooks/useAuth';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { AddDoctorModal } from '@/components/clinic/AddDoctorModal';
 import { AddServiceModal } from '@/components/clinic/AddServiceModal';
 
 export default function ClinicDoctorsPage() {
+  const canEdit = usePermission('clinic', 'edit');
   const { doctors, services, deleteDoctor, deleteService } = useClinicStore();
 
   const [activeTab, setActiveTab] = useState<'doctors' | 'services'>('doctors');
   const [isAddDoctorOpen, setIsAddDoctorOpen] = useState(false);
   const [isAddServiceOpen, setIsAddServiceOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  async function removeRecord(remove: (id: string) => Promise<void>, id: string) {
+    setDeleteError('');
+    try {
+      await remove(id);
+    } catch {
+      setDeleteError('Could not delete the record. Check your connection and access, then try again.');
+    }
+  }
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -59,7 +71,7 @@ export default function ClinicDoctorsPage() {
           </div>
         </div>
 
-        <div>
+        {canEdit && <div>
           {activeTab === 'doctors' ? (
             <button
               onClick={() => setIsAddDoctorOpen(true)}
@@ -77,8 +89,9 @@ export default function ClinicDoctorsPage() {
               <span>Add Service / Procedure</span>
             </button>
           )}
-        </div>
+        </div>}
       </div>
+      {deleteError && <p role="alert" className="text-sm text-red-300">{deleteError}</p>}
 
       {/* Tab 1: Doctors Grid */}
       {activeTab === 'doctors' && (
@@ -131,13 +144,13 @@ export default function ClinicDoctorsPage() {
                 <span className="text-[#9A9C97]">
                   Total Consults: <strong className="text-white font-mono">{doc.totalConsultations || 0}</strong>
                 </span>
-                <button
-                  onClick={() => deleteDoctor(doc.id)}
+                {canEdit && <button
+                  onClick={() => void removeRecord(deleteDoctor, doc.id)}
                   className="text-red-400 hover:text-red-300 p-1 hover:bg-red-500/10 rounded transition-colors"
                   title="Delete Doctor"
                 >
                   <Trash2 className="w-4 h-4" />
-                </button>
+                </button>}
               </div>
             </div>
           ))}
@@ -186,13 +199,13 @@ export default function ClinicDoctorsPage() {
                       ₹{srv.defaultPrice.toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-right">
-                      <button
-                        onClick={() => deleteService(srv.id)}
+                      {canEdit && <button
+                        onClick={() => void removeRecord(deleteService, srv.id)}
                         className="text-[#9A9C97] hover:text-red-400 p-1 hover:bg-red-500/10 rounded transition-colors"
                         title="Delete Service"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}

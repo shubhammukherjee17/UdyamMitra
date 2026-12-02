@@ -1,275 +1,163 @@
 'use client';
 
-import { useState } from 'react';
-import { Calculator, Percent, Tag, Lock } from 'lucide-react';
-import { useAuth } from '@/hooks/useAuth';
+import { useRef, useState } from 'react';
+import { Calculator, Tag } from 'lucide-react';
+import { usePermission } from '@/hooks/useAuth';
+import { calculateMargin, type MarginInput } from '@/lib/inventory/marginCalculator';
+import { workspaceRevision } from '@/lib/workspace/revision';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
-import { useNotificationStore } from '@/store/useNotificationStore';
-import Link from 'next/link';
-import NumberFlow from '@number-flow/react';
+
+const initial: MarginInput = { cost: '100', gst: '18', target: '15', paid: '10', free: '0', mode: 'markup', basis: 'inclusive' };
+const fieldClass = 'w-full rounded-xl border border-white/10 bg-[#111] px-3 py-2.5 text-white [color-scheme:dark]';
+const labelClass = 'grid gap-2 text-sm font-medium text-zinc-300';
+const cardClass = 'min-w-0 space-y-5 rounded-2xl border border-white/10 bg-[#0A0A0A] p-5 sm:p-6';
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+const percent = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+const money = (paise: number) => currency.format(paise / 100);
+
+function compute(values: MarginInput) {
+  try {
+    return { result: calculateMargin(values), error: '' };
+  } catch (error) {
+    return { result: null, error: error instanceof Error ? error.message : 'Check the entered values.' };
+  }
+}
 
 export default function MarginCalculatorPage() {
-    const { isPremium } = useAuth();
-    const { items, updateItem } = useMasterDataStore();
-    const { addNotification } = useNotificationStore();
-    const [selectedItemId, setSelectedItemId] = useState('');
-    const [purchasePrice, setPurchasePrice] = useState(100);
-    const [gstRate, setGstRate] = useState(18);
-    const [expectedMargin, setExpectedMargin] = useState(15); // Percentage
+  const canViewInventory = usePermission('inventory');
+  const canEditInventory = usePermission('inventory', 'edit');
+  const { items, updateItem } = useMasterDataStore();
+  const [values, setValues] = useState(initial);
+  const [selectedItemId, setSelectedItemId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<{ message: string; error?: boolean }>();
+  const busy = useRef(false);
+  const { result, error } = compute(values);
+  const selectedItem = canViewInventory ? items.find(item => item.id === selectedItemId && item.type === 'product') : undefined;
+  const targetLabel = values.mode === 'margin' ? 'gross margin' : 'markup';
+  const matchesCatalogTax = selectedItem && Number(values.gst) === selectedItem.taxRate;
 
-    // Scheme inputs
-    const [schemeGiven, setSchemeGiven] = useState(0); // quantity free
-    const [schemeBase, setSchemeBase] = useState(10); // quantity paid
+  function change<Key extends keyof MarginInput>(field: Key, value: MarginInput[Key]) {
+    setValues(current => ({ ...current, [field]: value }));
+    setSaveStatus(undefined);
+  }
 
+  function selectItem(id: string) {
+    setSelectedItemId(id);
+    setSaveStatus(undefined);
+    const item = items.find(row => row.id === id && row.type === 'product');
+    if (item) setValues(current => ({
+      ...current, basis: 'exclusive', cost: String(item.purchasePrice ?? ''), gst: String(item.taxRate ?? ''),
+    }));
+  }
 
-    if (false && !isPremium) {
-      return (
-        <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-          <div className="w-16 h-16 rounded-full bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center mb-6">
-            <Lock className="w-8 h-8 text-brand-primary" />
-          </div>
-          <h2 className="text-2xl font-heading font-semibold text-white mb-2">Premium Feature Locked</h2>
-          <p className="text-zinc-500 font-medium max-w-md mb-8">
-            The advanced Margin Calculator is available exclusively for Premium subscribers. Upgrade your plan to unlock this and other powerful tools.
-          </p>
-          <Link href="/#pricing" className="bg-brand-primary text-black px-8 py-3 rounded-full font-heading font-semibold hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm">
-            Upgrade to Professional
-          </Link>
-        </div>
-      );
+  async function applyPrice() {
+    if (!canEditInventory || !selectedItem || !result || result.zeroCost || !matchesCatalogTax || busy.current) return;
+    const salePrice = result.regular.exclusive / 100;
+    const salePercent = Math.round((salePrice - selectedItem.purchasePrice) / selectedItem.purchasePrice * 1000) / 10;
+    const fields = selectedItem.purchasePrice > 0 && Number.isFinite(salePercent) ? { salePrice, salePercent } : { salePrice };
+    const isCurrent = workspaceRevision.capture();
+    busy.current = true;
+    setSaving(true);
+    setSaveStatus(undefined);
+    try {
+      await updateItem(selectedItem.id, fields);
+      if (isCurrent()) setSaveStatus({ message: `Saved ${money(result.regular.exclusive)} before GST for ${selectedItem.name}.` });
+    } catch {
+      if (isCurrent()) setSaveStatus({ error: true, message: 'The price could not be saved. Check your connection and access, then try again.' });
+    } finally {
+      busy.current = false;
+      if (isCurrent()) setSaving(false);
     }
+  }
 
-    // Calculations
-    const isSchemeActive = schemeGiven > 0 && schemeBase > 0;
+  function numberField(field: 'cost' | 'gst' | 'target' | 'paid' | 'free', label: string, integer = false) {
+    return <label className={labelClass}>{label}
+      <input type="text" inputMode={integer ? 'numeric' : 'decimal'} maxLength={16} className={fieldClass}
+        value={values[field]} onChange={event => change(field, event.target.value)} />
+    </label>;
+  }
 
-    const costWithoutGst = purchasePrice / (1 + (gstRate / 100));
-    const marginValue = costWithoutGst * (expectedMargin / 100);
-    const targetBasePrice = costWithoutGst + marginValue;
-    const targetSellingPrice = targetBasePrice * (1 + (gstRate / 100));
-
-    // Scheme impact analysis
-    // If you sell (schemeBase + schemeGiven) items, you only get paid for schemeBase items.
-    // Effective Revenue = (targetSellingPrice * schemeBase)
-    // Effective Cost = (purchasePrice * (schemeBase + schemeGiven))
-    const totalRevenueWithScheme = targetSellingPrice * schemeBase;
-    const totalCostWithScheme = purchasePrice * (schemeBase + schemeGiven);
-    const totalProfitWithScheme = totalRevenueWithScheme - totalCostWithScheme;
-    const effectiveMarginWithScheme = totalCostWithScheme > 0 ? (totalProfitWithScheme / totalCostWithScheme) * 100 : 0;
-
-    // If they want to maintain the same expected margin even after the scheme
-    // Needed Revenue = totalCostWithScheme * (1 + (expectedMargin/100))
-    // Needed Selling Price = Needed Revenue / schemeBase
-    const targetRevenueWithSchemeToKeepMargin = totalCostWithScheme * (1 + (expectedMargin / 100)); // margin on cost with tax? Actually margin is usually considered on base cost without tax or with tax depending on local norms.
-    // Let's stick to simple: if they want 15% return on investment
-    const adjustedSellingPriceWithScheme = (targetRevenueWithSchemeToKeepMargin) / schemeBase;
-
-    return (
-        <div className="space-y-6 max-w-5xl mx-auto">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-heading font-semibold text-white flex items-center gap-3"><div className="p-2 rounded-xl bg-brand-primary/10 border border-brand-primary/20"><Calculator className="w-6 h-6 text-brand-primary"/></div> Margin & Scheme Calculator</h1>
-                    <p className="text-[12px] font-mono tracking-widest uppercase font-semibold text-zinc-500 mt-2">Calculate exact pricing and understand the impact of free-item schemes.</p>
-                </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Input Card */}
-                <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
-                    <div className="px-6 py-4 border-b border-white/[0.04] bg-white/[0.02] flex items-center gap-2">
-                        <Calculator className="w-4 h-4 text-brand-primary" />
-                        <h2 className="font-semibold text-sm text-white">Cost & Margin Inputs</h2>
-                    </div>
-                    <div className="p-6 space-y-6">
-                        <div className="space-y-4">
-                            <h3 className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Base Pricing</h3>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="space-y-2 relative">
-                                    <label className="text-[10px] font-mono tracking-widest font-semibold text-zinc-400 uppercase">Purchase Price (inc. GST)</label>
-                                    <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 font-semibold tracking-tight">₹</span>
-                                        <input
-                                            type="number"
-                                            step="any"
-                                            min="0"
-                                            value={purchasePrice}
-                                            onChange={e => setPurchasePrice(parseFloat(e.target.value) || 0)}
-                                            className="w-full pl-8 pr-3 py-2 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary font-semibold text-white transition-all shadow-sm"
-                                        />
-                                    </div>
-                                </div>
-                                <div className="space-y-2 relative">
-                                    <label className="text-[10px] font-mono tracking-widest font-semibold text-zinc-400 uppercase">GST Rate (%)</label>
-                                    <div className="relative">
-                                        <input
-                                            type="number"
-                                            step="any"
-                                            min="0"
-                                            value={gstRate}
-                                            onChange={e => setGstRate(parseFloat(e.target.value) || 0)}
-                                            className="w-full pl-3 pr-8 py-2 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary font-semibold text-white transition-all shadow-sm"
-                                        />
-                                        <Percent className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 w-4 h-4" />
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="space-y-2 pt-2">
-                                <label className="text-[10px] font-mono tracking-widest font-semibold text-zinc-400 uppercase">Expected Margin (%)</label>
-                                <div className="flex items-center gap-4">
-                                    <input
-                                        type="range"
-                                        min="1"
-                                        max="100"
-                                        value={expectedMargin}
-                                        onChange={e => setExpectedMargin(parseInt(e.target.value))}
-                                        className="flex-1 h-2 bg-white/[0.04] rounded-lg appearance-none cursor-pointer accent-brand-primary"
-                                    />
-                                    <div className="w-16">
-                                        <div className="relative">
-                                            <input
-                                                type="number"
-                                                value={expectedMargin}
-                                                onChange={e => setExpectedMargin(parseFloat(e.target.value) || 0)}
-                                                className="w-full px-2 py-1 text-center bg-brand-primary/10 border border-brand-primary/20 rounded-xl font-semibold text-brand-primary shadow-sm"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <hr className="border-white/[0.04]" />
-
-                        <div className="space-y-4">
-                            <h3 className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase">Trade Scheme (Buy X Get Y Free)</h3>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-mono tracking-widest font-semibold text-zinc-400 uppercase">Paid Qty (Buy)</label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        value={schemeBase}
-                                        onChange={e => setSchemeBase(parseInt(e.target.value) || 0)}
-                                        className="w-full px-3 py-2 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary font-semibold text-white transition-all shadow-sm"
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-mono tracking-widest font-semibold text-zinc-400 uppercase">Free Qty (Get)</label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        value={schemeGiven}
-                                        onChange={e => setSchemeGiven(parseInt(e.target.value) || 0)}
-                                        className="w-full px-3 py-2 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary font-semibold text-white transition-all shadow-sm"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Results Card */}
-                {/* Results Card */}
-                <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden flex flex-col">
-                    <div className="p-8 flex-1 flex flex-col justify-center">
-
-                        <div className="text-center mb-10">
-                            <p className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase mb-2">Recommended Selling Price (inc. GST)</p>
-                            <div className="flex items-center justify-center text-4xl font-heading font-semibold tracking-tight text-brand-primary">
-                                <span className="text-2xl mr-1 text-brand-primary/50">₹</span><NumberFlow value={targetSellingPrice} format={{ maximumFractionDigits: 2 }} />
-                            </div>
-                            <p className="text-zinc-500 text-xs mt-3 font-medium">Yields exactly {expectedMargin}% margin per item.</p>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4 border-t border-white/[0.04] pt-8">
-                            <div>
-                                <p className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase mb-1">Base Cost (No GST)</p>
-                                <p className="font-semibold text-lg text-white flex items-center"><span className="text-zinc-500 text-sm mr-0.5">₹</span><NumberFlow value={costWithoutGst} format={{ maximumFractionDigits: 2 }} /></p>
-                            </div>
-                            <div>
-                                <p className="text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase mb-1">Profit per Item</p>
-                                <p className="font-semibold text-lg text-brand-primary flex items-center"><span className="text-brand-primary/50 text-sm mr-0.5">₹</span><NumberFlow value={marginValue} format={{ maximumFractionDigits: 2 }} /></p>
-                            </div>
-                        </div>
-
-                        {isSchemeActive && (
-                            <div className="mt-8 bg-white/[0.02] border border-white/[0.04] rounded-2xl p-5 relative overflow-hidden shadow-sm">
-                                <div className="absolute top-0 left-0 w-1 h-full bg-blue-500"></div>
-                                <div className="flex gap-3 mb-4 items-center">
-                                    <Tag className="text-blue-500 w-4 h-4" />
-                                    <h3 className="font-semibold text-white text-sm">Scheme Impact Analysis</h3>
-                                </div>
-                                <div className="space-y-4">
-                                    <div className="flex justify-between items-end border-b border-white/[0.04] pb-3">
-                                        <span className="text-[11px] font-mono text-zinc-400 font-semibold uppercase tracking-widest">Effective Profit Margin</span>
-                                        <span className={`font-semibold text-lg flex items-center ${effectiveMarginWithScheme < 0 ? 'text-red-500' : (effectiveMarginWithScheme < expectedMargin ? 'text-orange-400' : 'text-brand-primary')}`}>
-                                            <NumberFlow value={effectiveMarginWithScheme} format={{ maximumFractionDigits: 1 }} /><span className="text-sm ml-0.5">%</span>
-                                        </span>
-                                    </div>
-
-                                    {effectiveMarginWithScheme < expectedMargin && (
-                                        <div className="bg-orange-500/10 border border-orange-500/20 text-orange-400 p-4 rounded-xl text-sm shadow-sm">
-                                            <p className="font-semibold mb-1 border-b border-orange-500/20 pb-2 inline-block">Warning: Low Profitability</p>
-                                            <p className="mt-2 leading-relaxed font-medium">
-                                                Giving {schemeGiven} free item(s) drops your margin to {effectiveMarginWithScheme.toFixed(1)}%.
-                                                To keep your {expectedMargin}% margin with this scheme, price the item at <strong className="text-white">₹{adjustedSellingPriceWithScheme.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>.
-                                            </p>
-                                        </div>
-                                    )}
-                                    {effectiveMarginWithScheme >= expectedMargin && effectiveMarginWithScheme > 0 && (
-                                        <div className="bg-brand-primary/10 border border-brand-primary/20 text-brand-primary p-4 rounded-xl text-sm shadow-sm">
-                                            <p className="font-semibold mb-1">Profitable Scheme</p>
-                                            <p className="mt-1 font-medium text-brand-primary/80">You are still making target margins even with the free items.</p>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                    </div>
-                    <div className="bg-white/[0.02] p-4 text-center border-t border-white/[0.04] space-y-3">
-                        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#111] p-3 rounded-xl border border-white/10">
-                          <select 
-                            value={selectedItemId} 
-                            onChange={e => {
-                              const id = e.target.value;
-                              setSelectedItemId(id);
-                              const selected = items.find(i => i.id === id);
-                              if (selected) {
-                                setPurchasePrice(selected.purchasePrice || 100);
-                                setGstRate(selected.taxRate || 18);
-                              }
-                            }}
-                            className="bg-black text-white text-xs px-3 py-2 rounded-lg border border-white/10 focus:outline-none flex-1 w-full"
-                          >
-                            <option value="">-- Connect Catalog Item --</option>
-                            {items.filter(i => i.type === 'product').map(i => (
-                              <option key={i.id} value={i.id}>{i.name} (Current: ₹{i.salePrice})</option>
-                            ))}
-                          </select>
-
-                          {selectedItemId && (
-                            <button
-                              onClick={async () => {
-                                const item = items.find(i => i.id === selectedItemId);
-                                if (item) {
-                                  await updateItem(selectedItemId, { salePrice: Math.round(targetSellingPrice) });
-                                  addNotification(`Updated ${item.name} Selling Price to ₹${Math.round(targetSellingPrice)} in catalog!`, 'success');
-                                }
-                              }}
-                              className="bg-[#33D17A] text-[#062E1B] text-xs font-bold px-4 py-2 rounded-lg hover:bg-[#33D17A]/90 whitespace-nowrap w-full sm:w-auto"
-                            >
-                              Apply Price to Catalog
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-[9px] font-semibold tracking-[0.2em] font-mono text-zinc-500 uppercase leading-relaxed">
-                            *Calculations assume GST is passed equally on cost and sale. Free scheme items absorb cost without generating revenue.
-                        </p>
-                    </div>
-
-                </div>
-            </div>
-        </div>
-    );
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <header>
+        <h1 className="flex items-center gap-3 font-heading text-2xl font-semibold text-white"><Calculator className="h-6 w-6 text-brand-primary" /> Margin &amp; Scheme Calculator</h1>
+        <p className="mt-2 text-sm text-zinc-400">Calculate a selling price and compare the effect of giving away free units.</p>
+      </header>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <section className={cardClass} aria-labelledby="pricing-inputs">
+          <h2 id="pricing-inputs" className="font-semibold text-white">Pricing inputs</h2>
+          <fieldset disabled={saving} className="grid gap-4 sm:grid-cols-2">
+            <label className={labelClass}>Pricing method
+              <select value={values.mode} onChange={event => change('mode', event.target.value as MarginInput['mode'])} className={fieldClass}>
+                <option value="markup">Markup on cost</option>
+                <option value="margin">Gross margin on sales</option>
+              </select>
+            </label>
+            {numberField('target', values.mode === 'margin' ? 'Target gross margin (%)' : 'Target markup (%)')}
+            {numberField('cost', 'Purchase price (₹)')}
+            <label className={labelClass}>Purchase price basis
+              <select value={values.basis} onChange={event => change('basis', event.target.value as MarginInput['basis'])} className={fieldClass}>
+                <option value="inclusive">Includes GST</option>
+                <option value="exclusive">Excludes GST</option>
+              </select>
+            </label>
+            {numberField('gst', 'GST rate (%)')}
+          </fieldset>
+          <fieldset disabled={saving} className="grid gap-4 border-t border-white/10 pt-4 sm:grid-cols-2">
+            <legend className="mb-3 pr-3 text-sm font-semibold text-white">Buy X, get Y free</legend>
+            {numberField('paid', 'Paid quantity', true)}
+            {numberField('free', 'Free quantity', true)}
+          </fieldset>
+          {canViewInventory && <div className="space-y-3 border-t border-white/10 pt-4">
+            <label className={labelClass}>Catalog product
+              <select value={selectedItemId} onChange={event => selectItem(event.target.value)} disabled={saving} className={fieldClass}>
+                <option value="">Enter prices manually</option>
+                {items.filter(item => item.type === 'product').map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            {selectedItem && <p className="text-sm text-zinc-400">Catalog cost and selling prices are before GST.</p>}
+            {selectedItem && canEditInventory && <>
+              {result && !matchesCatalogTax && <p className="text-sm text-amber-200">Match the product’s GST rate before applying the price.</p>}
+              <button type="button" disabled={saving || !result || result.zeroCost || !matchesCatalogTax} onClick={() => void applyPrice()}
+                className="rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-semibold text-black disabled:opacity-40">
+                {saving ? 'Saving price…' : 'Apply regular price before GST'}
+              </button>
+            </>}
+            {saveStatus && <p role={saveStatus.error ? 'alert' : 'status'} className={saveStatus.error ? 'text-sm text-red-300' : 'text-sm text-emerald-300'}>{saveStatus.message}</p>}
+          </div>}
+        </section>
+        <section className={cardClass} aria-labelledby="pricing-results">
+          <h2 id="pricing-results" className="font-semibold text-white">Pricing results</h2>
+          {error && <p role="alert" className="rounded-xl bg-red-500/10 p-4 text-sm text-red-200">{error}</p>}
+          {result && <>
+            <dl className="grid grid-cols-2 gap-4">
+              <div className="col-span-2">
+                <dt className="text-sm text-zinc-300">Selling price including GST</dt>
+                <dd className="break-words font-heading text-4xl font-semibold text-brand-primary">{money(result.regular.inclusive)}</dd>
+              </div>
+              <div><dt className="text-sm text-zinc-400">Selling price before GST</dt><dd className="font-semibold text-white">{money(result.regular.exclusive)}</dd></div>
+              <div><dt className="text-sm text-zinc-400">Purchase cost before GST</dt><dd className="font-semibold text-white">{money(result.cost)}</dd></div>
+              <div><dt className="text-sm text-zinc-400">Profit per unit before GST</dt><dd className="font-semibold text-white">{money(result.profit)}</dd></div>
+            </dl>
+            <p className="text-sm text-zinc-400">{result.zeroCost
+              ? 'At zero cost, the break-even price is ₹0.00. Set a positive selling price separately.'
+              : `The price before GST is rounded up to the next paise when needed to meet your target ${targetLabel}.`}</p>
+            {result.scheme && <div className="space-y-3 rounded-xl border border-white/10 bg-[#111] p-4">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-white"><Tag className="h-4 w-4 text-sky-400" /> Scheme impact</h3>
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div><dt className="text-sm text-zinc-400">Effective {targetLabel} at regular price</dt><dd className="font-semibold text-white">
+                  {result.scheme.percentage === null ? 'Undefined' : `${percent.format(result.scheme.percentage)}%`}
+                </dd></div>
+                <div><dt className="text-sm text-zinc-400">Scheme profit before GST</dt><dd className="font-semibold text-white">{money(result.scheme.profit)}</dd></div>
+                <div><dt className="text-sm text-zinc-400">Adjusted price per paid unit before GST</dt><dd className="font-semibold text-white">{money(result.scheme.price.exclusive)}</dd></div>
+                <div><dt className="text-sm text-zinc-400">Adjusted price per paid unit including GST</dt><dd className="font-semibold text-white">{money(result.scheme.price.inclusive)}</dd></div>
+              </dl>
+              <p className="text-xs text-zinc-400">The estimate excludes GST from profit and counts free units as a cost.</p>
+            </div>}
+          </>}
+        </section>
+      </div>
+    </div>
+  );
 }

@@ -29,17 +29,20 @@ export function AddServiceModal({ isOpen, onClose }: AddServiceModalProps) {
   const [taxRate, setTaxRate] = useState<number>(0);
   const [doctorId, setDoctorId] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      alert('Service name is required');
+      setError('Service name is required.');
       return;
     }
 
+    if (isSubmitting) return;
     setIsSubmitting(true);
+    setError('');
     try {
       const doc = doctors.find((d) => d.id === doctorId);
       await addService({
@@ -47,14 +50,13 @@ export function AddServiceModal({ isOpen, onClose }: AddServiceModalProps) {
         category,
         defaultPrice: defaultPrice === '' ? 0 : Number(defaultPrice),
         taxRate: Number(taxRate) || 0,
-        doctorId: doctorId || undefined,
-        doctorName: doc?.name || undefined,
+        ...(doc ? { doctorId: doc.id, doctorName: doc.name } : {}),
         isActive: true
       });
       onClose();
     } catch (err) {
       console.error(err);
-      alert('Failed to add service');
+      setError('Could not add the service. Try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -79,6 +81,7 @@ export function AddServiceModal({ isOpen, onClose }: AddServiceModalProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {error && <p role="alert" className="text-red-300">{error}</p>}
           <div>
             <label className="text-[11px] text-[#9A9C97] block mb-1">Service Name *</label>
             <input

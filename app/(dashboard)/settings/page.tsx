@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { isClinicIndustry } from '@/lib/workspace/clinicIndustry';
 import { useAuth, NewBusinessInput } from '@/hooks/useAuth';
 import {
   Save,
@@ -266,9 +267,7 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-1">
             {allBusinesses.map((b) => {
               const isCurrent = b.id === currentBusiness?.id;
-              const isClinicBiz = ['clinic', 'hospital', 'healthcare', 'polyclinic'].includes(
-                (b.industry || '').toLowerCase()
-              );
+              const isClinicBiz = isClinicIndustry(b.industry);
 
               return (
                 <button

@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, createContext, useContext, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged, User, signOut as firebaseSignOut } from 'firebase/auth';
+import { isClinicIndustry } from '@/lib/workspace/clinicIndustry';
 import { 
   collection, 
   collectionGroup, 
@@ -523,11 +524,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     });
 
     // 2. If industry is clinic/hospital, auto provision clinic_settings
-    const isClinicIndustry = ['clinic', 'hospital', 'healthcare', 'polyclinic', 'pharmacy'].includes(
-      (data.industry || '').toLowerCase().trim()
-    );
-
-    if (isClinicIndustry) {
+    if (isClinicIndustry(data.industry)) {
       if (!isCurrent()) throw new Error('Workspace session changed.');
       await setDoc(doc(db, `businesses/${newBusinessId}/clinic_settings`, 'general'), {
         clinicName: data.name,
@@ -582,8 +579,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const isClinic = useMemo(() => {
     if (!activeBusinessRole) return false;
-    const ind = (business?.industry || '').toLowerCase().trim();
-    return ind === 'clinic' || ind === 'hospital' || ind === 'healthcare' || ind === 'polyclinic';
+    return isClinicIndustry(business?.industry);
   }, [activeBusinessRole, business?.industry]);
 
   const isPremium = useMemo(() => {

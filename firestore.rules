@@ -448,72 +448,81 @@ service cloud.firestore {
       // ==========================================================
       
       // Patient invoices / OPD / IPD bills
+      function isClinicIndustry(industry) {
+        return industry is string && industry.lower().matches('^\\s*(clinic|hospital|healthcare|polyclinic|pharmacy)\\s*$');
+      }
+
+      function hasClinicPermission(level) {
+        return hasPermission(businessId, 'clinic', level)
+          && isClinicIndustry(get(/databases/$(database)/documents/businesses/$(businessId)).data.industry);
+      }
+
       match /clinic_bills/{billId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Patient master medical records (Sensitive PHI)
       match /clinic_patients/{patientId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Doctor directory & commission tariff rules
       match /clinic_doctors/{doctorId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Clinical services & tariff list
       match /clinic_services/{serviceId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Pharmacy & clinical inventory
       match /clinic_inventory/{itemId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Medical suppliers & distributors
       match /clinic_suppliers/{supplierId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Clinic operational expenses
       match /clinic_expenses/{expenseId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Purchase invoices (Medical suppliers)
       match /clinic_purchases/{purchaseId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Payments & settlements
       match /clinic_payments/{paymentId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // Stock damage / expiry / audit adjustments
       match /clinic_stock_adjustments/{adjustmentId} {
-        allow read: if hasPermission(businessId, 'clinic', 'view');
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow read: if hasClinicPermission('view');
+        allow write: if hasClinicPermission('edit');
       }
 
       // IMMUTABLE CLINICAL & FINANCIAL AUDIT LOG
       match /clinic_audits/{auditId} {
         // Authorized clinic viewers can read audit records.
-        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow read: if hasClinicPermission('view');
 
         // Authorized clinic users can append an audit event.
-        allow create: if hasPermission(businessId, 'clinic', 'view');
+        allow create: if hasClinicPermission('edit');
 
         // Audit records are strictly append-only and IMMUTABLE.
         allow update: if false;
@@ -523,13 +532,12 @@ service cloud.firestore {
       // CLINIC SETTINGS & BRANDING
       match /clinic_settings/{settingsId} {
         // Clinic members can read clinic configuration.
-        allow read: if hasPermission(businessId, 'clinic', 'view');
+        allow read: if hasClinicPermission('view');
 
         // Edit requires clinic edit permission
-        allow write: if hasPermission(businessId, 'clinic', 'edit');
+        allow write: if hasClinicPermission('edit');
         allow create: if settingsId == 'general' && isCreatingBusinessOwner()
-          && getAfter(/databases/$(database)/documents/businesses/$(businessId)).data.industry
-            in ['clinic', 'hospital', 'healthcare', 'polyclinic', 'pharmacy'];
+          && isClinicIndustry(getAfter(/databases/$(database)/documents/businesses/$(businessId)).data.industry);
       }
     }
 

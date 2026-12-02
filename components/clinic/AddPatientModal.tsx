@@ -25,37 +25,40 @@ export function AddPatientModal({ isOpen, onClose }: AddPatientModalProps) {
   const [chronicConditions, setChronicConditions] = useState('');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !phone.trim()) {
-      alert('Patient name and phone are required');
+      setError('Patient name and phone are required.');
       return;
     }
 
+    if (isSubmitting) return;
     setIsSubmitting(true);
+    setError('');
     try {
       const uhid = `UHID-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
       await addPatient({
         uhid,
         name: name.trim(),
         phone: phone.trim(),
-        email: email.trim() || undefined,
+        email: email.trim(),
         age: age === '' ? 0 : Number(age),
         gender,
         bloodGroup,
-        address: address.trim() || undefined,
-        gstin: gstin.trim() || undefined,
+        address: address.trim(),
+        gstin: gstin.trim(),
         allergies: allergies ? allergies.split(',').map((s) => s.trim()) : [],
         chronicConditions: chronicConditions ? chronicConditions.split(',').map((s) => s.trim()) : [],
-        notes: notes.trim() || undefined
+        notes: notes.trim()
       });
       onClose();
     } catch (err) {
       console.error(err);
-      alert('Failed to register patient');
+      setError('Could not register the patient. Try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -80,6 +83,7 @@ export function AddPatientModal({ isOpen, onClose }: AddPatientModalProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {error && <p role="alert" className="text-red-300">{error}</p>}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-[11px] text-[#9A9C97] block mb-1">Full Name *</label>

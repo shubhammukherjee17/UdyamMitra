@@ -6,7 +6,9 @@ Use Node.js 24, npm, and Java 17. Start from the repository root with ports 8080
 
 ```bash
 npm ci
+npm run lint
 npm run test:all
+npm run build
 ```
 
 Run either part separately when diagnosing a failure.
@@ -23,6 +25,27 @@ npm run test:auth
 The rules suite uses the demo project `demo-udyammitra-rbac-test` and requires a loopback emulator. It needs no Firebase credentials or `.env.local`. Each test resets and seeds only the demo project. The [fixtures](tests/fixtures/firestore.mjs) include an owner and staff permission variants, a separate business, and a clinic with an authorized staff member and synthetic patient data. The runner runs emulator test files sequentially to prevent one file from resetting another file's fixtures.
 
 The emulator suite checks team roster permissions, owner protection, revocation, direct `sales` permissions, and cross-business and clinic isolation. It also tests the application's shared `transactions` collection with owner, sales-only, purchases-only, read-only, and revoked roles. The tests use the same transaction type groups as the app's Firestore queries and cover all six supported types.
+
+### Core release browser checks
+
+With ports 8080, 9099, and 3100 available, install the Playwright browser and run the signed-in journey after the other emulator suites finish.
+
+```bash
+npx playwright install chromium
+npm run test:browser
+```
+
+On Windows, set `$env:PLAYWRIGHT_CHANNEL = 'msedge'` before running the suite to use an installed Edge browser. The suite starts a separate Next.js development server and the Firebase Auth and Firestore emulators for `demo-udyammitra-release`. It uses synthetic records and verifies team email through the Auth emulator. It exercises the in-app invitation link with SMTP disabled.
+
+The owner signs up, creates a customer, supplier, and product, and posts a purchase that increases stock from 5 to 9. An invited billing executive verifies their email, gains sales access, and is denied purchase, inventory-edit, report, and team routes. The staff member posts a ₹236 invoice and records full payment. The owner verifies that stock drops to 7 and that the Day Book CSV contains the invoice, collection, and purchase with the expected amounts.
+
+The [Core release workflow](.github/workflows/core-release.yml) runs lint, the complete automated suite, and the production build in one job. A second job runs the signed-in browser check. On browser failure, inspect `test-results/` or download the workflow's browser artifacts.
+
+### Clinic access and directories
+
+The browser suite also signs into a pharmacy workspace with clinic edit access, registers a synthetic patient and doctor, adds a service without an assigned doctor, removes a legacy doctor record, and saves clinic settings. A second signed-in clinic viewer checks the saved records and disabled editing. Staff without clinic permission and retail users are denied.
+
+The Firestore emulator tests exercise the same industry and staff permission checks on direct database reads and writes. The [Firestore rules](firestore.rules) must be published to the configured project before releasing this checkpoint.
 
 ### Report snapshot checks
 
@@ -302,3 +325,12 @@ Publish the updated [Firestore rules](firestore.rules) with the account changes.
 4. Open and close the mobile drawer with the More button and Escape. Switch to a second workspace from Settings and verify that the prior workspace’s search records and notifications are cleared.
 
 The in-app tray holds notifications for the active workspace in the current app session. Checkpoint 23 adds no Firestore rules changes.
+
+### Margin calculator
+
+1. Enter ₹118 as a GST-inclusive cost with 18% GST and a 20% target. Markup should give ₹120.00 before GST and ₹141.60 including GST. Gross margin should give ₹125.00 before GST and ₹147.50 including GST.
+2. Keep gross margin selected and enter 10 paid and 2 free units. At the regular price the effective margin should be 4%. The adjusted price should be ₹150.00 before GST and ₹177.00 including GST. Set the paid quantity to zero with free units present. The calculator should explain the error and hide the result.
+3. Try blank and malformed costs, a 100% gross margin, and fractional quantities. Choose a product with zero cost and zero GST to verify that both inputs stay zero and applying a price is disabled.
+4. As a user with inventory edit access, select a product with ₹12.34 pre-GST cost and 5% GST. A 2.50% markup should give ₹12.65 before GST and ₹13.28 including GST. Apply the price and select the product on a single-unit sales invoice to verify the same rate and total. Repeat with inventory view-only access and verify that the calculator can read the product while the apply action is unavailable.
+
+The scheme estimate excludes GST from profit and adds the cost of free units. The calculation rounds the pre-GST recommendation up to a paise when needed, and then calculates GST using the same rounding as an invoice line. Checkpoint 24 adds no Firestore rules changes.

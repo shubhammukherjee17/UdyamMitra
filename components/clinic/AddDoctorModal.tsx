@@ -20,17 +20,20 @@ export function AddDoctorModal({ isOpen, onClose }: AddDoctorModalProps) {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !specialization.trim()) {
-      alert('Doctor name and specialization are required');
+      setError('Doctor name and specialization are required.');
       return;
     }
 
+    if (isSubmitting) return;
     setIsSubmitting(true);
+    setError('');
     try {
       await addDoctor({
         name: name.trim(),
@@ -45,7 +48,7 @@ export function AddDoctorModal({ isOpen, onClose }: AddDoctorModalProps) {
       onClose();
     } catch (err) {
       console.error(err);
-      alert('Failed to add doctor');
+      setError('Could not add the doctor. Try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -70,6 +73,7 @@ export function AddDoctorModal({ isOpen, onClose }: AddDoctorModalProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {error && <p role="alert" className="text-red-300">{error}</p>}
           <div>
             <label className="text-[11px] text-[#9A9C97] block mb-1">Doctor Full Name *</label>
             <input

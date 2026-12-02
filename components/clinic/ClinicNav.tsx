@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useClinicStore } from '@/store/useClinicStore';
+import { usePermission } from '@/hooks/useAuth';
 import { ClinicRole } from '@/types/clinic';
 import { CreateBillModal } from '@/components/clinic/CreateBillModal';
 
@@ -55,6 +56,7 @@ const availableRoles: ClinicRole[] = [
 ];
 
 export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
+  const canEdit = usePermission('clinic', 'edit');
   const pathname = usePathname();
   const { settings, setActiveRole } = useClinicStore();
   const [internalBillOpen, setInternalBillOpen] = useState(false);
@@ -68,6 +70,7 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
   };
 
   useEffect(() => {
+    if (!canEdit) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       // Check for F2 key
       if (e.key === 'F2') {
@@ -79,7 +82,7 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onOpenNewBill]);
+  }, [canEdit, onOpenNewBill]);
 
   return (
     <div className="flex flex-col gap-3.5 mb-6">
@@ -108,7 +111,7 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
           </div>
 
           {/* Role Switcher & New Bill Action */}
-          <div className="flex items-center flex-wrap gap-3">
+          {canEdit && <div className="flex items-center flex-wrap gap-3">
             {/* Role Simulation Pill */}
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] hover:border-white/15 transition-colors text-xs">
               <ShieldCheck className="w-4 h-4 text-amber-400" />
@@ -139,7 +142,7 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
                 F2
               </kbd>
             </button>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -176,7 +179,7 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
       </div>
 
       {/* Internal Modal for pages that don't pass onOpenNewBill */}
-      {!onOpenNewBill && (
+      {canEdit && !onOpenNewBill && (
         <CreateBillModal
           isOpen={internalBillOpen}
           onClose={() => setInternalBillOpen(false)}

@@ -28,6 +28,10 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  ...(process.env.NEXT_PUBLIC_RELEASE_TEST === '1' ? {
+    distDir: '.next-release-test',
+    typescript: { tsconfigPath: 'tsconfig.release-test.json' },
+  } : {}),
   serverExternalPackages: ['pdf-parse', '@napi-rs/canvas', 'tesseract.js'],
   images: {
     remotePatterns: [

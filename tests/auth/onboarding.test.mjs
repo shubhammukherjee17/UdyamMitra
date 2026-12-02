@@ -97,7 +97,8 @@ test('an interrupted Google account can finish setup with its original Firebase 
   const setup = await completeInitialWorkspace(db, resumed, { ...input, industry: 'retail' });
   assert.equal((await owned(db, resumed.uid)).length, 1);
   assert.equal((await getDocFromServer(doc(db, 'users', resumed.uid))).get('currentBusinessId'), setup.businessId);
-  assert.equal((await getDocFromServer(doc(db, 'businesses', setup.businessId, 'clinic_settings', 'general'))).exists(), false);
+  await assert.rejects(getDocFromServer(doc(db, 'businesses', setup.businessId, 'clinic_settings', 'general')),
+    { code: 'permission-denied' });
 });
 
 test('a denied setup write is rolled back and the existing Auth account can retry', async () => {

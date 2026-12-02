@@ -1,0 +1,41 @@
+import { defineConfig, devices } from '@playwright/test';
+
+const projectId = 'demo-udyammitra-release';
+const baseURL = 'http://127.0.0.1:3100';
+
+if (process.env.FIREBASE_AUTH_EMULATOR_HOST !== '127.0.0.1:9099'
+  || process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8080') {
+  throw new Error('Use npm run test:browser to start the local Firebase emulators.');
+}
+
+export default defineConfig({
+  testDir: './tests/browser',
+  workers: 1,
+  timeout: 180_000,
+  expect: { timeout: 15_000 },
+  reporter: process.env.CI ? 'github' : 'list',
+  use: {
+    ...devices['Desktop Chrome'],
+    baseURL,
+    timezoneId: 'Asia/Kolkata',
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+    actionTimeout: 20_000,
+    trace: 'retain-on-failure',
+  },
+  webServer: {
+    command: 'npm run dev -- --webpack --hostname 127.0.0.1 --port 3100',
+    url: `${baseURL}/login`,
+    timeout: 120_000,
+    reuseExistingServer: false,
+    env: {
+      NEXT_TELEMETRY_DISABLED: '1',
+      NEXT_PUBLIC_RELEASE_TEST: '1',
+      NEXT_PUBLIC_FIREBASE_API_KEY: 'emulator-api-key',
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: `${projectId}.firebaseapp.com`,
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: projectId,
+      FIREBASE_PROJECT_ID: projectId,
+      APP_URL: baseURL,
+      SMTP_USER: '', SMTP_PASS: '', EMAIL_USER: '', EMAIL_PASS: '',
+    },
+  },
+});

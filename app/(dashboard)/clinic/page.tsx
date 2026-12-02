@@ -428,7 +428,7 @@ export default function ClinicDashboardPage() {
                     <YAxis stroke="#75777F" fontSize={11} tickLine={false} tickFormatter={(v) => `₹${v}`} />
                     <Tooltip
                       contentStyle={{ backgroundColor: '#141613', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
-                      formatter={(value: any) => [`₹${Number(value).toFixed(2)}`, 'Revenue']}
+                      formatter={(value) => [`₹${Number(value).toFixed(2)}`, 'Revenue']}
                     />
                     <Bar dataKey="total" fill="#54D68C" radius={[6, 6, 0, 0]} />
                   </BarChart>
@@ -466,7 +466,7 @@ export default function ClinicDashboardPage() {
                       </Pie>
                       <Tooltip
                         contentStyle={{ backgroundColor: '#141613', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '8px', color: '#fff', fontSize: '11px' }}
-                        formatter={(value: any) => [`₹${Number(value).toFixed(2)}`, 'Received']}
+                        formatter={(value) => [`₹${Number(value).toFixed(2)}`, 'Received']}
                       />
                     </PieChart>
                   </ResponsiveContainer>

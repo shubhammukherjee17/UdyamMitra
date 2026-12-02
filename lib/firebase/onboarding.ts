@@ -3,6 +3,7 @@ import { collection, doc, getDocsFromServer, query, runTransaction, where, type 
 import type { Business, BusinessMember, UserProfile } from '@/types';
 import type { ClinicSettings } from '@/types/clinic';
 import { OWNER_PERMISSIONS } from '@/types/team';
+import { isClinicIndustry } from '@/lib/workspace/clinicIndustry';
 
 export interface InitialWorkspaceInput {
   businessName: string;
@@ -13,7 +14,6 @@ export interface InitialWorkspaceInput {
 }
 
 type SetupAccount = Pick<User, 'uid' | 'email'>;
-const clinicIndustries = new Set(['clinic', 'hospital', 'healthcare', 'polyclinic', 'pharmacy']);
 
 export async function completeInitialWorkspace(
   db: Firestore,
@@ -57,7 +57,7 @@ export async function completeInitialWorkspace(
       name: businessName, industry, gstin: input.gstin.trim().toUpperCase(),
       phone, email, address: '', upiId: '', ownerId: user.uid, createdAt,
     };
-    const isClinic = clinicIndustries.has(business.industry?.trim().toLowerCase() ?? '');
+    const isClinic = isClinicIndustry(business.industry);
     const existingMember = recovery ? await transaction.get(memberRef) : null;
     const existingClinic = recovery && isClinic ? await transaction.get(clinicRef) : null;
 

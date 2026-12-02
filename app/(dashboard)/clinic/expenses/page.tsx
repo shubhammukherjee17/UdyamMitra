@@ -118,7 +118,7 @@ export default function ClinicExpensesPage() {
                 </Pie>
                 <Tooltip
                   contentStyle={{ backgroundColor: '#141613', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '8px', color: '#fff', fontSize: '11px' }}
-                  formatter={(val: any) => [`₹${Number(val).toFixed(2)}`, 'Spent']}
+                  formatter={(val) => [`₹${Number(val).toFixed(2)}`, 'Spent']}
                 />
               </PieChart>
             </ResponsiveContainer>

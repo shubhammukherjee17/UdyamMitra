@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   Settings,
   Building2,
@@ -11,11 +11,13 @@ import {
   Save
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
+import { usePermission } from '@/hooks/useAuth';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { ClinicRole } from '@/types/clinic';
 
 export default function ClinicSettingsPage() {
-  const { settings, updateSettings, setActiveRole } = useClinicStore();
+  const { settings, updateSettings } = useClinicStore();
+  const canEdit = usePermission('clinic', 'edit');
 
   const [clinicName, setClinicName] = useState(settings.clinicName || '');
   const [doctorInCharge, setDoctorInCharge] = useState(settings.doctorInCharge || '');
@@ -29,40 +31,39 @@ export default function ClinicSettingsPage() {
   const [upiId, setUpiId] = useState(settings.upiId || '');
   const [termsAndConditions, setTermsAndConditions] = useState(settings.termsAndConditions || '');
   const [isSaved, setIsSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (settings) {
-      setClinicName(settings.clinicName || '');
-      setDoctorInCharge(settings.doctorInCharge || '');
-      setTagline(settings.tagline || '');
-      setRegNumber(settings.regNumber || '');
-      setAddress(settings.address || '');
-      setPhone(settings.phone || '');
-      setEmail(settings.email || '');
-      setGstin(settings.gstin || '');
-      setBillPrefix(settings.billPrefix || 'CLN');
-      setUpiId(settings.upiId || '');
-      setTermsAndConditions(settings.termsAndConditions || '');
-    }
-  }, [settings]);
+  const [loadedSettings, setLoadedSettings] = useState(settings);
+  if (settings !== loadedSettings) {
+    setLoadedSettings(settings);
+    setClinicName(settings.clinicName || '');
+    setDoctorInCharge(settings.doctorInCharge || '');
+    setTagline(settings.tagline || '');
+    setRegNumber(settings.regNumber || '');
+    setAddress(settings.address || '');
+    setPhone(settings.phone || '');
+    setEmail(settings.email || '');
+    setGstin(settings.gstin || '');
+    setBillPrefix(settings.billPrefix || 'CLN');
+    setUpiId(settings.upiId || '');
+    setTermsAndConditions(settings.termsAndConditions || '');
+  }
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updateSettings({
-      clinicName,
-      doctorInCharge,
-      tagline,
-      regNumber,
-      address,
-      phone,
-      email,
-      gstin,
-      billPrefix,
-      upiId,
-      termsAndConditions
-    });
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 3000);
+    if (!canEdit || isSaving) return;
+    setIsSaved(false);
+    setIsSaving(true);
+    setError('');
+    try {
+      await updateSettings({ clinicName, doctorInCharge, tagline, regNumber, address, phone, email, gstin, billPrefix, upiId, termsAndConditions });
+      setIsSaved(true);
+    } catch {
+      setError('Could not save clinic settings. Check your connection and access, then try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -84,7 +85,9 @@ export default function ClinicSettingsPage() {
         )}
       </div>
 
-      <form onSubmit={handleSave} className="space-y-6">
+      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+      <form onSubmit={handleSave} onChange={() => setIsSaved(false)}>
+        <fieldset disabled={!canEdit || isSaving} className="space-y-6">
         {/* Section 1: Clinic Profile & Invoice Header */}
         <div className="p-6 rounded-2xl bg-[#171916] border border-white/[0.08] shadow-lg space-y-4">
           <h3 className="font-heading font-bold text-sm text-white flex items-center gap-2">
@@ -94,8 +97,9 @@ export default function ClinicSettingsPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="text-[11px] text-[#9A9C97] block mb-1">Clinic / Polyclinic Name *</label>
+              <label htmlFor="clinic-name" className="text-[11px] text-[#9A9C97] block mb-1">Clinic / Polyclinic Name *</label>
               <input
+                id="clinic-name"
                 type="text"
                 value={clinicName}
                 onChange={(e) => setClinicName(e.target.value)}
@@ -215,9 +219,10 @@ export default function ClinicSettingsPage() {
             className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs shadow-lg transition-all active:scale-[0.98]"
           >
             <Save className="w-4 h-4" />
-            <span>Save Clinic Settings</span>
+            <span>{isSaving ? 'Saving...' : 'Save Clinic Settings'}</span>
           </button>
         </div>
+        </fieldset>
       </form>
     </div>
   );

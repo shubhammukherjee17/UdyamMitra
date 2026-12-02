@@ -57,7 +57,7 @@ export function ManualAccountForm({ account }: { account?: BankAccount }) {
         <Link href="/banking" aria-label="Back to banking" className="rounded-xl border border-white/10 p-2 text-zinc-300"><ArrowLeft className="h-5 w-5" /></Link>
         <h1 className="text-2xl font-semibold text-white">{account ? 'Edit account' : 'Add new account'}</h1>
       </header>
-      <form onSubmit={handleSubmit(save)} className="space-y-5 rounded-2xl border border-zinc-800 bg-[#141414] p-5 sm:p-8">
+      <form onSubmit={event => void handleSubmit(save)(event)} className="space-y-5 rounded-2xl border border-zinc-800 bg-[#141414] p-5 sm:p-8">
         {error && <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
         <fieldset disabled={isSubmitting} className="grid gap-5 md:grid-cols-2">
           <label className={labelClass}>Account type

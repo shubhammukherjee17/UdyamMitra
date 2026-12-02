@@ -239,6 +239,21 @@ export function parseVCardContent(
 /**
  * Checks if the W3C Contact Picker API is available in the current browser/PWA context.
  */
+type WebContact = {
+  name?: string | string[];
+  tel?: string | string[];
+  email?: string | string[];
+  icon?: (Blob | string)[];
+  address?: (string | { addressLine?: string | string[]; city?: string; region?: string; postalCode?: string; country?: string })[];
+};
+
+type ContactNavigator = Navigator & {
+  contacts: {
+    getProperties?: () => Promise<string[]>;
+    select: (properties: string[], options: { multiple: boolean }) => Promise<WebContact[]>;
+  };
+};
+
 export function isNativeContactPickerSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -253,8 +268,9 @@ export function isNativeContactPickerSupported(): boolean {
 export async function getNativeContactProperties(): Promise<string[]> {
   if (!isNativeContactPickerSupported()) return [];
   try {
-    if ('getProperties' in (navigator as any).contacts) {
-      return await (navigator as any).contacts.getProperties();
+    const { contacts } = navigator as ContactNavigator;
+    if (contacts.getProperties) {
+      return await contacts.getProperties();
     }
   } catch (e) {
     console.warn('Failed to query contact properties:', e);
@@ -278,7 +294,7 @@ export async function openNativeContactPicker(
   const candidateProps = ['name', 'tel', 'email', 'address', 'icon'];
   const propsToRequest = candidateProps.filter(p => supported.length === 0 || supported.includes(p));
 
-  const rawContacts = await (navigator as any).contacts.select(propsToRequest, { multiple });
+  const rawContacts = await (navigator as ContactNavigator).contacts.select(propsToRequest, { multiple });
   return parseWebContacts(rawContacts, defaultType);
 }
 
@@ -286,7 +302,7 @@ export async function openNativeContactPicker(
  * Parses native browser Contact Picker API result objects (navigator.contacts.select)
  */
 export function parseWebContacts(
-  rawContacts: any[],
+  rawContacts: WebContact[],
   defaultType: 'customer' | 'vendor' = 'customer'
 ): ParsedContactDraft[] {
   if (!Array.isArray(rawContacts)) return [];

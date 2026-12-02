@@ -58,7 +58,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
     return suppliers.find((s) => s.id === selectedSupplierId);
   }, [suppliers, selectedSupplierId]);
 
-  const handleItemChange = (index: number, field: keyof ClinicPurchaseBillItem, value: any) => {
+  const handleItemChange = (index: number, field: keyof ClinicPurchaseBillItem, value: string | number) => {
     const updated = [...items];
     const item = { ...updated[index], [field]: value };
 

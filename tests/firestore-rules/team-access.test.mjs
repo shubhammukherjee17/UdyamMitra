@@ -81,6 +81,35 @@ test('The signed-in business lookup lists only businesses owned by the caller', 
   await assertSucceeds(staffDb.doc('businesses/biz_main').get());
 });
 
+test('Clinic directories require a clinic industry and the appropriate staff permission', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const admin = context.firestore();
+    await admin.doc('businesses/biz_main/clinic_patients/legacy').set({ name: 'Synthetic legacy record' });
+    await admin.doc('businesses/biz_clinic/members/clinic_viewer').set({
+      uid: 'clinic_viewer', role: 'custom', status: 'active', permissions: { clinic: 'view' },
+    });
+    await admin.doc('businesses/biz_clinic/members/clinic_no_access').set({
+      uid: 'clinic_no_access', role: 'custom', status: 'active', permissions: { clinic: 'none' },
+    });
+    await admin.doc('businesses/biz_clinic').update({ industry: ' Pharmacy ' });
+  });
+
+  const clinic = 'businesses/biz_clinic';
+  const editor = testEnv.authenticatedContext('clinic_staff').firestore();
+  const viewer = testEnv.authenticatedContext('clinic_viewer').firestore();
+  const noAccess = testEnv.authenticatedContext('clinic_no_access').firestore();
+  const records = ['clinic_patients/test', 'clinic_doctors/test', 'clinic_services/test', 'clinic_settings/general'];
+  for (const record of records) {
+    await assertSucceeds(editor.doc(`${clinic}/${record}`).set({ name: 'Synthetic record' }));
+    await assertSucceeds(viewer.doc(`${clinic}/${record}`).get());
+    await assertFails(viewer.doc(`${clinic}/${record}`).update({ name: 'Unauthorized edit' }));
+    await assertFails(noAccess.doc(`${clinic}/${record}`).get());
+    await assertFails(getManagerDb().doc(`businesses/biz_main/${record}`).set({ name: 'Wrong industry' }));
+  }
+  await assertFails(getOwnerDb().doc('businesses/biz_main/clinic_patients/legacy').get());
+  await assertFails(getManagerDb().collection('businesses/biz_main/clinic_patients').get());
+});
+
 test('Expense viewers can read categories and expenses, while only editors can write categories', async () => {
   const root = 'businesses/biz_main';
   const viewer = testEnv.authenticatedContext('expense_viewer').firestore();

@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { create } from 'zustand';
+import { collection, doc, getDocFromServer, getDocsFromServer, limit, query, where } from 'firebase/firestore';
+import { db } from '@/lib/firebase/config';
 import {
   Patient,
   ClinicDoctor,
@@ -18,6 +20,16 @@ import {
 } from '@/types/clinic';
 import { getCollection, getDocument, setDocument, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
 import { workspaceRevision } from '@/lib/workspace/revision';
+
+async function directoryDocumentId(path: string, id: string) {
+  const saved = await getDocFromServer(doc(db, path, id));
+  if (saved.exists()) return id;
+
+  // Earlier versions stored the logical record ID inside an auto-ID document.
+  const legacy = await getDocsFromServer(query(collection(db, path), where('id', '==', id), limit(2)));
+  if (legacy.size !== 1) throw new Error('Could not identify the saved clinic record. Reload and try again.');
+  return legacy.docs[0].id;
+}
 
 // Default Blank Clinic Settings
 const defaultSettings: ClinicSettings = {
@@ -50,6 +62,7 @@ interface ClinicState {
   auditLogs: ClinicAuditLog[];
   settings: ClinicSettings;
   isLoading: boolean;
+  loadError: string;
   businessId: string | null;
 
   // Actions
@@ -115,10 +128,11 @@ const initialClinicData = {
 export const useClinicStore = create<ClinicState>((set, get) => ({
   ...initialClinicData,
   isLoading: false,
+  loadError: '',
   businessId: null,
 
   setBusinessId: (id) => {
-    set({ ...initialClinicData, businessId: id, isLoading: Boolean(id) });
+    set({ ...initialClinicData, businessId: id, isLoading: Boolean(id), loadError: '' });
   },
 
   fetchClinicData: async () => {
@@ -126,7 +140,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
     const { businessId } = get();
     if (!businessId) return;
 
-    set({ isLoading: true });
+    set({ isLoading: true, loadError: '' });
     try {
       const [
         billsData,
@@ -143,9 +157,9 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
         settingsData
       ] = await Promise.all([
         getCollection<ClinicBill>(`businesses/${businessId}/clinic_bills`).catch(() => []),
-        getCollection<Patient>(`businesses/${businessId}/clinic_patients`).catch(() => []),
-        getCollection<ClinicDoctor>(`businesses/${businessId}/clinic_doctors`).catch(() => []),
-        getCollection<ClinicService>(`businesses/${businessId}/clinic_services`).catch(() => []),
+        getCollection<Patient>(`businesses/${businessId}/clinic_patients`),
+        getCollection<ClinicDoctor>(`businesses/${businessId}/clinic_doctors`),
+        getCollection<ClinicService>(`businesses/${businessId}/clinic_services`),
         getCollection<ClinicInventoryItem>(`businesses/${businessId}/clinic_inventory`).catch(() => []),
         getCollection<ClinicSupplier>(`businesses/${businessId}/clinic_suppliers`).catch(() => []),
         getCollection<ClinicExpense>(`businesses/${businessId}/clinic_expenses`).catch(() => []),
@@ -153,7 +167,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
         getCollection<ClinicPaymentRecord>(`businesses/${businessId}/clinic_payments`).catch(() => []),
         getCollection<ClinicStockAdjustment>(`businesses/${businessId}/clinic_stock_adjustments`).catch(() => []),
         getCollection<ClinicAuditLog>(`businesses/${businessId}/clinic_audits`).catch(() => []),
-        getDocument<ClinicSettings>(`businesses/${businessId}/clinic_settings`, 'general').catch(() => null)
+        getDocument<ClinicSettings>(`businesses/${businessId}/clinic_settings`, 'general')
       ]);
       if (!isCurrent()) return;
 
@@ -175,7 +189,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
     } catch (err) {
       if (!isCurrent()) return;
       console.error('Error fetching clinic data:', err);
-      set({ isLoading: false });
+      set({ isLoading: false, loadError: 'Could not load clinic directories. Check your connection and access, then try again.' });
     }
   },
 
@@ -419,8 +433,10 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
   },
 
   addPatient: async (patientData) => {
-    const { patients, settings, logAudit, businessId } = get();
-    const docId = `pat-${Date.now()}`;
+    const { settings, logAudit, businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const docId = `pat-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const newPatient: Patient = {
       totalSpent: 0,
@@ -431,7 +447,9 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
       updatedAt: now
     };
 
-    set({ patients: [newPatient, ...patients] });
+    await setDocument(`businesses/${businessId}/clinic_patients`, docId, newPatient);
+    if (!isCurrent()) return docId;
+    set(state => ({ patients: [newPatient, ...state.patients] }));
 
     logAudit({
       actorName: settings.activeRole,
@@ -441,26 +459,24 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
       details: `Registered new patient: ${patientData.name} (${patientData.uhid})`
     });
 
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_patients`, newPatient).catch(console.error);
-    }
-
     return docId;
   },
 
   updatePatient: async (id, updates) => {
-    const { patients, businessId } = get();
-    const updated = patients.map((p) => (p.id === id ? { ...p, ...updates, updatedAt: new Date().toISOString() } : p));
-    set({ patients: updated });
-
-    if (businessId) {
-      updateDocument(`businesses/${businessId}/clinic_patients`, id, updates).catch(console.error);
-    }
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const path = `businesses/${businessId}/clinic_patients`;
+    const changes = { ...updates, updatedAt: new Date().toISOString() };
+    await updateDocument(path, await directoryDocumentId(path, id), changes);
+    if (isCurrent()) set(state => ({ patients: state.patients.map(record => record.id === id ? { ...record, ...changes } : record) }));
   },
 
   addDoctor: async (docData) => {
-    const { doctors, settings, logAudit, businessId } = get();
-    const docId = `doc-${Date.now()}`;
+    const { settings, logAudit, businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const docId = `doc-${crypto.randomUUID()}`;
     const newDoc: ClinicDoctor = {
       totalConsultations: 0,
       totalRevenueGenerated: 0,
@@ -469,7 +485,9 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
       createdAt: new Date().toISOString()
     };
 
-    set({ doctors: [...doctors, newDoc] });
+    await setDocument(`businesses/${businessId}/clinic_doctors`, docId, newDoc);
+    if (!isCurrent()) return docId;
+    set(state => ({ doctors: [...state.doctors, newDoc] }));
 
     logAudit({
       actorName: settings.activeRole,
@@ -479,61 +497,56 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
       details: `Added new doctor: ${docData.name} (${docData.specialization})`
     });
 
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_doctors`, newDoc).catch(console.error);
-    }
-
     return docId;
   },
 
   updateDoctor: async (id, updates) => {
-    const { doctors, businessId } = get();
-    const updated = doctors.map((d) => (d.id === id ? { ...d, ...updates } : d));
-    set({ doctors: updated });
-
-    if (businessId) {
-      updateDocument(`businesses/${businessId}/clinic_doctors`, id, updates).catch(console.error);
-    }
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const path = `businesses/${businessId}/clinic_doctors`;
+    await updateDocument(path, await directoryDocumentId(path, id), updates);
+    if (isCurrent()) set(state => ({ doctors: state.doctors.map(record => record.id === id ? { ...record, ...updates } : record) }));
   },
 
   deleteDoctor: async (id) => {
-    const { doctors, businessId } = get();
-    set({ doctors: doctors.filter((d) => d.id !== id) });
-
-    if (businessId) {
-      deleteDocument(`businesses/${businessId}/clinic_doctors`, id).catch(console.error);
-    }
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const path = `businesses/${businessId}/clinic_doctors`;
+    await deleteDocument(path, await directoryDocumentId(path, id));
+    if (isCurrent()) set(state => ({ doctors: state.doctors.filter(record => record.id !== id) }));
   },
 
   addService: async (srvData) => {
-    const { services, businessId } = get();
-    const srvId = `srv-${Date.now()}`;
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const srvId = `srv-${crypto.randomUUID()}`;
     const newService: ClinicService = { id: srvId, ...srvData };
-    set({ services: [...services, newService] });
-
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_services`, newService).catch(console.error);
-    }
+    await setDocument(`businesses/${businessId}/clinic_services`, srvId, newService);
+    if (!isCurrent()) return srvId;
+    set(state => ({ services: [...state.services, newService] }));
 
     return srvId;
   },
 
   updateService: async (id, updates) => {
-    const { services, businessId } = get();
-    set({ services: services.map((s) => (s.id === id ? { ...s, ...updates } : s)) });
-
-    if (businessId) {
-      updateDocument(`businesses/${businessId}/clinic_services`, id, updates).catch(console.error);
-    }
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const path = `businesses/${businessId}/clinic_services`;
+    await updateDocument(path, await directoryDocumentId(path, id), updates);
+    if (isCurrent()) set(state => ({ services: state.services.map(record => record.id === id ? { ...record, ...updates } : record) }));
   },
 
   deleteService: async (id) => {
-    const { services, businessId } = get();
-    set({ services: services.filter((s) => s.id !== id) });
-
-    if (businessId) {
-      deleteDocument(`businesses/${businessId}/clinic_services`, id).catch(console.error);
-    }
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const path = `businesses/${businessId}/clinic_services`;
+    await deleteDocument(path, await directoryDocumentId(path, id));
+    if (isCurrent()) set(state => ({ services: state.services.filter(record => record.id !== id) }));
   },
 
   addInventoryItem: async (itemData) => {
@@ -737,12 +750,11 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
 
   updateSettings: async (updates) => {
     const { settings, businessId, logAudit } = get();
-    const newSettings = { ...settings, ...updates };
-    set({ settings: newSettings });
-
-    if (businessId) {
-      setDocument(`businesses/${businessId}/clinic_settings`, 'general', newSettings).catch(console.error);
-    }
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    await setDocument(`businesses/${businessId}/clinic_settings`, 'general', updates);
+    if (!isCurrent()) return;
+    set(state => ({ settings: { ...state.settings, ...updates } }));
 
     logAudit({
       actorName: settings.activeRole,

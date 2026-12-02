@@ -132,7 +132,7 @@ export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentM
               <label className="text-[11px] text-[#9A9C97] block mb-1">Reason *</label>
               <select
                 value={reason}
-                onChange={(e) => setReason(e.target.value as any)}
+                onChange={(e) => setReason(e.target.value as typeof reason)}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-[#54D68C]"
               >
                 <option value="Expired">Expired</option>
