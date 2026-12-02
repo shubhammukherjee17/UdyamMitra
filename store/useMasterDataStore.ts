@@ -6,6 +6,7 @@ import { workspaceRevision } from '@/lib/workspace/revision';
 import { db } from '@/lib/firebase/config';
 import { commitStock } from '@/lib/inventory/commitStock';
 import type { InventoryOperation } from '@/lib/inventory/stock';
+import { commitImportRow } from '@/lib/import/commitRow';
 
 interface MasterDataState {
   parties: Party[];
@@ -22,10 +23,12 @@ interface MasterDataState {
   fetchData: () => Promise<void>;
 
   addParty: (party: Omit<Party, 'id' | 'currentBalance'>) => Promise<string>;
+  importParty: (party: Omit<Party, 'id' | 'currentBalance'>, token: string) => ReturnType<typeof commitImportRow>;
   updateParty: (id: string, updates: Partial<Party>) => Promise<void>;
   deleteParty: (id: string) => Promise<void>;
 
   addItem: (item: Omit<Item, 'id' | 'currentStock'>) => Promise<string>;
+  importItem: (item: Omit<Item, 'id' | 'currentStock'>, token: string) => ReturnType<typeof commitImportRow>;
   updateItem: (id: string, updates: Partial<Item>) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
 
@@ -104,6 +107,13 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     return docId;
   },
 
+  importParty: (party, token) => {
+    const { businessId, parties } = get();
+    if (!businessId) throw new Error('Open a workspace first.');
+    return commitImportRow(db, businessId, token, { kind: 'parties', row: { ...party, currentBalance: party.openingBalance } },
+      parties, workspaceRevision.capture());
+  },
+
   updateParty: async (id, updates) => {
     const isCurrent = workspaceRevision.capture();
     const { businessId, parties } = get();
@@ -140,6 +150,13 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const newItem = { id: docId, ...newItemData } as Item;
     if (isCurrent()) set({ items: [...items, newItem] });
     return docId;
+  },
+
+  importItem: (item, token) => {
+    const { businessId, items } = get();
+    if (!businessId) throw new Error('Open a workspace first.');
+    return commitImportRow(db, businessId, token, { kind: 'items', row: { ...item, currentStock: item.openingStock } },
+      items, workspaceRevision.capture());
   },
 
   updateItem: async (id, updates) => {

@@ -380,3 +380,59 @@ select option:focus {
     @apply font-sans;
   }
 }
+@media print {
+  @page sales-invoice {
+    size: A4;
+    margin: 13mm;
+  }
+
+  body:has(.invoice-print-document) {
+    page: sales-invoice;
+    background: white;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body:has(.invoice-print-document) *:not(:is(.invoice-print-document, .invoice-print-document *, :has(.invoice-print-document))) {
+    display: none !important;
+  }
+
+  body *:has(.invoice-print-document),
+  .invoice-print-document {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+  }
+
+  .invoice-print-document > div {
+    padding: 0;
+  }
+
+  .invoice-print-table {
+    overflow: visible;
+  }
+
+  .invoice-print-table table {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .invoice-print-table thead {
+    display: table-header-group;
+  }
+
+  .invoice-print-table tr,
+  .invoice-print-summary,
+  .invoice-print-document footer {
+    break-inside: avoid;
+  }
+}

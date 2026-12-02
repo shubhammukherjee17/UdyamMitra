@@ -119,12 +119,16 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   - **Acceptance test.** Verify an ordinary expense, an inventory-loss expense, a denied removal, and a failed inventory update across expense and stock views.
   - All 146 automated tests and the production Webpack build passed. Edge verified ordinary posting, a forced stock-write failure, a lost response after commit, denied removal by a viewer, and a successful reversal to the original godown.
   - Inventory loss and its reversal require expense and inventory edit access. Older losses with no verified movement require manual reconciliation. Firebase deployment is pending. [Retest and deployment details](TESTING.md#expense-posting)
-- [ ] **15. Contact and item imports**
+- [x] **15. Contact and item imports**
   Tighten preview, duplicate/invalid-row handling, partial failures, and retry behavior.
   - **Acceptance test.** Round-trip contact files, test supported contact picking, and import an inventory sample containing both valid and invalid rows. Confirm accepted records and clear errors.
-- [ ] **16. Invoice PDF and sharing**
+  - All 153 automated tests and the production Webpack build passed. Edge tested an item write failure, a lost contact commit response, duplicate detection, and a simulated supported contact picker. Physical Android verification remains a release check.
+  - The app and updated Firestore rules must be released together. [Retest and deployment details](TESTING.md#contact-and-item-imports)
+- [x] **16. Invoice PDF and sharing**
   Verify branded invoice outputs and handle missing UPI settings explicitly.
   - **Acceptance test.** Compare screen, PDF and print totals and branding. Check share fallback and configured QR payload with a test address.
+  - All 158 automated tests and the production Webpack build passed. Edge verified the branded invoice, list download, share fallback, and a 65-line invoice in PDF and print. The screen, PDF, and print QR codes decoded to the same synthetic UPI payload.
+  - Physical share-sheet behavior remains a device check. This checkpoint uses the existing Firestore rules. [Retest steps](TESTING.md#invoice-pdf-and-sharing)
 
 ## C. Financial output and release workflows
 
@@ -221,4 +225,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 15 covers contact and item imports. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 17 covers cash flow and dashboard totals. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.

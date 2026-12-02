@@ -19,7 +19,7 @@ import {
 } from '@/lib/import/vcardParser';
 
 export default function PartiesPage() {
-  const { deleteParty, addParty } = useMasterDataStore();
+  const { deleteParty } = useMasterDataStore();
   const { parties, loading: isLoading } = usePartyBalances();
   const { addNotification } = useNotificationStore();
   const router = useRouter();
@@ -217,7 +217,6 @@ export default function PartiesPage() {
         }}
         initialContacts={importedNativeContacts}
         existingParties={parties}
-        addParty={addParty}
         onImportSuccess={(count) => {
           addNotification(`Successfully imported ${count} contact${count === 1 ? '' : 's'} into your records`, 'success');
         }}

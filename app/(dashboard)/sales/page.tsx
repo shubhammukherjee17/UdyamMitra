@@ -1,35 +1,40 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import NumberFlow from '@number-flow/react';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { Plus, Search, Eye, Download, IndianRupee } from 'lucide-react';
 import { format } from 'date-fns';
-import { useAuth, usePermission } from '@/hooks/useAuth';
-import { getDocument } from '@/lib/firebase/firestore';
-import { Business } from '@/types';
+import { usePermission } from '@/hooks/useAuth';
+import { useInvoiceBusiness } from '@/hooks/useInvoiceBusiness';
+import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { useNotificationStore } from '@/store/useNotificationStore';
+import { workspaceRevision } from '@/lib/workspace/revision';
+import type { Transaction } from '@/types';
 
 export default function SalesPage() {
-  const { profile } = useAuth();
   const canEditSales = usePermission('sales', 'edit');
-  const [business, setBusiness] = useState<Business | null>(null);
+  const { business, loadingBusiness } = useInvoiceBusiness();
+  const parties = useMasterDataStore(state => state.parties);
+  const addNotification = useNotificationStore(state => state.addNotification);
   const { transactions, isLoading } = useTransactionStore();
   const [searchTerm, setSearchTerm] = useState('');
 
-  useEffect(() => {
-    async function fetchBusiness() {
-      if (profile?.currentBusinessId) {
-        try {
-          const b = await getDocument<Business>('businesses', profile.currentBusinessId);
-          setBusiness(b);
-        } catch (e) {
-          console.error("Failed to load business profile", e);
-        }
-      }
+  const download = async (invoice: Transaction) => {
+    if (!business) return;
+    const isCurrent = workspaceRevision.capture();
+    try {
+      const { generateInvoicePDF } = await import('@/lib/pdf/generateInvoice');
+      const { downloadInvoiceFile } = await import('@/lib/sales/shareInvoice');
+      const { invoiceFilename } = await import('@/lib/sales/invoicePresentation');
+      const buyer = parties.find(row => row.id === invoice.partyId);
+      const pdf = await generateInvoicePDF(invoice, business, 'blob', buyer);
+      if (isCurrent() && pdf) downloadInvoiceFile(new File([pdf], invoiceFilename(invoice), { type: 'application/pdf' }));
+    } catch {
+      if (isCurrent()) addNotification('Could not download the invoice PDF.', 'error');
     }
-    fetchBusiness();
-  }, [profile]);
+  };
 
   const salesInvoices = transactions.filter(t => t.type === 'sale_invoice');
 
@@ -168,12 +173,10 @@ export default function SalesPage() {
                           <Eye className="h-4 w-4" />
                         </Link>
                         <button
-                          onClick={() => {
-                            import('@/lib/pdf/generateInvoice').then((mod) => {
-                              mod.generateInvoicePDF(invoice, business || { name: profile?.name || 'My Business' });
-                            });
-                          }}
-                          className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04] flex items-center justify-center" title="Download PDF"
+                          onClick={() => void download(invoice)}
+                          disabled={!business}
+                          className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04] flex items-center justify-center disabled:opacity-50"
+                          title={loadingBusiness ? 'Loading invoice branding' : business ? 'Download PDF' : 'Workspace branding unavailable'}
                         >
                           <Download className="h-4 w-4" />
                         </button>

@@ -222,3 +222,21 @@ Release the app and [Firestore rules](firestore.rules) together. Only the server
 4. Verify that bulk removal checks the whole selection before changing expense or stock records. Older inventory losses without a verifiable movement require manual reconciliation. Missing products or locations also prevent automatic reversal.
 
 Release the app with the updated [Firestore rules](firestore.rules). Expense documents and expense-linked stock movements are written by the server. Category management retains expense-edit permissions. Receipt attachments are tracked in checkpoint 35.
+
+## Contact and item imports
+
+1. Export a customer and vendor to CSV, Excel, and vCard. Import them in a separate test workspace and check names, roles, phones, emails, and addresses. Spreadsheet files also preserve opening balances, credit limits, and payment terms. vCard displays balance notes as contact information and starts the imported ledger at zero.
+2. Import an item CSV or workbook containing a valid product, a duplicate name, a malformed price, and a service with a stock quantity. Check the row statuses and verify inventory contains only the accepted items with their opening quantities. The item sample CSV uses the same parser.
+3. Force one accepted row to fail after another row succeeds. Retry from the preview. The saved row should remain saved and the failed row should import once. Check an already-committed row can be safely retried after a lost response.
+4. On a device whose browser exposes the contact picker, choose phone contacts and confirm they appear in the same preview before saving. Automated and Edge tests simulate supported picker responses. A physical Android device remains a release check.
+
+Release the updated [Firestore rules](firestore.rules) with the app. The contact and item import keys use the existing Parties and Inventory edit permissions. Each key and its imported record are saved in the same transaction.
+
+## Invoice PDF and sharing
+
+1. Open a sales invoice with a workspace logo, signature, and GSTIN. Compare the screen, file download from the invoice and Sales list, and browser print. Check the line values, GST, discount, amount paid, remaining balance, and due date.
+2. Print a long invoice and download its PDF. Verify continuation pages include the item rows and that totals, signature, and footer are readable.
+3. Try file sharing with support enabled and unavailable. A supported browser receives the prepared PDF. An unavailable share downloads the same file for manual attachment. Cancelling the share sheet ends the action.
+4. Test a partial payment with a synthetic UPI address. Confirm the QR uses the saved outstanding amount, invoice number and workspace name. With a missing or invalid UPI ID, the invoice explains payment is unavailable and leaves out the QR. Fully paid, cancelled and draft invoices also omit the payment QR.
+
+This checkpoint uses the existing business, party, and invoice read permissions. It needs no new Firestore rule changes.

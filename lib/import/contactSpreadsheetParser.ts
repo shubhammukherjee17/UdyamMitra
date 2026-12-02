@@ -5,7 +5,7 @@
 
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
-import { ParsedContactDraft, normalizePhoneNumber, extractNameAndTag } from './vcardParser';
+import { type ParsedContactDraft, normalizePhoneNumber, extractNameAndTag } from './vcardParser';
 
 const TEMPLATE_COLUMNS = [
   'Party Name (Required)',
@@ -96,7 +96,7 @@ export function downloadContactTemplate(type: 'excel' | 'csv') {
 /**
  * Normalizes object keys for fuzzy header resolution
  */
-function findValueByKeys(row: Record<string, any>, candidateKeys: string[]): any {
+function findValueByKeys(row: Record<string, unknown>, candidateKeys: string[]): unknown {
   const rowKeys = Object.keys(row);
   for (const candidate of candidateKeys) {
     const matchedKey = rowKeys.find(k => {
@@ -115,7 +115,7 @@ function findValueByKeys(row: Record<string, any>, candidateKeys: string[]): any
  * Transforms generic row records into ParsedContactDraft items
  */
 function transformRowsToContacts(
-  rawRows: Record<string, any>[],
+  rawRows: Record<string, unknown>[],
   defaultType: 'customer' | 'vendor' = 'customer'
 ): ParsedContactDraft[] {
   const drafts: ParsedContactDraft[] = [];
@@ -134,7 +134,7 @@ function transformRowsToContacts(
     ).trim();
 
     // Skip empty rows
-    if (!rawName && !rawPhone) continue;
+    if (!Object.values(row).some(value => String(value ?? '').trim())) continue;
 
     // Find Type
     const rawType = String(
@@ -148,7 +148,7 @@ function transformRowsToContacts(
       detectedType = 'customer';
     }
 
-    const { cleanName, detectedType: taggedType } = extractNameAndTag(rawName || `Contact ${i + 1}`, detectedType);
+    const { cleanName, detectedType: taggedType } = extractNameAndTag(rawName, detectedType);
 
     // Find Email
     const email = String(findValueByKeys(row, ['emailaddress', 'email', 'mail']) || '').trim();
@@ -157,8 +157,14 @@ function transformRowsToContacts(
     const gstin = String(findValueByKeys(row, ['gstin', 'gst', 'gstnumber', 'taxid']) || '').trim().toUpperCase();
 
     // Find Balance
-    const rawBalance = findValueByKeys(row, ['openingbalance', 'balance', 'amount']);
-    const openingBalance = parseFloat(String(rawBalance).replace(/[^0-9.-]/g, '')) || 0;
+    const rawBalance = findValueByKeys(row, ['openingbalance']);
+    const fallbackBalance = row.Balance ?? row.balance ?? row.Amount ?? row.amount ?? '';
+    const textBalance = String(rawBalance === '' ? fallbackBalance : rawBalance).trim().replace(/^₹\s*/, '');
+    const openingBalance = !textBalance ? 0 : /^-?[\d,]+(?:\.\d+)?$/.test(textBalance) ? Number(textBalance.replaceAll(',', '')) : NaN;
+    const credit = String(findValueByKeys(row, ['creditlimit'])).trim();
+    const terms = String(findValueByKeys(row, ['paymenttermsdays', 'creditdays'])).trim();
+    const creditLimit = /^\d+(?:\.\d+)?$/.test(credit) ? Number(credit) : undefined;
+    const creditDays = /^\d+$/.test(terms) ? Number(terms) : undefined;
 
     // Find Addresses
     const billingAddress = String(findValueByKeys(row, ['billingaddress', 'address', 'location', 'street']) || '').trim();
@@ -177,6 +183,8 @@ function transformRowsToContacts(
       billingAddress,
       shippingAddress,
       openingBalance,
+      creditLimit,
+      creditDays,
       notes,
       selected: true
     });
@@ -195,21 +203,11 @@ export async function parseContactsSpreadsheet(
   const fileName = file.name.toLowerCase();
 
   if (fileName.endsWith('.csv')) {
-    return new Promise((resolve, reject) => {
-      Papa.parse(file, {
-        header: true,
-        skipEmptyLines: true,
-        complete: (results) => {
-          try {
-            const drafts = transformRowsToContacts(results.data as Record<string, any>[], defaultType);
-            resolve(drafts);
-          } catch (err) {
-            reject(err);
-          }
-        },
-        error: (err) => reject(new Error(err.message))
-      });
-    });
+    const result = Papa.parse<Record<string, unknown>>(await file.text(), { header: true, skipEmptyLines: 'greedy' });
+    if (result.errors.some(error => error.type === 'Quotes')) throw new Error('The CSV contains an unclosed or invalid quote.');
+    const errors = new Map(result.errors.filter(error => error.type === 'FieldMismatch').map(error => [error.row, error.message]));
+    return result.data.flatMap((row, index) => transformRowsToContacts([row], defaultType)
+      .map(draft => ({ ...draft, sourceIssue: errors.get(index) })));
   }
 
   if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
@@ -219,7 +217,7 @@ export async function parseContactsSpreadsheet(
     if (!firstSheetName) return [];
 
     const sheet = workbook.Sheets[firstSheetName];
-    const jsonData = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' });
+    const jsonData = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
     return transformRowsToContacts(jsonData, defaultType);
   }
 

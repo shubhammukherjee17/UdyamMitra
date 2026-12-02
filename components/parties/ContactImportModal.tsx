@@ -8,7 +8,6 @@ import {
   Smartphone,
   Upload,
   FileSpreadsheet,
-  CheckCircle2,
   AlertTriangle,
   Search,
   Check,
@@ -17,16 +16,15 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  Users,
   RefreshCw,
   UserPlus,
-  Sparkles
 } from 'lucide-react';
-import { Party } from '@/types';
+import type { Party } from '@/types';
+import { contactIssue, contactKeys } from '@/lib/import/identity';
+import { useMasterDataStore } from '@/store/useMasterDataStore';
 import {
   ParsedContactDraft,
   parseVCardContent,
-  parseWebContacts,
   normalizePhoneNumber,
   openNativeContactPicker,
   isNativeContactPickerSupported
@@ -42,7 +40,6 @@ interface ContactImportModalProps {
   existingParties: Party[];
   initialContacts?: ParsedContactDraft[];
   onImportSuccess: (importedCount: number) => void;
-  addParty: (partyData: Omit<Party, 'id' | 'currentBalance'>) => Promise<string>;
 }
 
 type SourceTab = 'phone' | 'spreadsheet';
@@ -54,7 +51,6 @@ export function ContactImportModal({
   existingParties,
   initialContacts,
   onImportSuccess,
-  addParty
 }: ContactImportModalProps) {
   const [activeTab, setActiveTab] = useState<SourceTab>('phone');
   const [draftContacts, setDraftContacts] = useState<ParsedContactDraft[]>([]);
@@ -78,77 +74,63 @@ export function ContactImportModal({
     if (typeof window !== 'undefined') {
       const isStandalone =
         window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as any).standalone === true;
+        (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
       setIsPwa(isStandalone);
     }
   }, []);
 
-  // Process and annotate contacts with duplicate status against existingParties
-  const annotateContactsWithDuplicates = (
-    contacts: ParsedContactDraft[],
-    existing: Party[]
-  ): ParsedContactDraft[] => {
-    return contacts.map(c => {
-      const cleanPhone = normalizePhoneNumber(c.phone);
-      
-      // Match by phone
-      const phoneMatch = cleanPhone
-        ? existing.find(ep => ep.phone && normalizePhoneNumber(ep.phone) === cleanPhone)
-        : null;
+  const { importParty, fetchData } = useMasterDataStore();
+  const busy = useRef(false);
+  const [savedRows, setSavedRows] = useState<string[]>([]);
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [skippedRows, setSkippedRows] = useState<string[]>([]);
 
-      // Match by exact name
-      const nameMatch = existing.find(
-        ep => ep.name.trim().toLowerCase() === c.name.trim().toLowerCase()
-      );
+  function replacePreview(contacts: ParsedContactDraft[]) {
+    setDraftContacts(contacts);
+    setSavedRows([]);
+    setRowErrors({});
+    setSkippedRows([]);
+  }
 
-      let isDuplicate = false;
-      let duplicateReason = '';
-
-      if (phoneMatch) {
-        isDuplicate = true;
-        duplicateReason = `Matches phone of existing party: ${phoneMatch.name}`;
-      } else if (nameMatch) {
-        isDuplicate = true;
-        duplicateReason = `Identical name already registered: ${nameMatch.name}`;
-      }
-
-      return {
-        ...c,
-        isDuplicate,
-        duplicateReason,
-        selected: !isDuplicate // default to select only non-duplicates
-      };
-    });
-  };
-
-  // Sync initialContacts if passed from external 1-click trigger
   React.useEffect(() => {
-    if (initialContacts && initialContacts.length > 0) {
-      const annotated = annotateContactsWithDuplicates(initialContacts, existingParties);
-      setDraftContacts(annotated);
-    }
-  }, [initialContacts, existingParties]);
+    if (initialContacts?.length) replacePreview(initialContacts);
+  }, [initialContacts]);
 
+  const preview = useMemo(() => {
+    const draftIds = new Set(draftContacts.map(row => `import-${row.tempId}`));
+    const seen = new Set(existingParties.filter(row => !draftIds.has(row.id)).flatMap(contactKeys));
+    return draftContacts.map(contact => {
+      const saved = savedRows.includes(contact.tempId);
+      const issue = contact.sourceIssue || contactIssue(contact);
+      const keys = contactKeys(contact);
+      const isDuplicate = !saved && !issue && (skippedRows.includes(contact.tempId) || keys.some(key => seen.has(key)));
+      if (saved || (!issue && !isDuplicate)) keys.forEach(key => seen.add(key));
+      return { ...contact, issue, saved, isDuplicate, duplicateReason: 'Duplicate name or phone number', ready: !issue && !saved && !isDuplicate };
+    });
+  }, [draftContacts, existingParties, savedRows, skippedRows]);
   // 1. Direct Web Contacts Picker (Android / Chrome / PWA)
   const handlePickPhoneContacts = async () => {
+    if (busy.current) return;
     setImportError(null);
     if (!isContactPickerSupported) {
       setImportError('Native Contact Picker is not available on this browser. Please upload your .vcf phonebook file below.');
       return;
     }
 
+    busy.current = true;
+    const isCurrent = workspaceRevision.capture();
     try {
       setIsLoadingFile(true);
       const parsed = await openNativeContactPicker(defaultType, true);
-      if (parsed && parsed.length > 0) {
-        const annotated = annotateContactsWithDuplicates(parsed, existingParties);
-        setDraftContacts(annotated);
+      if (isCurrent() && parsed.length > 0) {
+        replacePreview(parsed);
       }
-    } catch (err: any) {
-      if (err.name !== 'AbortError') {
-        setImportError(err.message || 'Failed to select contacts from phone.');
+    } catch (err) {
+      if (isCurrent() && !(err instanceof Error && err.name === 'AbortError')) {
+        setImportError(err instanceof Error ? err.message : 'Failed to select contacts from phone.');
       }
     } finally {
+      busy.current = false;
       setIsLoadingFile(false);
     }
   };
@@ -157,22 +139,26 @@ export function ContactImportModal({
   const handleVcfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setImportError(null);
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || busy.current) return;
+    busy.current = true;
+    const isCurrent = workspaceRevision.capture();
+    replacePreview([]);
 
     try {
       setIsLoadingFile(true);
       const text = await file.text();
       const parsed = parseVCardContent(text, defaultType);
+      if (!isCurrent()) return;
 
       if (parsed.length === 0) {
         setImportError('No valid contacts found in the uploaded .vcf file.');
       } else {
-        const annotated = annotateContactsWithDuplicates(parsed, existingParties);
-        setDraftContacts(annotated);
+        replacePreview(parsed);
       }
-    } catch (err: any) {
-      setImportError(err.message || 'Error reading .vcf file.');
+    } catch (err) {
+      if (isCurrent()) setImportError(err instanceof Error ? err.message : 'Error reading .vcf file.');
     } finally {
+      busy.current = false;
       setIsLoadingFile(false);
       if (vcfInputRef.current) vcfInputRef.current.value = '';
     }
@@ -182,31 +168,35 @@ export function ContactImportModal({
   const handleSpreadsheetUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setImportError(null);
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || busy.current) return;
+    busy.current = true;
+    const isCurrent = workspaceRevision.capture();
+    replacePreview([]);
 
     try {
       setIsLoadingFile(true);
       const parsed = await parseContactsSpreadsheet(file, defaultType);
+      if (!isCurrent()) return;
 
       if (parsed.length === 0) {
         setImportError('No valid contact rows found. Please check columns and format.');
       } else {
-        const annotated = annotateContactsWithDuplicates(parsed, existingParties);
-        setDraftContacts(annotated);
+        replacePreview(parsed);
       }
-    } catch (err: any) {
-      setImportError(err.message || 'Error parsing spreadsheet.');
+    } catch (err) {
+      if (isCurrent()) setImportError(err instanceof Error ? err.message : 'Error parsing spreadsheet.');
     } finally {
+      busy.current = false;
       setIsLoadingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   // Row edit handlers
-  const handleCellChange = (
+  const handleCellChange = <K extends keyof ParsedContactDraft,>(
     tempId: string,
-    field: keyof ParsedContactDraft,
-    value: any
+    field: K,
+    value: ParsedContactDraft[K]
   ) => {
     setDraftContacts(prev =>
       prev.map(c => (c.tempId === tempId ? { ...c, [field]: value } : c))
@@ -229,7 +219,7 @@ export function ContactImportModal({
 
   const handleSelectOnlyNew = () => {
     setDraftContacts(prev =>
-      prev.map(c => ({ ...c, selected: !c.isDuplicate }))
+      prev.map(c => ({ ...c, selected: preview.some(row => row.tempId === c.tempId && row.ready) }))
     );
   };
 
@@ -242,7 +232,7 @@ export function ContactImportModal({
 
   // Filtered contacts for preview table
   const displayedContacts = useMemo(() => {
-    return draftContacts.filter(c => {
+    return preview.filter(c => {
       // Search
       const matchesSearch =
         !searchTerm ||
@@ -257,52 +247,65 @@ export function ContactImportModal({
       if (filterMode === 'duplicate') return c.isDuplicate;
       return true;
     });
-  }, [draftContacts, searchTerm, filterMode]);
+  }, [preview, searchTerm, filterMode]);
 
-  const selectedCount = draftContacts.filter(c => c.selected).length;
-  const duplicateCount = draftContacts.filter(c => c.isDuplicate).length;
-  const newCount = draftContacts.filter(c => !c.isDuplicate).length;
+  const selectedCount = preview.filter(c => c.ready && c.selected).length;
+  const duplicateCount = preview.filter(c => c.isDuplicate).length;
+  const newCount = preview.filter(c => c.ready).length;
 
-  // Submit and batch import into useMasterDataStore
   const handleExecuteImport = async () => {
+    if (busy.current || isLoadingFile) return;
+    const toImport = preview.filter(row => row.ready && row.selected);
+    if (!toImport.length) return;
+    busy.current = true;
     const isCurrent = workspaceRevision.capture();
-    const toImport = draftContacts.filter(c => c.selected && c.name.trim());
-    if (toImport.length === 0) return;
-
     setIsSubmitting(true);
     setImportError(null);
-
+    let imported = 0;
     try {
-      let imported = 0;
       for (const contact of toImport) {
         if (!isCurrent()) return;
-        await addParty({
-          type: contact.type,
-          name: contact.name.trim(),
-          phone: contact.phone.trim(),
-          email: contact.email.trim(),
-          gstin: contact.gstin.trim(),
-          billingAddress: contact.billingAddress.trim(),
-          shippingAddress: contact.shippingAddress.trim() || contact.billingAddress.trim(),
-          openingBalance: Number(contact.openingBalance) || 0
-        });
-        imported++;
+        try {
+          const result = await importParty({
+            type: contact.type, name: contact.name.trim(), phone: normalizePhoneNumber(contact.phone),
+            email: contact.email.trim(), gstin: contact.gstin.trim(), billingAddress: contact.billingAddress.trim(),
+            shippingAddress: contact.shippingAddress.trim() || contact.billingAddress.trim(),
+            openingBalance: contact.openingBalance,
+            ...(contact.creditLimit !== undefined ? { creditLimit: contact.creditLimit } : {}),
+            ...(contact.creditDays !== undefined ? { creditDays: contact.creditDays } : {}),
+          }, contact.tempId);
+          if (!isCurrent() || result === 'cancelled') return;
+          if (result === 'saved') {
+            imported++;
+            setSavedRows(current => [...current, contact.tempId]);
+          } else {
+            setSkippedRows(current => [...current, contact.tempId]);
+          }
+          setRowErrors(current => ({ ...current, [contact.tempId]: '' }));
+        } catch (error) {
+          setRowErrors(current => ({
+            ...current, [contact.tempId]: error instanceof Error ? error.message : 'Could not save this contact.',
+          }));
+        }
       }
-
-      if (!isCurrent()) return;
-      onImportSuccess(imported);
-      onClose();
-      // Reset state
-      setDraftContacts([]);
-      setSearchTerm('');
-      setFilterMode('all');
-    } catch (err: any) {
-      setImportError(err.message || 'Failed to import some contacts.');
+      if (isCurrent() && imported) {
+        await fetchData();
+        if (isCurrent()) onImportSuccess(imported);
+      }
     } finally {
+      busy.current = false;
       setIsSubmitting(false);
     }
   };
 
+  const handleClose = () => {
+    if (busy.current || isLoadingFile) return;
+    replacePreview([]);
+    setImportError(null);
+    setSearchTerm('');
+    setFilterMode('all');
+    onClose();
+  };
   if (!isOpen) return null;
 
   return (
@@ -331,7 +334,7 @@ export function ContactImportModal({
               </span>
             )}
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="text-zinc-400 hover:text-white p-2 rounded-lg hover:bg-zinc-800 transition-colors"
             >
               <X className="h-5 w-5" />
@@ -633,7 +636,7 @@ export function ContactImportModal({
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
                     <span>
-                      Found <strong>{duplicateCount}</strong> contact(s) matching phone numbers or names of existing parties. Duplicates are unselected by default.
+                      Found <strong>{duplicateCount}</strong> contact(s) matching names or phone numbers in the file or workspace. Duplicate rows are skipped.
                     </span>
                   </div>
                   <button
@@ -654,7 +657,7 @@ export function ContactImportModal({
                         <th className="px-4 py-3 w-10 text-center">
                           <input
                             type="checkbox"
-                            checked={displayedContacts.length > 0 && displayedContacts.every(c => c.selected)}
+                            checked={displayedContacts.some(c => c.ready) && displayedContacts.filter(c => c.ready).every(c => c.selected)} disabled={isSubmitting}
                             onChange={e => {
                               const checked = e.target.checked;
                               setDraftContacts(prev =>
@@ -687,7 +690,7 @@ export function ContactImportModal({
                           <td className="px-4 py-2.5 text-center">
                             <input
                               type="checkbox"
-                              checked={contact.selected}
+                              checked={contact.ready && contact.selected} disabled={!contact.ready || isSubmitting}
                               onChange={() => handleToggleSelect(contact.tempId)}
                               className="rounded border-zinc-700 text-emerald-500 focus:ring-emerald-500/20 bg-zinc-800"
                             />
@@ -708,13 +711,15 @@ export function ContactImportModal({
                                 )}
                                 <input
                                   type="text"
-                                  value={contact.name}
+                                  value={contact.name} disabled={isSubmitting || contact.saved}
                                   onChange={e =>
                                     handleCellChange(contact.tempId, 'name', e.target.value)
                                   }
                                   className="w-full px-2 py-1 bg-zinc-900 border border-zinc-800 rounded font-medium text-xs text-white focus:outline-none focus:border-emerald-500/50"
                                 />
                               </div>
+                              {contact.saved && <span className="text-emerald-400">Saved</span>}
+                              {(contact.issue || rowErrors[contact.tempId]) && <span className="block text-red-400">{contact.issue || rowErrors[contact.tempId]}</span>}
                               {contact.isDuplicate && (
                                 <span className="inline-flex items-center gap-1 text-[10px] text-amber-400 font-medium">
                                   <AlertTriangle className="h-3 w-3" />
@@ -726,7 +731,7 @@ export function ContactImportModal({
                           <td className="px-4 py-2.5">
                             <input
                               type="text"
-                              value={contact.phone}
+                              value={contact.phone} disabled={isSubmitting || contact.saved}
                               onChange={e =>
                                 handleCellChange(contact.tempId, 'phone', e.target.value)
                               }
@@ -736,7 +741,7 @@ export function ContactImportModal({
                           </td>
                           <td className="px-4 py-2.5">
                             <select
-                              value={contact.type}
+                              value={contact.type} disabled={isSubmitting || contact.saved}
                               onChange={e =>
                                 handleCellChange(
                                   contact.tempId,
@@ -753,7 +758,7 @@ export function ContactImportModal({
                           <td className="px-4 py-2.5">
                             <input
                               type="email"
-                              value={contact.email}
+                              value={contact.email} disabled={isSubmitting || contact.saved}
                               onChange={e =>
                                 handleCellChange(contact.tempId, 'email', e.target.value)
                               }
@@ -764,12 +769,12 @@ export function ContactImportModal({
                           <td className="px-4 py-2.5 text-right">
                             <input
                               type="number"
-                              value={contact.openingBalance || 0}
+                              value={Number.isFinite(contact.openingBalance) ? contact.openingBalance : ''} disabled={isSubmitting || contact.saved}
                               onChange={e =>
                                 handleCellChange(
                                   contact.tempId,
                                   'openingBalance',
-                                  parseFloat(e.target.value) || 0
+                                  e.target.value ? e.target.valueAsNumber : 0
                                 )
                               }
                               className="w-24 px-2 py-1 bg-zinc-900 border border-zinc-800 rounded text-xs text-right text-zinc-200 focus:outline-none focus:border-emerald-500/50"
@@ -809,7 +814,7 @@ export function ContactImportModal({
 
           <div className="flex items-center gap-3">
             <button
-              onClick={onClose}
+              onClick={handleClose}
               disabled={isSubmitting}
               className="px-4 py-2 text-xs font-semibold text-zinc-300 hover:text-white rounded-xl hover:bg-zinc-800 transition-colors"
             >
@@ -817,7 +822,7 @@ export function ContactImportModal({
             </button>
             <button
               onClick={handleExecuteImport}
-              disabled={selectedCount === 0 || isSubmitting}
+              disabled={selectedCount === 0 || isSubmitting || isLoadingFile}
               className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-heading font-semibold text-xs transition-all shadow-sm active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? (

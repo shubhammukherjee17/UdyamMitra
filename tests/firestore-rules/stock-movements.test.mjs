@@ -16,6 +16,9 @@ const resolver = registerHooks({
     if (specifier.startsWith('@/')) {
       return nextResolve(new URL(`../../${specifier.slice(2)}.ts`, import.meta.url).href, context);
     }
+    if (specifier === './vcardParser') {
+      return nextResolve(new URL('../../lib/import/vcardParser.ts', import.meta.url).href, context);
+    }
     return nextResolve(specifier, context);
   },
 });
@@ -190,4 +193,36 @@ test('a denied movement write rolls back its stock and receipt, then the same re
   assert.equal((await submit(client(), 'retry-after-denial', action)).applied, true);
   assert.deepEqual(await balances(client()), [11, 6, 2, 3]);
   assert.equal((await movements(db, 'stock_adjustments')).length, 1);
+});
+
+test('imports claim normalized identities once, safely replay, and permit reimport after deletion', async () => {
+  const { commitImportRow } = await import('../../lib/import/commitRow.ts');
+  const db = client();
+  const sample = { kind: 'parties', row: { name: 'Import Buyer', phone: '+91 98765 43210', type: 'customer', openingBalance: 7, currentBalance: 7 } };
+  const otherName = { ...sample, row: { ...sample.row, name: 'Other Name', phone: '9876543210' } };
+  const these = [sample, otherName];
+  const outcomes = await Promise.all(these.map((row,index) => commitImportRow(db, 'biz_main', 'contact-'+index, row, [], () => true)));
+  assert.deepEqual([...outcomes].sort(), ['duplicate', 'saved']);
+  const index = outcomes.indexOf('saved');
+  assert.equal(await commitImportRow(db, 'biz_main', 'contact-'+index, these[index], [], () => true), 'saved');
+  assert.equal((await db.doc(root+'/parties/import-contact-'+index).get()).get('currentBalance'), 7);
+  assert.equal(await commitImportRow(db, 'biz_main', 'contact-same-name', {
+    ...sample, row: { ...these[index].row, phone: '8900012345' },
+  }, [], () => true), 'duplicate');
+  await db.doc(root+'/parties/import-contact-'+index).delete();
+  assert.equal(await commitImportRow(db, 'biz_main', 'contact-next', sample, [], () => true), 'saved');
+});
+
+test('an invalid claim rolls back the item record and does not block retry of other rows', async () => {
+  const { commitImportRow } = await import('../../lib/import/commitRow.ts');
+  const owner = client();
+  const product = { kind: 'items', row: { name: 'Imported rice', type: 'product', currentStock: 2 } };
+  await assert.rejects(commitImportRow(owner, 'biz_main', 'invalid.claim', product, [], () => true), { code: 'permission-denied' });
+  assert.equal((await owner.doc(root+'/items/import-invalid.claim').get()).exists, false);
+  assert.equal(await commitImportRow(owner, 'biz_main', 'import-ok', product, [], () => true), 'saved');
+  assert.equal(await commitImportRow(owner, 'biz_main', 'import-duplicate', {
+    ...product, row: { ...product.row, name: '  IMPORTED  RICE ' },
+  }, [], () => true), 'duplicate');
+  const viewer = client('sales_user');
+  await assert.rejects(commitImportRow(viewer, 'biz_main', 'viewer-attempt', product, [], () => true), { code: 'permission-denied' });
 });

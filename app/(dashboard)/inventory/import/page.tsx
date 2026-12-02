@@ -5,15 +5,14 @@ import { useAuth } from '@/hooks/useAuth';
 import { maxAiScanFileBytes, postWorkspaceAI } from '@/lib/ai/client';
 
 import { useState, useRef } from 'react';
-import { useRouter } from 'next/navigation';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
-import { useNotificationStore } from '@/store/useNotificationStore';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { ArrowLeft, Download, Upload, AlertCircle, FileText, Sparkles, Image as ImageIcon, FileSpreadsheet, Loader2, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { parseSafeJSON } from '@/lib/utils';
-import { Item } from '@/types';
+import { itemKeys } from '@/lib/import/identity';
+import { parseItemRow } from '@/lib/import/itemRows';
 
 const TEMPLATE_HEADERS = [
   'Item Name (Required)',
@@ -26,230 +25,124 @@ const TEMPLATE_HEADERS = [
   'Unit (e.g. pcs, kg)'
 ];
 
-interface ImportRow {
-  name: string;
-  type: 'product' | 'service';
-  salePrice: number;
-  purchasePrice: number;
-  taxRate: number;
-  openingStock: number;
-  lowStockAlertLimit: number;
-  unit: string;
-}
+type PreviewRow = ReturnType<typeof parseItemRow> & {
+  sourceRow: number;
+  token: string;
+  status?: 'saved' | 'duplicate' | 'failed';
+  error?: string;
+};
 
 export default function ImportItemsPage() {
   const { user, businessId } = useAuth();
-  const router = useRouter();
-  const { addItem } = useMasterDataStore();
-  const { addNotification } = useNotificationStore();
+  const { importItem, fetchData } = useMasterDataStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
-
+  const busy = useRef(false);
   const [file, setFile] = useState<File | null>(null);
-  const [fileType, setFileType] = useState<'csv' | 'excel' | 'pdf' | 'image' | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
-  const [importRows, setImportRows] = useState<ImportRow[]>([]);
+  const [isReading, setIsReading] = useState(false);
+  const [importRows, setImportRows] = useState<PreviewRow[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
 
-  const handleDownloadTemplate = () => {
-    const csvContent = "data:text/csv;charset=utf-8," + TEMPLATE_HEADERS.join(",") + "\nExample Product,product,500,300,18,50,10,pcs";
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "UdyamMitra_Item_Import_Template.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const counts = {
+    saved: importRows.filter(row => row.status === 'saved').length,
+    ready: importRows.filter(row => !row.issue && row.status !== 'saved' && row.status !== 'duplicate').length,
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files || !e.target.files[0]) return;
-    const selectedFile = e.target.files[0];
-    setFile(selectedFile);
+  const handleDownloadTemplate = () => {
+    const csv = Papa.unparse([TEMPLATE_HEADERS, ['Example Product', 'product', 500, 300, 18, 50, 10, 'pcs']]);
+    const link = document.createElement('a');
+    link.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+    link.download = 'UdyamMitra_Item_Import_Template.csv';
+    link.click();
+  };
+
+  const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0];
+    event.target.value = '';
+    if (!selected || busy.current) return;
+    busy.current = true;
+    const isCurrent = workspaceRevision.capture();
+    setFile(selected);
     setErrors([]);
     setImportRows([]);
-
-    const name = selectedFile.name.toLowerCase();
-    if (name.endsWith('.csv')) {
-      setFileType('csv');
-      parseCSV(selectedFile);
-    } else if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
-      setFileType('excel');
-      parseExcel(selectedFile);
-    } else if (name.endsWith('.pdf')) {
-      setFileType('pdf');
-      parseWithAI(selectedFile);
-    } else if (name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.webp')) {
-      setFileType('image');
-      parseWithAI(selectedFile);
-    } else {
-      setErrors(['Unsupported file format. Please upload CSV, Excel (.xlsx/.xls), PDF, or Image (.jpg/.png/.webp).']);
-    }
-  };
-
-  const parseCSV = (file: File) => {
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        if (results.errors.length > 0) {
-          setErrors(results.errors.map(err => err.message));
-          return;
-        }
-        const parsedRows: ImportRow[] = (results.data as Record<string, string>[]).map((row, i) => {
-          const name = row['Item Name (Required)'] || row['Item Name'] || row['Name'] || row['name'] || `Item ${i + 1}`;
-          const typeStr = (row['Type (product/service)'] || row['Type'] || row['type'] || 'product').toLowerCase();
-          return {
-            name: name.trim(),
-            type: typeStr.includes('service') ? 'service' : 'product',
-            salePrice: parseFloat(row['Sale Price (₹)'] || row['Sale Price'] || row['salePrice'] || '0') || 0,
-            purchasePrice: parseFloat(row['Purchase Price (₹)'] || row['Purchase Price'] || row['purchasePrice'] || '0') || 0,
-            taxRate: parseFloat(row['Tax Rate (%)'] || row['Tax Rate'] || row['taxRate'] || '0') || 0,
-            openingStock: parseFloat(row['Opening Stock'] || row['openingStock'] || '0') || 0,
-            lowStockAlertLimit: parseFloat(row['Low Stock Alert Limit'] || row['lowStockAlertLimit'] || '5') || 5,
-            unit: (row['Unit (e.g. pcs, kg)'] || row['Unit'] || row['unit'] || 'pcs').trim()
-          };
-        });
-
-        setImportRows(parsedRows);
-        addNotification(`Parsed ${parsedRows.length} items from CSV file`, 'info');
-      },
-      error: (error) => setErrors([error.message])
-    });
-  };
-
-  const parseExcel = async (file: File) => {
+    setIsReading(true);
     try {
-      const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: 'array' });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
-      const jsonData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet);
-
-      const parsedRows: ImportRow[] = jsonData.map((row, i) => {
-        const name = row['Item Name (Required)'] || row['Item Name'] || row['Name'] || row['name'] || row['Title'] || `Item ${i + 1}`;
-        const typeStr = String(row['Type (product/service)'] || row['Type'] || row['type'] || 'product').toLowerCase();
-        return {
-          name: String(name).trim(),
-          type: typeStr.includes('service') ? 'service' : 'product',
-          salePrice: parseFloat(row['Sale Price (₹)'] || row['Sale Price'] || row['salePrice'] || row['MRP'] || '0') || 0,
-          purchasePrice: parseFloat(row['Purchase Price (₹)'] || row['Purchase Price'] || row['purchasePrice'] || row['Cost'] || '0') || 0,
-          taxRate: parseFloat(row['Tax Rate (%)'] || row['Tax Rate'] || row['taxRate'] || row['GST'] || '0') || 0,
-          openingStock: parseFloat(row['Opening Stock'] || row['openingStock'] || row['Qty'] || '0') || 0,
-          lowStockAlertLimit: parseFloat(row['Low Stock Alert Limit'] || row['lowStockAlertLimit'] || '5') || 5,
-          unit: String(row['Unit (e.g. pcs, kg)'] || row['Unit'] || row['unit'] || 'pcs').trim()
-        };
-      });
-
-      setImportRows(parsedRows);
-      addNotification(`Parsed ${parsedRows.length} items from Excel sheet`, 'info');
-    } catch (e: unknown) {
-      console.error("Excel parse error:", e);
-      setErrors(['Failed to read Excel file. Please ensure it is a valid .xlsx or .xls file.']);
-    }
-  };
-
-  const parseWithAI = (file: File) => {
-    if (file.size > maxAiScanFileBytes) {
-      setErrors(['Choose a document under 3 MB.']);
-      return;
-    }
-    const isCurrent = workspaceRevision.capture();
-    setIsAnalyzingAI(true);
-    addNotification("Analyzing document/photo with AI OCR...", "info");
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      if (!isCurrent()) return;
-      try {
-        const base64Str = event.target?.result as string;
-        const data = await postWorkspaceAI('/api/vision', user, businessId, { mode: 'bulk_items', fileBase64: base64Str });
-
-        const parsed = parseSafeJSON<{ items?: ImportRow[] }>(data.result);
-        const extractedItems = parsed.items || [];
-
-        if (extractedItems.length === 0) {
-          setErrors(['No product items found in document/image. Please upload a clear catalog or invoice photo.']);
-        } else {
-          const formattedItems: ImportRow[] = extractedItems.map((item, i) => ({
-            name: item.name || `Scanned Item ${i + 1}`,
-            type: item.type === 'service' ? 'service' : 'product',
-            salePrice: Number(item.salePrice) || 0,
-            purchasePrice: Number(item.purchasePrice) || 0,
-            taxRate: Number(item.taxRate) || 0,
-            openingStock: Number(item.openingStock) || 0,
-            lowStockAlertLimit: Number(item.lowStockAlertLimit) || 5,
-            unit: item.unit || 'pcs'
-          }));
-
-          setImportRows(formattedItems);
-          addNotification(`✨ AI extracted ${formattedItems.length} products from ${file.name}!`, 'success');
-        }
-      } catch (err: unknown) {
-        if (isCurrent()) setErrors([err instanceof Error ? err.message : 'AI document analysis failed.']);
-      } finally {
-        setIsAnalyzingAI(false);
+      const filename = selected.name.toLowerCase();
+      let rawRows: { raw: Record<string, unknown>; sourceRow: number; issue?: string }[];
+      if (filename.endsWith('.csv')) {
+        const csv = Papa.parse<Record<string, unknown>>(await selected.text(), { header: true });
+        const errorsByRow = new Map(csv.errors.filter(error => error.type === 'FieldMismatch').map(error => [error.row, error.message]));
+        if (csv.errors.some(error => error.type === 'Quotes')) throw new Error('The CSV contains an unclosed or invalid quote.');
+        rawRows = csv.data.flatMap((raw, index) => Object.values(raw).some(value => String(value ?? '').trim())
+          ? [{ raw, sourceRow: index + 2, issue: errorsByRow.get(index) }] : []);
+      } else if (/\.xlsx?$/.test(filename)) {
+        const workbook = XLSX.read(await selected.arrayBuffer(), { type: 'array' });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        rawRows = sheet ? XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet).map((raw, index) => ({
+          raw, sourceRow: typeof raw.__rowNum__ === 'number' ? raw.__rowNum__ + 1 : index + 2,
+        })) : [];
+      } else if (/\.(pdf|png|jpe?g|webp)$/.test(filename)) {
+        if (selected.size > maxAiScanFileBytes) throw new Error('Choose a document under 3 MB.');
+        const fileBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('Could not read the selected document.'));
+          reader.readAsDataURL(selected);
+        });
+        if (!isCurrent()) return;
+        const response = await postWorkspaceAI('/api/vision', user, businessId, { mode: 'bulk_items', fileBase64 });
+        const parsed = parseSafeJSON<{ items?: Record<string, unknown>[] }>(response.result);
+        rawRows = Array.isArray(parsed.items) ? parsed.items.map((raw, index) => ({
+          raw: raw && typeof raw === 'object' ? raw : {}, sourceRow: index + 1,
+        })) : [];
+      } else {
+        throw new Error('Choose a CSV, Excel, PDF, or supported image file.');
       }
-    };
-    reader.readAsDataURL(file);
+      if (!isCurrent()) return;
+      const seen = new Set(useMasterDataStore.getState().items.flatMap(itemKeys));
+      setImportRows(rawRows.map(({ raw, sourceRow, issue: parseError }) => {
+        const { item, issue } = parseItemRow(raw);
+        const [key] = itemKeys(item);
+        const duplicate = !parseError && !issue && seen.has(key);
+        if (!parseError && !issue) seen.add(key);
+        return { item, sourceRow, issue: parseError || issue, token: crypto.randomUUID(), status: duplicate ? 'duplicate' : undefined };
+      }));
+      if (!rawRows.length) setErrors(['No item rows were found in this file.']);
+    } catch (error) {
+      if (isCurrent()) setErrors([error instanceof Error ? error.message : 'Could not read this file.']);
+    } finally {
+      busy.current = false;
+      setIsReading(false);
+    }
   };
 
   const handleImport = async () => {
+    if (busy.current || !counts.ready) return;
+    busy.current = true;
     const isCurrent = workspaceRevision.capture();
-    if (importRows.length === 0) return;
-
     setIsProcessing(true);
-    setErrors([]);
-
-    let successCount = 0;
-    let failCount = 0;
-    const newErrors: string[] = [];
-
-    for (let i = 0; i < importRows.length; i++) {
-      if (!isCurrent()) return;
-      const row = importRows[i];
-      if (!row.name) {
-        failCount++;
-        newErrors.push(`Row ${i + 1}: Item Name is required.`);
-        continue;
+    try {
+      for (const row of importRows) {
+        if (!isCurrent()) return;
+        if (row.issue || row.status === 'saved' || row.status === 'duplicate') continue;
+        let status: PreviewRow['status'];
+        let error = '';
+        try {
+          const result = await importItem(row.item, row.token);
+          if (result === 'cancelled' || !isCurrent()) return;
+          status = result;
+        } catch (err) {
+          status = 'failed';
+          error = err instanceof Error ? err.message : 'Could not save this row.';
+        }
+        setImportRows(current => current.map(entry => entry.token === row.token ? { ...entry, status, error } : entry));
       }
-
-      try {
-        await addItem({
-          name: row.name,
-          type: row.type,
-          description: 'Imported Item',
-          salePrice: row.salePrice,
-          purchasePrice: row.purchasePrice,
-          taxRate: row.taxRate,
-          openingStock: row.openingStock,
-          lowStockAlertLimit: row.lowStockAlertLimit,
-          unit: row.unit,
-          stockByGodown: []
-        });
-        successCount++;
-      } catch (e: unknown) {
-        failCount++;
-        const errorMsg = e instanceof Error ? e.message : String(e);
-        newErrors.push(`Row ${i + 1}: Failed to import ${row.name}. ${errorMsg}`);
-      }
+      if (isCurrent()) await fetchData();
+    } finally {
+      busy.current = false;
+      setIsProcessing(false);
     }
-
-    if (!isCurrent()) return;
-    if (successCount > 0) {
-      addNotification(`Successfully imported ${successCount} items to inventory!`, 'success');
-    }
-    if (failCount > 0) {
-      setErrors(newErrors);
-      addNotification(`Failed to import ${failCount} items. Check errors below.`, 'warning');
-    }
-
-    if (failCount === 0) {
-      router.push('/inventory');
-    }
-    setIsProcessing(false);
   };
-
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-24 pt-4">
       <div className="flex items-center gap-4">
@@ -352,13 +245,13 @@ export default function ImportItemsPage() {
             />
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={isAnalyzingAI}
+              disabled={isReading || isProcessing}
               className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
             >
-              {isAnalyzingAI ? (
+              {isReading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Analyzing File with AI OCR...
+                  Reading file...
                 </>
               ) : (
                 <>
@@ -391,13 +284,13 @@ export default function ImportItemsPage() {
           <div className="p-4 border-b border-white/10 bg-[#0a0a0a] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="font-bold text-white text-sm flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Parsed Items Ready for Import ({importRows.length})
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Item preview ({counts.ready} ready, {counts.saved} saved)
               </h3>
               <p className="text-[11px] text-slate-400">Review products extracted from your file before saving to database</p>
             </div>
             <button
               onClick={handleImport}
-              disabled={isProcessing}
+              disabled={isProcessing || counts.ready === 0}
               className="px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs rounded-xl transition-all flex items-center gap-2 disabled:opacity-50 shadow-sm"
             >
               {isProcessing ? (
@@ -407,7 +300,7 @@ export default function ImportItemsPage() {
                 </>
               ) : (
                 <>
-                  Confirm Import ({importRows.length} Items)
+                  Import {counts.ready} Items
                 </>
               )}
             </button>
@@ -423,20 +316,21 @@ export default function ImportItemsPage() {
                   <th className="pb-2 pr-4">Purchase Price</th>
                   <th className="pb-2 pr-4">GST %</th>
                   <th className="pb-2 pr-4">Stock</th>
-                  <th className="pb-2 pr-4">Unit</th>
+                  <th className="pb-2 pr-4">Unit</th><th className="pb-2">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 font-medium">
-                {importRows.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-white/[0.02]">
-                    <td className="py-2.5 pr-4 text-slate-500">{idx + 1}</td>
-                    <td className="py-2.5 pr-4 text-white font-bold">{row.name}</td>
+                {importRows.map(({ item: row, sourceRow, token, status, issue, error }) => (
+                  <tr key={token} className="hover:bg-white/[0.02]">
+                    <td className="py-2.5 pr-4 text-slate-500">{sourceRow}</td>
+                    <td className="py-2.5 pr-4 text-white font-bold">{row.name || '—'}</td>
                     <td className="py-2.5 pr-4 capitalize">{row.type}</td>
                     <td className="py-2.5 pr-4 text-emerald-400 font-semibold">₹{row.salePrice}</td>
                     <td className="py-2.5 pr-4">₹{row.purchasePrice}</td>
                     <td className="py-2.5 pr-4">{row.taxRate}%</td>
                     <td className="py-2.5 pr-4">{row.openingStock}</td>
                     <td className="py-2.5 pr-4 uppercase">{row.unit}</td>
+                    <td className="py-2.5">{issue || (status === 'duplicate' ? 'Duplicate item' : status === 'failed' ? error : status === 'saved' ? 'Saved' : 'Ready')}</td>
                   </tr>
                 ))}
               </tbody>

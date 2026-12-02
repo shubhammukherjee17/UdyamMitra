@@ -15,6 +15,9 @@ export interface ParsedContactDraft {
   shippingAddress: string;
   openingBalance: number;
   notes: string;
+  creditLimit?: number;
+  creditDays?: number;
+  sourceIssue?: string;
   avatarUrl?: string;
   isDuplicate?: boolean;
   duplicateReason?: string;
@@ -134,10 +137,7 @@ export function parseVCardContent(
     if (rawLine.toUpperCase() === 'END:VCARD') {
       if (inVCard) {
         // Finalize current contact
-        let rawName = current.name || '';
-        if (!rawName && current.phones.length > 0) {
-          rawName = `Contact ${contacts.length + 1}`;
-        }
+        const rawName = current.name || '';
 
         if (rawName || current.phones.length > 0 || current.emails.length > 0) {
           const { cleanName, detectedType } = extractNameAndTag(rawName, defaultType);
@@ -223,6 +223,8 @@ export function parseVCardContent(
     else if (rawKey === 'NOTE' || rawKey.startsWith('NOTE;')) {
       const noteVal = unescapeVCardValue(rawVal);
       current.notes = noteVal;
+      const type = noteVal.match(/^Type: (Customer|Vendor)(?:\s*\||$)/i)?.[1]?.toLowerCase();
+      if (type === 'customer' || type === 'vendor') current.type = type;
       // If note contains GSTIN like "GSTIN: 27AAAAA0000A1Z5"
       const gstMatch = noteVal.match(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1})\b/i);
       if (gstMatch && !current.gstin) {
@@ -290,7 +292,7 @@ export function parseWebContacts(
   if (!Array.isArray(rawContacts)) return [];
 
   return rawContacts.map((contact, idx) => {
-    const rawName = Array.isArray(contact.name) ? contact.name[0] : (contact.name || `Contact ${idx + 1}`);
+    const rawName = (Array.isArray(contact.name) ? contact.name[0] : contact.name) || '';
     const { cleanName, detectedType } = extractNameAndTag(rawName, defaultType);
 
     const phones: string[] = Array.isArray(contact.tel) ? contact.tel : contact.tel ? [contact.tel] : [];

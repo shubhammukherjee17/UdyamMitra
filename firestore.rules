@@ -326,6 +326,23 @@ service cloud.firestore {
         allow write: if hasPermission(businessId, 'parties', 'edit');
       }
 
+      function validImportKey(key) {
+        return key.matches('[a-f0-9]{64}') && request.resource.data.keys().hasOnly(['recordId']) &&
+          request.resource.data.recordId is string && request.resource.data.recordId.matches('import-[A-Za-z0-9_-]+');
+      }
+
+      match /contact_import_keys/{key} {
+        allow get: if hasPermission(businessId, 'parties', 'edit');
+        allow create, update: if hasPermission(businessId, 'parties', 'edit') && validImportKey(key) &&
+          existsAfter(/databases/$(database)/documents/businesses/$(businessId)/parties/$(request.resource.data.recordId));
+      }
+
+      match /item_import_keys/{key} {
+        allow get: if hasPermission(businessId, 'inventory', 'edit');
+        allow create, update: if hasPermission(businessId, 'inventory', 'edit') && validImportKey(key) &&
+          existsAfter(/databases/$(database)/documents/businesses/$(businessId)/items/$(request.resource.data.recordId));
+      }
+
       // Inventory items
       match /items/{itemId} {
         allow read: if hasPermission(businessId, 'inventory', 'view');
