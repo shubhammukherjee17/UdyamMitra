@@ -159,7 +159,12 @@ export interface Expense {
   lostGodownId?: string | null;
 }
 
+export type ReportCell = string | number | null;
+export type ReportColumn = { label: string; format?: 'money' | 'number' | 'percent' };
+export type ReportTableData = { title: string; scope: string; columns: ReportColumn[]; rows: ReportCell[][]; notice?: string };
+
 export interface ReportSnapshotData {
+  table?: Omit<ReportTableData, 'rows'> & { rows: { cells: ReportCell[] }[] };
   sales?: number;
   cogs?: number;
   grossProfit?: number;

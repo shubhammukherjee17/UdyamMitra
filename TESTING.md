@@ -249,3 +249,13 @@ This checkpoint uses the existing business, party, and invoice read permissions.
 4. Sign in with sales access only and reports view. Inflows remain visible. Outflows and net cash flow show Unavailable. Test a legacy invoice with a stored paid amount. Amounts with no matching receipt remain on the invoice date.
 
 This checkpoint uses the existing Firestore read permissions and needs no new rules.
+
+## Financial statement and export parity
+
+1. Use the fixed ledger in the financial-report tests. For November 2026 it expects sales after discounts of ₹180.00, cost of sales of ₹60.00, operating expenses of ₹10.00, inventory loss of ₹5.00, and net profit of ₹105.00. An applied Rice filter changes sales revenue to ₹120.00 and net profit to ₹55.00. Edited filters take effect only after applying them.
+2. Compare the financial statements and selected registers with PDF, CSV, and Excel. The downloads include every row in the selected report. An empty report retains its column headers. A saved snapshot preserves the same scope and rows.
+3. In the same ledger, November receivables are ₹192.40 before the December collection. Aging uses the selected end date. The current balance sheet uses recorded cash and inventory balances and posted party activity through today. Its net GST figure is an estimate from recorded invoices and bills.
+4. Stock valuation uses current on-hand quantities and purchase prices. The item filter applies. The Rice fixture has 8 kg at ₹30.00 and a stock value of ₹240.00.
+5. Review the rows before publishing a saved snapshot. An enabled public link exposes the saved report to anyone with the link. The existing Firestore report permissions and publication flow apply.
+
+GST filing JSON remains a draft and continues in checkpoint 19.

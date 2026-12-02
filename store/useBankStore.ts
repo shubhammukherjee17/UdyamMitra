@@ -15,6 +15,7 @@ export interface BankAccount {
 interface BankState {
   accounts: BankAccount[];
   isLoading: boolean;
+  accountsReady: boolean;
   businessId: string | null;
   
   setBusinessId: (id: string | null) => void;
@@ -28,10 +29,11 @@ interface BankState {
 export const useBankStore = create<BankState>((set, get) => ({
   accounts: [],
   isLoading: false,
+  accountsReady: false,
   businessId: null,
 
   setBusinessId: (id) => {
-    set({ businessId: id, accounts: [], isLoading: Boolean(id) });
+    set({ businessId: id, accounts: [], isLoading: Boolean(id), accountsReady: false });
     if (id) void get().fetchAccounts();
   },
 
@@ -43,11 +45,11 @@ export const useBankStore = create<BankState>((set, get) => ({
     set({ isLoading: true });
     try {
       const data = await getCollection<BankAccount>(`businesses/${businessId}/bank_accounts`);
-      if (isCurrent()) set({ accounts: data, isLoading: false });
+      if (isCurrent()) set({ accounts: data, isLoading: false, accountsReady: true });
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Error fetching bank accounts:", error);
-      set({ isLoading: false });
+      set({ isLoading: false, accountsReady: false });
     }
   },
 

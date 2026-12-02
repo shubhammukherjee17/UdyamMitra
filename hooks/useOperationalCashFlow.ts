@@ -11,8 +11,9 @@ export function useOperationalCashFlow() {
   const scope = transactionsReady ? access?.scope : null;
   const fullTransactions = scope === 'owner' || scope === 'both';
   const inflows = fullTransactions || scope === 'sales';
-  const outflows = (fullTransactions || scope === 'purchases') && expensesReady && businessId === access?.businessId;
-  const visibility = useMemo(() => ({ inflows, outflows }), [inflows, outflows]);
+  const purchases = fullTransactions || scope === 'purchases';
+  const outflows = purchases && expensesReady && businessId === access?.businessId;
+  const visibility = useMemo(() => ({ inflows, outflows, purchases }), [inflows, outflows, purchases]);
   return {
     movements, visibility,
     loading: transactionsLoading || expensesLoading,

@@ -137,9 +137,11 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   - **Acceptance test.** An invoice with initial and later payments contributes the expected amount once when payments land within or across reporting periods.
   - All 163 automated tests and the production Webpack build passed. Edge verified actual invoice and payment posting, prior-month, current-month and combined totals, CSV and Excel parity, item and party filters, and restricted-access totals.
   - Dashboard and report use the same operating cash-flow calculation. Inventory losses are non-cash. This checkpoint uses the existing Firestore rules. [Retest steps](TESTING.md#cash-flow-and-dashboard-totals)
-- [ ] **18. Financial statement and export parity**
+- [x] **18. Financial statement and export parity**
   Validate statements, registers, aging, and stock reports against a fixed ledger. Fix discrepancies in filters and exported figures.
   - **Acceptance test.** Compare P&L, balance sheet, cash flow and selected reports against expected totals. Compare screen, PDF, CSV, and spreadsheet data for the same filters.
+  - All 168 automated tests and the production Webpack build passed. Edge checked P&L, balance sheet, cash flow, both registers, receivables aging, party ledger, and stock valuation against the fixed ledger in PDF, CSV, and Excel. Filters, empty export headers, rendered PDFs, and saved snapshot rows were verified.
+  - Aging uses the selected end date. The balance sheet and stock valuation show current recorded balances. This checkpoint uses the existing Firestore rules. [Retest steps](TESTING.md#financial-statement-and-export-parity)
 - [ ] **19. GST export data**
   Replace fixed identifiers, filing year, place of supply and HSN with validated data. Label incomplete output as draft until the supported filing format is verified.
   - **Acceptance test.** Test different business profiles and periods, intra-state/inter-state fixtures, missing required fields, and the supported schema.
@@ -227,4 +229,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 18 covers financial statement and export parity. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 19 covers GST export data. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.

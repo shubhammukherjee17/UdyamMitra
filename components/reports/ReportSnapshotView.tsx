@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { readPrivateReport, readSharedReport } from '@/store/useReportStore';
 import type { ReportSnapshotViewData } from '@/types';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { FileText, Calendar, Filter, PieChart, TrendingUp, Users, Package, Loader2 } from 'lucide-react';
+import { ReportTable } from './ReportTable';
 
 type ReportViewProps = { mode: 'shared' } | { mode: 'private'; businessId: string | null };
 
@@ -93,7 +94,7 @@ export function ReportSnapshotView(props: ReportViewProps) {
           </div>
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-zinc-500" />
-            <span className="text-sm font-semibold">{format(new Date(snapshot.dateRange.start), 'MMM dd')} - {format(new Date(snapshot.dateRange.end), 'MMM dd, yyyy')}</span>
+            <span className="text-sm font-semibold">{format(parseISO(snapshot.dateRange.start), 'MMM dd')} - {format(parseISO(snapshot.dateRange.end), 'MMM dd, yyyy')}</span>
           </div>
           {snapshot.filters?.partyId && snapshot.filters.partyId !== 'all' && (
             <div className="px-2 py-1 rounded bg-white/5 text-xs font-semibold">Party Specific</div>
@@ -104,7 +105,16 @@ export function ReportSnapshotView(props: ReportViewProps) {
         </div>
 
         {/* Content based on type */}
-        {type === 'pnl' && (
+        {data.table && (
+          <section className="overflow-hidden rounded-2xl border border-white/5 bg-[#0A0A0A]">
+            <div className="border-b border-white/5 p-5">
+              <h2 className="text-xl font-semibold">{data.table.title}</h2>
+              <p className="mt-1 text-sm text-zinc-400">{data.table.scope}</p>
+            </div>
+            <ReportTable table={{ ...data.table, rows: data.table.rows.map(row => row.cells) }} />
+          </section>
+        )}
+        {!data.table && type === 'pnl' && (
           <div className="grid md:grid-cols-2 gap-8">
              <div className="bg-[#0A0A0A] p-8 rounded-2xl border border-white/[0.04] shadow-sm space-y-8">
                 <div>
@@ -146,7 +156,7 @@ export function ReportSnapshotView(props: ReportViewProps) {
           </div>
         )}
 
-        {type === 'outstanding' && (
+        {!data.table && type === 'outstanding' && (
            <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-white/[0.04] shadow-sm space-y-8">
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="p-6 bg-blue-500/10 border border-blue-500/20 rounded-2xl">
@@ -161,7 +171,7 @@ export function ReportSnapshotView(props: ReportViewProps) {
            </div>
         )}
 
-        {type === 'sales_party' && data.salesByParty && (
+        {!data.table && type === 'sales_party' && data.salesByParty && (
           <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] shadow-sm overflow-hidden">
               <div className="p-6 border-b border-white/[0.04]">
                  <h2 className="text-xl font-heading font-semibold text-white">Sales by Retailer (Top 50)</h2>
@@ -189,7 +199,7 @@ export function ReportSnapshotView(props: ReportViewProps) {
           </div>
         )}
 
-        {type === 'sales_item' && data.salesByItem && (
+        {!data.table && type === 'sales_item' && data.salesByItem && (
           <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] shadow-sm overflow-hidden">
               <div className="p-6 border-b border-white/[0.04]">
                  <h2 className="text-xl font-heading font-semibold text-white">Sales by Item (Top 50)</h2>
@@ -217,6 +227,9 @@ export function ReportSnapshotView(props: ReportViewProps) {
           </div>
         )}
 
+        {!data.table && !['pnl', 'outstanding', 'sales_party', 'sales_item'].includes(type) && (
+          <p className="text-sm text-zinc-400">This older snapshot has no saved rows for this report.</p>
+        )}
       </main>
     </div>
   );

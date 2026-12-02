@@ -1,0 +1,154 @@
+import { differenceInCalendarDays, endOfDay, format, parseISO, subDays } from 'date-fns';
+import type { Expense, Item, Party, Transaction } from '@/types';
+import type { BankAccount } from '@/store/useBankStore';
+import { buildPartyLedger, isPostedTransaction, moneyPaise, partyAging, partyLedgerPeriod } from '@/lib/parties/ledger';
+import { cashDay, cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
+
+export type ReportFilters = { start: string; end: string; partyId: string; itemId: string };
+export type ReportInputs = {
+  transactions: Transaction[];
+  expenses: Expense[];
+  items: Item[];
+  parties: Party[];
+  accounts: BankAccount[];
+  movements: Parameters<typeof cashTotals>[0];
+  availability: { sales: boolean; purchases: boolean; expenses: boolean; inventory: boolean; banking: boolean; parties: boolean };
+};
+
+const sumMoney = <T,>(rows: T[], amount: (row: T) => number) => rows.reduce((sum, row) => sum + moneyPaise(amount(row)), 0) / 100;
+const decimalMoney = (amount: number) => moneyPaise(amount) / 100;
+const inRange = (day: string, { start, end }: Pick<ReportFilters, 'start' | 'end'>) => Boolean(day && day >= start && day <= end);
+
+function ledgerEntriesThrough(transactions: Transaction[], end: string) {
+  const invoices = new Map(transactions.filter(row => row.type === 'sale_invoice' || row.type === 'purchase_invoice')
+    .map(row => [row.id, row]));
+  const futurePayments = new Map<string, number>();
+  const included: Transaction[] = [];
+  for (const row of transactions) {
+    const day = cashDay(row.date, row.paymentSource === 'collection');
+    if (!day || !isPostedTransaction(row)) continue;
+    if (day <= end) {
+      included.push({ ...row, date: parseISO(day).toISOString() });
+      continue;
+    }
+    const invoice = row.linkedInvoiceId ? invoices.get(row.linkedInvoiceId) : undefined;
+    if (invoice?.partyId !== row.partyId || !invoice ||
+      (invoice.type === 'sale_invoice' ? row.type !== 'payment_in' : row.type !== 'payment_out')) continue;
+    futurePayments.set(invoice.id, (futurePayments.get(invoice.id) ?? 0) + Math.max(0, moneyPaise(row.grandTotal)));
+  }
+  const byParty = new Map<string, Transaction[]>();
+  for (const row of included) {
+    const future = futurePayments.get(row.id) ?? 0;
+    const paid = row.amountPaid ?? (row.status === 'paid' ? row.grandTotal : 0);
+    const group = byParty.get(row.partyId) ?? [];
+    // A stored paid total can include receipts dated after the report closes.
+    group.push(future > 0 ? { ...row, amountPaid: Math.max(0, moneyPaise(paid) - future) / 100 } : row);
+    byParty.set(row.partyId, group);
+  }
+  return byParty;
+}
+
+export function selectPeriodEntries(transactions: Transaction[], expenses: Expense[], filters: ReportFilters) {
+  const posted = transactions.filter(isPostedTransaction);
+  const byId = new Map(posted.map(row => [row.id, row]));
+  const matchParty = (id?: string) => filters.partyId === 'all' || id === filters.partyId;
+  const tx = posted.filter(row => inRange(cashDay(row.date, row.paymentSource === 'collection'), filters) &&
+    matchParty(row.partyId) && (filters.itemId === 'all' ||
+      ((row.linkedInvoiceId && byId.get(row.linkedInvoiceId)?.items) || row.items || []).some(line => line.itemId === filters.itemId)));
+  const costs = expenses.filter(row => inRange(cashDay(row.date), filters) && matchParty(row.partyId) &&
+    (filters.itemId === 'all' || row.lostItemId === filters.itemId));
+  const invoices = tx.filter(row => row.type === 'sale_invoice' || row.type === 'purchase_invoice').map(row => {
+    if (filters.itemId === 'all') return row;
+    const items = row.items.filter(line => line.itemId === filters.itemId);
+    const discountTotal = sumMoney(items, line => line.discount);
+    return {
+      ...row, items, discountTotal,
+      subTotal: decimalMoney(sumMoney(items, line => line.netAmount) + discountTotal),
+      taxAmountTotal: sumMoney(items, line => line.taxAmount),
+      grandTotal: sumMoney(items, line => line.totalAmount),
+    };
+  });
+  return { tx, costs, sales: invoices.filter(row => row.type === 'sale_invoice'), purchases: invoices.filter(row => row.type === 'purchase_invoice') };
+}
+
+function profitAndLoss(entries: ReturnType<typeof selectPeriodEntries>) {
+  const revenue = sumMoney(entries.sales, row => row.subTotal - (row.discountTotal ?? 0));
+  const cogs = sumMoney(entries.sales.flatMap(row => row.items ?? []), line => line.quantity * (line.purchasePrice ?? 0));
+  const gross = decimalMoney(revenue - cogs);
+  const isLoss = (row: Expense) => row.isInventoryLoss || row.paymentMethod === 'inventory_loss';
+  const operating = sumMoney(entries.costs.filter(row => !isLoss(row)), row => row.amount);
+  const losses = sumMoney(entries.costs.filter(isLoss), row => row.amount);
+  return { revenue, cogs, gross, operating, losses, net: decimalMoney(gross - operating - losses) };
+}
+
+export function buildFinancialReports(input: ReportInputs, filters: ReportFilters, today: string, selectedPartyId: string) {
+  const { transactions, expenses, items, parties, accounts, movements, availability } = input;
+  const period = selectPeriodEntries(transactions, expenses, filters);
+  const start = parseISO(filters.start);
+  const span = Math.max(1, differenceInCalendarDays(parseISO(filters.end), start) + 1);
+  const previous = selectPeriodEntries(transactions, expenses, {
+    ...filters, start: format(subDays(start, span), 'yyyy-MM-dd'), end: format(subDays(start, 1), 'yyyy-MM-dd'),
+  });
+  const pnl = profitAndLoss(period);
+  const priorProfit = profitAndLoss(previous).net;
+  const todayEntries = transactions.filter(row => {
+    const day = cashDay(row.date, row.paymentSource === 'collection');
+    return day && day <= today;
+  });
+  const reportParty = filters.partyId === 'all' ? selectedPartyId : filters.partyId;
+  const partiesInScope = parties.filter(row => row.balanceAvailable !== false);
+  const byParty = ledgerEntriesThrough(transactions, today);
+  const currentLedgers = partiesInScope.map(row => buildPartyLedger(row, byParty.get(row.id) ?? []));
+  const stock = items.filter(row => row.type === 'product').map(row => ({
+    ...row, currentStock: row.currentStock ?? row.openingStock ?? 0,
+    value: decimalMoney((row.currentStock ?? row.openingStock ?? 0) * row.purchasePrice),
+  }));
+  const inventory = sumMoney(stock, row => row.value);
+  const bank = sumMoney(accounts, row => row.currentBalance);
+  const receivable = sumMoney(currentLedgers, row => Math.max(0, -row.balance));
+  const payable = sumMoney(currentLedgers, row => Math.max(0, row.balance));
+  const netTax = (sales: Transaction[], purchases: Transaction[]) =>
+    Math.max(0, decimalMoney(sumMoney(sales, row => row.taxAmountTotal) - sumMoney(purchases, row => row.taxAmountTotal)));
+  const currentPosted = todayEntries.filter(isPostedTransaction);
+  const gst = netTax(currentPosted.filter(row => row.type === 'sale_invoice'), currentPosted.filter(row => row.type === 'purchase_invoice'));
+  const assets = decimalMoney(bank + inventory + receivable);
+  const liabilities = decimalMoney(payable + gst);
+  const equity = decimalMoney(assets - liabilities);
+
+  const asOf = endOfDay(parseISO(filters.end));
+  const periodByParty = ledgerEntriesThrough(transactions, filters.end);
+  const aging = partiesInScope.flatMap(party => {
+    if (filters.partyId !== 'all' && party.id !== filters.partyId) return [];
+    const ledger = buildPartyLedger(party, periodByParty.get(party.id) ?? []);
+    return ledger.balance ? [{ party, balance: ledger.balance, ...partyAging(ledger, asOf) }] : [];
+  }).sort((a, b) => b.totalOutstanding - a.totalOutstanding);
+  const selectedParty = partiesInScope.find(party => party.id === reportParty);
+  const ledger = selectedParty
+    ? partyLedgerPeriod(buildPartyLedger(selectedParty, periodByParty.get(reportParty) ?? []), start, asOf) : null;
+
+  const itemStock = stock.filter(row => filters.itemId === 'all' || row.id === filters.itemId);
+  const lastSold = new Map<string, string>();
+  for (const row of currentPosted) {
+    if (row.type !== 'sale_invoice') continue;
+    const day = cashDay(row.date);
+    for (const line of row.items ?? []) {
+      if (day > (lastSold.get(line.itemId) ?? '')) lastSold.set(line.itemId, day);
+    }
+  }
+  const deadStock = itemStock.filter(row => {
+    const date = lastSold.get(row.id);
+    return row.currentStock > 0 && (!date || differenceInCalendarDays(parseISO(today), parseISO(date)) > 30);
+  }).map(row => ({ ...row, lastSale: lastSold.get(row.id) ?? '' })).sort((a, b) => b.value - a.value);
+  const cash = visibleCashTotals(cashTotals(movements, filters), {
+    inflows: availability.sales, outflows: availability.purchases && availability.expenses,
+  });
+
+  return {
+    ...period, pnl, priorProfit, cash, selectedParty, ledger, aging, itemStock, deadStock,
+    balance: { bank, inventory, receivable, payable, gst, assets, liabilities, equity },
+    outputGST: sumMoney(period.sales, row => row.taxAmountTotal),
+    inputGST: sumMoney(period.purchases, row => row.taxAmountTotal),
+    taxableSales: pnl.revenue, taxablePurchases: sumMoney(period.purchases, row => row.subTotal - (row.discountTotal ?? 0)),
+    stockValue: sumMoney(itemStock, row => row.value),
+  };
+}

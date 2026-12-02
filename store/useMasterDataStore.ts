@@ -14,6 +14,7 @@ interface MasterDataState {
   godowns: Godown[];
   stockTransfers: StockTransfer[];
   isLoading: boolean;
+  dataReady: boolean;
   businessId: string | null;
   canViewParties: boolean;
   canViewInventory: boolean;
@@ -47,13 +48,14 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   godowns: [],
   stockTransfers: [],
   isLoading: false,
+  dataReady: false,
   businessId: null,
   canViewParties: false,
   canViewInventory: false,
 
   setBusinessId: (id, canViewParties = false, canViewInventory = false) => {
     set({
-      businessId: id, canViewParties, canViewInventory, isLoading: Boolean(id),
+      businessId: id, canViewParties, canViewInventory, isLoading: Boolean(id), dataReady: false,
       parties: [], items: [], godowns: [], stockTransfers: [],
     });
     if (id) void get().fetchData();
@@ -84,12 +86,13 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
           godowns: godownsData,
           stockTransfers: [...new Map([...state.stockTransfers, ...transfersData].map((transfer) => [transfer.id, transfer])).values()],
           isLoading: false,
+          dataReady: true,
         };
       });
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Error fetching master data:", error);
-      set({ isLoading: false });
+      set({ isLoading: false, dataReady: false });
     }
   },
 

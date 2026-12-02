@@ -1,1173 +1,354 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
-import NumberFlow from '@number-flow/react';
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { format, parseISO, startOfMonth, endOfMonth } from 'date-fns';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import {
+  Download, FileText, PieChart, TrendingUp, Users, Package, Filter, Save, ChevronLeft, ChevronRight,
+  Bookmark, MessageCircle, Scale, Clock, Layers, FileSpreadsheet, FileCode, AlertCircle, CheckCircle2, RefreshCw,
+} from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth';
+import { useOperationalCashFlow } from '@/hooks/useOperationalCashFlow';
+import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useExpenseStore } from '@/store/useExpenseStore';
 import { useReportStore } from '@/store/useReportStore';
 import { useBankStore } from '@/store/useBankStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import {
-  Download, FileText, PieChart, TrendingUp, Users, Package, Filter, Save,
-  ChevronLeft, ChevronRight, Bookmark, MessageCircle, Scale, ArrowUpRight, ArrowDownRight,
-  Clock, Layers, FileSpreadsheet, FileCode, AlertCircle, CheckCircle2,
-  RefreshCw
-} from 'lucide-react';
-import { useAuth } from '@/hooks/useAuth';
-import Link from 'next/link';
-import { format, parseISO, startOfMonth, endOfMonth, differenceInDays } from 'date-fns';
-import { downloadPDF, downloadCSV, downloadXLSX, downloadJSON, ExportColumn } from '@/utils/export';
+import { buildFinancialReports, type ReportFilters } from '@/lib/reports/financial';
+import { createReportDataset, reportCellText, reportExportRows, type ReportTab } from '@/lib/reports/datasets';
+import { cashDay } from '@/lib/transactions/cashFlow';
+import { ReportTable } from '@/components/reports/ReportTable';
+import { downloadPDF, downloadCSV, downloadXLSX, downloadJSON } from '@/utils/export';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
-import type { ReportSnapshot } from '@/types';
-import { cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
-import { useOperationalCashFlow } from '@/hooks/useOperationalCashFlow';
-import { isPostedTransaction } from '@/lib/parties/ledger';
-import { usePartyBalances } from '@/hooks/usePartyBalances';
-import { partyAging, partyBalanceTotals, partyLedgerPeriod } from '@/lib/parties/ledger';
 
-type ReportTab = Exclude<ReportSnapshot['type'], 'outstanding'>;
-const displayCash = (amount: number | null, currency = '') => amount === null ? 'Unavailable' : `${currency}${amount.toFixed(2)}`;
+const groups = [
+  { title: 'Financial Statements', tabs: [
+    { type: 'pnl', label: 'Profit & Loss', icon: TrendingUp },
+    { type: 'balance_sheet', label: 'Balance Sheet', icon: Scale },
+    { type: 'cash_flow', label: 'Cash Flow', icon: RefreshCw },
+  ] },
+  { title: 'Tax and Registers', tabs: [
+    { type: 'gst', label: 'GST Summary', icon: FileCode },
+    { type: 'sales_register', label: 'Sales Register', icon: FileText },
+    { type: 'purchase_register', label: 'Purchase Register', icon: FileSpreadsheet },
+    { type: 'tax_summary', label: 'Tax Rate Summary', icon: PieChart },
+  ] },
+  { title: 'Party Accounts', tabs: [
+    { type: 'party_ledger', label: 'Party Ledger', icon: Users },
+    { type: 'receivables_aging', label: 'Receivables Aging', icon: Clock },
+    { type: 'payables_aging', label: 'Payables Aging', icon: Clock },
+  ] },
+  { title: 'Operations and Stock', tabs: [
+    { type: 'day_book', label: 'Day Book', icon: Bookmark },
+    { type: 'expense_category', label: 'Expense Breakdown', icon: PieChart },
+    { type: 'stock', label: 'Stock Valuation', icon: Package },
+    { type: 'dead_stock', label: 'Dead Stock', icon: AlertCircle },
+  ] },
+] as const;
+
+const pageSize = 12;
+const inputClass = 'rounded-lg border border-white/10 bg-[#111] px-3 py-2 text-xs text-white focus:outline-none focus:border-[#33D17A] disabled:opacity-40 [color-scheme:dark]';
 
 export default function ReportsPage() {
   const { profile, user, businessId } = useAuth();
   const { transactions, isLoading: txLoading } = useTransactionStore();
-  const { items, isLoading: itemsLoading } = useMasterDataStore();
-  const { parties, ledgers } = usePartyBalances();
-  const { expenses, isLoading: expLoading } = useExpenseStore();
-  const { movements, visibility: cashVisibility } = useOperationalCashFlow();
-  const { accounts } = useBankStore();
-  const saveSnapshot = useReportStore((state) => state.saveSnapshot);
-  const { addNotification } = useNotificationStore();
+  const { items, isLoading: inventoryLoading, dataReady, canViewInventory, canViewParties } = useMasterDataStore();
+  const { parties } = usePartyBalances();
+  const { expenses, expensesReady, isLoading: expensesLoading } = useExpenseStore();
+  const { movements, visibility } = useOperationalCashFlow();
+  const { accounts, accountsReady, isLoading: bankingLoading } = useBankStore();
+  const saveSnapshot = useReportStore(state => state.saveSnapshot);
+  const addNotification = useNotificationStore(state => state.addNotification);
 
   const [activeTab, setActiveTab] = useState<ReportTab>('pnl');
+  const [applied, setApplied] = useState<ReportFilters>(() => {
+    const now = new Date();
+    return { start: format(startOfMonth(now), 'yyyy-MM-dd'), end: format(endOfMonth(now), 'yyyy-MM-dd'), partyId: 'all', itemId: 'all' };
+  });
+  const [filters, setFilters] = useState(applied);
+  const [agingDate, setAgingDate] = useState<string>();
+  const [agingAsOf, setAgingAsOf] = useState<string>();
+  const [page, setPage] = useState(1);
+  const [ledgerParty, setLedgerParty] = useState('');
+  const [showExport, setShowExport] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [filterError, setFilterError] = useState('');
 
-  // Draft Date & Filter Inputs (User modifies these)
-  const defaultStart = format(startOfMonth(new Date()), 'yyyy-MM-dd');
-  const defaultEnd = format(endOfMonth(new Date()), 'yyyy-MM-dd');
-  
-  const [startDate, setStartDate] = useState(defaultStart);
-  const [endDate, setEndDate] = useState(defaultEnd);
-  const [filterPartyId, setFilterPartyId] = useState('all');
-  const [filterItemId, setFilterItemId] = useState('all');
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const isLoading = txLoading || inventoryLoading || expensesLoading || bankingLoading;
+  const balanceTab = activeTab === 'balance_sheet';
+  const stockTab = activeTab === 'stock' || activeTab === 'dead_stock';
+  const agingTab = activeTab === 'receivables_aging' || activeTab === 'payables_aging';
+  const useStart = !balanceTab && !stockTab && !agingTab;
+  const useEnd = !balanceTab && !stockTab;
+  const useParty = !balanceTab && !stockTab;
+  const useItem = !balanceTab && !agingTab && activeTab !== 'party_ledger';
+  const reportRange = useMemo(() => {
+    if (!agingTab || !agingAsOf) return applied;
+    return { ...applied, end: agingAsOf, start: applied.start <= agingAsOf ? applied.start : agingAsOf };
+  }, [agingTab, agingAsOf, applied]);
+  const resolvedParty = ledgerParty || parties.find(row => row.balanceAvailable !== false)?.id || '';
+  const availability = useMemo(() => ({
+    sales: visibility.inflows,
+    purchases: visibility.purchases,
+    expenses: expensesReady,
+    inventory: dataReady && canViewInventory,
+    parties: dataReady && canViewParties,
+    banking: accountsReady,
+  }), [visibility, expensesReady, dataReady, canViewInventory, canViewParties, accountsReady]);
 
-  // Applied Filter State (Calculations run ONLY on these after clicking Apply)
-  const [appliedStartDate, setAppliedStartDate] = useState(defaultStart);
-  const [appliedEndDate, setAppliedEndDate] = useState(defaultEnd);
-  const [appliedPartyId, setAppliedPartyId] = useState('all');
-  const [appliedItemId, setAppliedItemId] = useState('all');
+  const model = useMemo(() => buildFinancialReports({
+    transactions, expenses, items, parties, accounts, movements, availability,
+  }, reportRange, today, resolvedParty), [transactions, expenses, items, parties, accounts, movements, availability, reportRange, today, resolvedParty]);
+  const dataset = createReportDataset(activeTab, model, reportRange, today, availability, {
+    party: parties.find(row => row.id === applied.partyId)?.name,
+    item: items.find(row => row.id === applied.itemId)?.name,
+  });
+  const pages = Math.max(1, Math.ceil(dataset.rows.length / pageSize));
+  const currentPage = Math.min(page, pages);
+  const agingRows = model.aging.filter(row => activeTab === 'receivables_aging' ? row.balance < 0 : row.balance > 0);
+  const scopeNote = balanceTab ? 'Uses current cash, inventory, and ledger balances. GST is estimated from recorded invoices and bills.'
+    : activeTab === 'dead_stock' ? 'Current stock with no posted sale in the last 30 days.'
+    : stockTab ? 'Uses current inventory. Only the item filter applies.'
+    : agingTab ? 'Includes outstanding entries through the end date.'
+    : activeTab === 'party_ledger' ? 'Uses all activity for the selected party within the period.' : '';
 
-  const [selectedLedgerPartyId, setSelectedLedgerPartyId] = useState<string>('');
-
-  const isFilterDirty = startDate !== appliedStartDate || endDate !== appliedEndDate || filterPartyId !== appliedPartyId || filterItemId !== appliedItemId;
-
-  const handleApplyFilters = () => {
-    if (!startDate || !endDate || startDate > endDate) {
-      addNotification('Choose a start date on or before the end date.', 'warning');
-      return;
-    }
-    setAppliedStartDate(startDate);
-    setAppliedEndDate(endDate);
-    setAppliedPartyId(filterPartyId);
-    setAppliedItemId(filterItemId);
-    setCurrentPage(1);
-    addNotification(`Filters Applied for ${startDate} to ${endDate}`, 'success');
-  };
-
-
-  // Pagination State
-  const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 12;
-
-  useEffect(() => {
-    if (parties.length > 0 && !selectedLedgerPartyId) {
-      setSelectedLedgerPartyId(parties[0].id);
-    }
-  }, [parties, selectedLedgerPartyId]);
-
-  const handleTabChange = (tab: ReportTab) => {
-    setActiveTab(tab);
-    setCurrentPage(1);
-  };
-
-  const isLoading = txLoading || itemsLoading || expLoading;
-
-  // ---------------------------------------------------------------------------
-  // DATA FILTERING
-  // ---------------------------------------------------------------------------
-
-  const filteredTx = useMemo(() => {
-    const start = parseISO(appliedStartDate);
-    const end = parseISO(appliedEndDate);
-    end.setHours(23, 59, 59, 999);
-    const byId = new Map(transactions.map(t => [t.id, t]));
-
-    return transactions.filter(t => {
-      if (t.type === 'purchase_invoice' && !isPostedTransaction(t)) return false;
-      try {
-        const date = parseISO(t.date);
-        const inDateRange = date >= start && date <= end;
-        const matchesParty = appliedPartyId === 'all' || t.partyId === appliedPartyId;
-        const lines = t.linkedInvoiceId ? byId.get(t.linkedInvoiceId)?.items ?? t.items : t.items;
-        const matchesItem = appliedItemId === 'all' || lines.some(i => i.itemId === appliedItemId);
-        return inDateRange && matchesParty && matchesItem;
-      } catch {
-        return false;
-      }
-    });
-  }, [transactions, appliedStartDate, appliedEndDate, appliedPartyId, appliedItemId]);
-
-  const filteredExpenses = useMemo(() => {
-    const start = parseISO(appliedStartDate);
-    const end = parseISO(appliedEndDate);
-    end.setHours(23, 59, 59, 999);
-
-    return expenses.filter(e => {
-      try {
-        const date = parseISO(e.date);
-        const inDateRange = date >= start && date <= end;
-        const matchesParty = appliedPartyId === 'all' || e.partyId === appliedPartyId;
-        return inDateRange && matchesParty;
-      } catch {
-        return false;
-      }
-    });
-  }, [expenses, appliedStartDate, appliedEndDate, appliedPartyId]);
-
-  // Previous Period Filtering for Comparative P&L
-  const previousPeriodTx = useMemo(() => {
-    const start = parseISO(appliedStartDate);
-    const end = parseISO(appliedEndDate);
-    const durationMs = end.getTime() - start.getTime();
-    const prevStart = new Date(start.getTime() - durationMs);
-    const prevEnd = new Date(start.getTime() - 1);
-
-    return transactions.filter(t => {
-      try {
-        const date = parseISO(t.date);
-        return date >= prevStart && date <= prevEnd;
-      } catch {
-        return false;
-      }
-    });
-  }, [transactions, appliedStartDate, appliedEndDate]);
-
-  // ---------------------------------------------------------------------------
-  // REPORT CALCULATIONS
-  // ---------------------------------------------------------------------------
-
-  // 1. P&L Calc
-  const salesTx = filteredTx.filter(t => t.type === 'sale_invoice');
-  const purchaseTx = filteredTx.filter(t => t.type === 'purchase_invoice');
-  const sales = salesTx.reduce((sum, t) => sum + t.subTotal, 0);
-
-  const cogs = salesTx.reduce((totalCogs, tx) => {
-    return totalCogs + tx.items.reduce((itemCogs, item) => {
-      return itemCogs + (item.quantity * (item.purchasePrice || 0));
-    }, 0);
-  }, 0);
-
-  const grossProfit = sales - cogs;
-  const totalInventoryLoss = filteredExpenses.filter(e => e.isInventoryLoss).reduce((sum, e) => sum + e.amount, 0);
-  const operatingExpenses = filteredExpenses.filter(e => !e.isInventoryLoss).reduce((sum, e) => sum + e.amount, 0);
-  const totalExpenses = operatingExpenses + totalInventoryLoss;
-  const netProfit = grossProfit - totalExpenses;
-
-  // Previous P&L for comparison
-  const prevSalesTx = previousPeriodTx.filter(t => t.type === 'sale_invoice');
-  const prevSales = prevSalesTx.reduce((sum, t) => sum + t.subTotal, 0);
-  const prevNetProfit = prevSales - prevSalesTx.reduce((sum, tx) => sum + tx.items.reduce((ic, i) => ic + (i.quantity * (i.purchasePrice || 0)), 0), 0);
-
-  // 2. Balance Sheet Calc
-  let activeParties = parties;
-  if (appliedPartyId !== 'all') {
-    activeParties = parties.filter(p => p.id === appliedPartyId);
+  function editFilter(key: keyof ReportFilters, value: string) {
+    setFilters(state => ({ ...state, [key]: value }));
+    setFilterError('');
   }
 
-  const totalBankCashBalance = accounts.reduce((sum, a) => sum + a.currentBalance, 0);
-  const totalStockValuation = items.filter(i => i.type === 'product').reduce((sum, i) => sum + (i.currentStock * i.purchasePrice), 0);
-  const { totalReceivables, totalPayables } = partyBalanceTotals(activeParties);
-  const outputGST = salesTx.reduce((sum, t) => sum + t.taxAmountTotal, 0);
-  const inputGST = purchaseTx.reduce((sum, t) => sum + t.taxAmountTotal, 0);
-  const netGSTLiability = Math.max(0, outputGST - inputGST);
-
-  const totalAssets = totalBankCashBalance + totalStockValuation + totalReceivables;
-  const totalLiabilities = totalPayables + netGSTLiability;
-  const ownerEquity = totalAssets - totalLiabilities;
-
-  // 3. Cash Flow Calc
-  const { inflows: cashInflows, outflows: cashOutflows, net: netCashFlow } = useMemo(() =>
-    visibleCashTotals(cashTotals(movements, {
-      start: appliedStartDate, end: appliedEndDate, partyId: appliedPartyId, itemId: appliedItemId,
-    }), cashVisibility),
-  [movements, cashVisibility, appliedStartDate, appliedEndDate, appliedPartyId, appliedItemId]);
-  const cashExportRows = [
-    { Metric: 'Total Inflows', Amount: cashInflows ?? 'Unavailable' },
-    { Metric: 'Total Outflows', Amount: cashOutflows ?? 'Unavailable' },
-    { Metric: 'Net Operating Cash Flow', Amount: netCashFlow ?? 'Unavailable' },
-  ];
-
-  // 4. Aging and 5. Party Ledger
-  const aging = activeParties.flatMap((party) => {
-    const ledger = ledgers.get(party.id);
-    return ledger && ledger.balance !== 0 ? [{ party, ...partyAging(ledger, new Date()) }] : [];
-  }).sort((a, b) => b.totalOutstanding - a.totalOutstanding);
-  const receivablesAging = aging.filter(({ party }) => party.currentBalance < 0);
-  const payablesAging = aging.filter(({ party }) => party.currentBalance > 0);
-
-  const selectedLedger = ledgers.get(selectedLedgerPartyId);
-  const ledgerEnd = parseISO(appliedEndDate);
-  ledgerEnd.setHours(23, 59, 59, 999);
-  const statement = selectedLedger && partyLedgerPeriod(selectedLedger, parseISO(appliedStartDate), ledgerEnd);
-  const partyLedgerEntries = statement ? statement.entries : [];
-  const ledgerExportRows = statement ? [
-    { Date: appliedStartDate, Type: 'Opening balance', Reference: '', Debit: '', Credit: '', Balance: statement.openingBalance },
-    ...partyLedgerEntries.map((entry) => ({
-      Date: entry.date, Type: entry.type, Reference: entry.number,
-      Debit: entry.debit, Credit: entry.credit, Balance: entry.runningBalance,
-    })),
-    { Date: appliedEndDate, Type: 'Closing balance', Reference: '', Debit: '', Credit: '', Balance: statement.closingBalance },
-  ] : [];
-  const agingRows = (activeTab === 'payables_aging' ? payablesAging : receivablesAging).map((entry) => ({
-    Party: entry.party.name, Outstanding: entry.totalOutstanding, '0–30 Days': entry.d0_30,
-    '31–60 Days': entry.d30_60, '61–90 Days': entry.d60_90, '90+ Days': entry.d90_plus,
-  }));
-
-  // 6. Day Book Entries
-  const dayBookEntries = useMemo(() => {
-    const txRows = filteredTx.map(t => ({
-      id: t.id,
-      date: t.date,
-      type: t.type.replace('_', ' ').toUpperCase(),
-      ref: t.number,
-      party: t.partyName,
-      amount: t.grandTotal,
-      mode: t.type.includes('payment') ? 'Cash/Bank' : 'Credit/Bill'
-    }));
-    const expRows = filteredExpenses.map(e => ({
-      id: e.id,
-      date: e.date,
-      type: 'EXPENSE',
-      ref: e.categoryName,
-      party: e.notes || 'General Expense',
-      amount: e.amount,
-      mode: e.paymentMethod
-    }));
-    return [...txRows, ...expRows].sort((a, b) => parseISO(b.date).getTime() - parseISO(a.date).getTime());
-  }, [filteredTx, filteredExpenses]);
-
-  // 7. Expense Category Breakdown
-  const expenseCategoryBreakdown = useMemo(() => {
-    const breakdown: Record<string, number> = {};
-    filteredExpenses.forEach(e => {
-      const cat = e.categoryName || 'Uncategorized';
-      breakdown[cat] = (breakdown[cat] || 0) + e.amount;
-    });
-    const total = Object.values(breakdown).reduce((s, v) => s + v, 0);
-    return Object.entries(breakdown).map(([category, amount]) => ({
-      category,
-      amount,
-      percentage: total > 0 ? ((amount / total) * 100).toFixed(1) : '0'
-    })).sort((a, b) => b.amount - a.amount);
-  }, [filteredExpenses]);
-
-  // 8. Tax Breakdown by GST Rate
-  const taxSummaryByRate = useMemo(() => {
-    const rates: Record<number, { outputTaxable: number, outputTax: number, inputTaxable: number, inputTax: number }> = {
-      0: { outputTaxable: 0, outputTax: 0, inputTaxable: 0, inputTax: 0 },
-      5: { outputTaxable: 0, outputTax: 0, inputTaxable: 0, inputTax: 0 },
-      12: { outputTaxable: 0, outputTax: 0, inputTaxable: 0, inputTax: 0 },
-      18: { outputTaxable: 0, outputTax: 0, inputTaxable: 0, inputTax: 0 },
-      28: { outputTaxable: 0, outputTax: 0, inputTaxable: 0, inputTax: 0 },
-    };
-
-    salesTx.forEach(tx => {
-      tx.items.forEach(item => {
-        const rate = item.taxRate || 0;
-        if (!rates[rate]) rates[rate] = { outputTaxable: 0, outputTax: 0, inputTaxable: 0, inputTax: 0 };
-        rates[rate].outputTaxable += item.netAmount;
-        rates[rate].outputTax += item.taxAmount;
-      });
-    });
-
-    purchaseTx.forEach(tx => {
-      tx.items.forEach(item => {
-        const rate = item.taxRate || 0;
-        if (!rates[rate]) rates[rate] = { outputTaxable: 0, outputTax: 0, inputTaxable: 0, inputTax: 0 };
-        rates[rate].inputTaxable += item.netAmount;
-        rates[rate].inputTax += item.taxAmount;
-      });
-    });
-
-    return Object.entries(rates).map(([rate, vals]) => ({
-      rate: Number(rate),
-      ...vals
-    }));
-  }, [salesTx, purchaseTx]);
-
-  // Dead Stock & Item/Party Sales Calcs
-  const deadStockItems = useMemo(() => {
-    const now = new Date();
-    let activeItems = items.filter(i => i.type === 'product');
-    if (filterItemId !== 'all') activeItems = activeItems.filter(i => i.id === filterItemId);
-    return activeItems.filter(item => {
-      if (item.currentStock <= 0) return false;
-      const lastSale = transactions.find(t => t.type === 'sale_invoice' && t.items.some(i => i.itemId === item.id));
-      if (!lastSale) return true;
-      return differenceInDays(now, parseISO(lastSale.date)) > 30;
-    }).sort((a, b) => (b.currentStock * b.purchasePrice) - (a.currentStock * a.purchasePrice));
-  }, [items, filterItemId, transactions]);
-
-  const salesByParty = useMemo(() => {
-    const raw: Record<string, { name: string, total: number, invoices: number }> = {};
-    salesTx.forEach(tx => {
-      if (tx.partyId) {
-        if (!raw[tx.partyId]) {
-          const pName = parties.find(p => p.id === tx.partyId)?.name || 'Unknown';
-          raw[tx.partyId] = { name: pName, total: 0, invoices: 0 };
-        }
-        raw[tx.partyId].total += tx.grandTotal;
-        raw[tx.partyId].invoices += 1;
+  function applyFilters() {
+    if (agingTab) {
+      const cutoff = agingDate ?? agingAsOf ?? applied.end;
+      if (!cutoff) {
+        setFilterError('Choose a valid end date.');
+        return;
       }
-    });
-    return Object.values(raw).sort((a, b) => b.total - a.total);
-  }, [salesTx, parties]);
-
-  const salesByItem = useMemo(() => {
-    const raw: Record<string, { name: string, quantity: number, revenue: number }> = {};
-    salesTx.forEach(tx => {
-      tx.items.forEach(line => {
-        if (filterItemId !== 'all' && line.itemId !== filterItemId) return;
-        if (!raw[line.itemId]) {
-          const iName = items.find(i => i.id === line.itemId)?.name || 'Unknown Item';
-          raw[line.itemId] = { name: iName, quantity: 0, revenue: 0 };
-        }
-        raw[line.itemId].quantity += line.quantity;
-        raw[line.itemId].revenue += line.totalAmount;
-      });
-    });
-    return Object.values(raw).sort((a, b) => b.revenue - a.revenue);
-  }, [salesTx, items, filterItemId]);
-
-  // Chart Data
-  const pnlChartData = [
-    { name: 'Sales', amount: sales, fill: '#3b82f6' },
-    { name: 'COGS', amount: cogs, fill: '#ef4444' },
-    { name: 'Expenses', amount: totalExpenses, fill: '#eab308' },
-    { name: 'Net Profit', amount: netProfit, fill: netProfit >= 0 ? '#33D17A' : '#f97316' }
-  ];
-
-  // ---------------------------------------------------------------------------
-  // EXPORTS & SNAPSHOTS
-  // ---------------------------------------------------------------------------
-
-  const handleExportPDF = () => {
-    let title = `${activeTab.toUpperCase().replace('_', ' ')} Report`;
-    let cols: ExportColumn[] = [];
-    let rows: Record<string, unknown>[] = [];
-    let summary: Record<string, string | number> = {};
-
-    if (activeTab === 'pnl') {
-      title = 'Profit & Loss Statement';
-      summary = { 'Total Revenue': `Rs. ${sales.toFixed(2)}`, 'COGS': `Rs. ${cogs.toFixed(2)}`, 'Gross Profit': `Rs. ${grossProfit.toFixed(2)}`, 'Expenses': `Rs. ${totalExpenses.toFixed(2)}`, 'Net Profit': `Rs. ${netProfit.toFixed(2)}` };
-      cols = [{ header: 'Financial Metric', dataKey: 'metric' }, { header: 'Amount (Rs)', dataKey: 'amount' }];
-      rows = [
-        { metric: 'Sales Revenue', amount: sales.toFixed(2) },
-        { metric: 'Cost of Goods Sold (COGS)', amount: cogs.toFixed(2) },
-        { metric: 'Gross Profit', amount: grossProfit.toFixed(2) },
-        { metric: 'Operating Expenses', amount: operatingExpenses.toFixed(2) },
-        { metric: 'Inventory Loss', amount: totalInventoryLoss.toFixed(2) },
-        { metric: 'Net Profit', amount: netProfit.toFixed(2) }
-      ];
-    } else if (activeTab === 'balance_sheet') {
-      title = 'Balance Sheet Statement';
-      summary = { 'Total Assets': `Rs. ${totalAssets.toFixed(2)}`, 'Total Liabilities': `Rs. ${totalLiabilities.toFixed(2)}`, 'Owner Equity': `Rs. ${ownerEquity.toFixed(2)}` };
-      cols = [{ header: 'Asset / Liability Item', dataKey: 'item' }, { header: 'Category', dataKey: 'category' }, { header: 'Value (Rs)', dataKey: 'val' }];
-      rows = [
-        { item: 'Cash & Bank Balances', category: 'Current Asset', val: totalBankCashBalance.toFixed(2) },
-        { item: 'Inventory Valuation', category: 'Current Asset', val: totalStockValuation.toFixed(2) },
-        { item: 'Accounts Receivable', category: 'Current Asset', val: totalReceivables.toFixed(2) },
-        { item: 'Accounts Payable', category: 'Current Liability', val: totalPayables.toFixed(2) },
-        { item: 'Net GST Liability', category: 'Current Liability', val: netGSTLiability.toFixed(2) },
-        { item: 'Owner Net Equity', category: 'Capital', val: ownerEquity.toFixed(2) }
-      ];
-    } else if (activeTab === 'cash_flow') {
-      title = 'Cash Flow Statement';
-      summary = { 'Cash Inflows': displayCash(cashInflows, 'Rs. '), 'Cash Outflows': displayCash(cashOutflows, 'Rs. '), 'Net Cash Flow': displayCash(netCashFlow, 'Rs. ') };
-      cols = [{ header: 'Activity', dataKey: 'activity' }, { header: 'Type', dataKey: 'type' }, { header: 'Amount (Rs)', dataKey: 'amount' }];
-      rows = [
-        { activity: 'Customer Payments & Cash Sales', type: 'Inflow', amount: displayCash(cashInflows) },
-        { activity: 'Vendor Payments & Expenses', type: 'Outflow', amount: displayCash(cashOutflows) },
-        { activity: 'Net Operating Cash Flow', type: 'Net Change', amount: displayCash(netCashFlow) }
-      ];
-    } else if (activeTab === 'receivables_aging' || activeTab === 'payables_aging') {
-      title = activeTab === 'payables_aging' ? 'Payables Aging Summary' : 'Receivables Aging Summary';
-      cols = ['Party', 'Outstanding', '0–30 Days', '31–60 Days', '61–90 Days', '90+ Days'].map(key => ({ header: key, dataKey: key }));
-      rows = agingRows;
-    } else if (activeTab === 'party_ledger') {
-      title = 'Party Ledger Statement';
-      summary = { Party: parties.find(({ id }) => id === selectedLedgerPartyId)?.name ?? '' };
-      cols = ['Date', 'Type', 'Reference', 'Debit', 'Credit', 'Balance'].map(key => ({ header: key, dataKey: key }));
-      rows = ledgerExportRows;
-    } else if (activeTab === 'day_book') {
-      title = 'Day Book Transactions';
-      cols = [{ header: 'Date', dataKey: 'date' }, { header: 'Type', dataKey: 'type' }, { header: 'Ref / Category', dataKey: 'ref' }, { header: 'Party / Notes', dataKey: 'party' }, { header: 'Amount (Rs)', dataKey: 'amount' }];
-      rows = dayBookEntries.map(d => ({ date: format(parseISO(d.date), 'dd/MM/yyyy'), type: d.type, ref: d.ref, party: d.party, amount: d.amount.toFixed(2) }));
-    } else {
-      cols = [{ header: 'Metric / Name', dataKey: 'name' }, { header: 'Details / Amount', dataKey: 'val' }];
-      rows = salesByItem.map(i => ({ name: i.name, val: `Qty: ${i.quantity} | Rev: Rs. ${i.revenue.toFixed(2)}` }));
+      setAgingAsOf(cutoff);
+      setAgingDate(undefined);
+      setApplied(state => ({ ...state, partyId: filters.partyId }));
+      setFilterError('');
+      setPage(1);
+      return;
     }
-
-    downloadPDF(title, cols, rows, summary);
-    addNotification('PDF Exported Successfully', 'success');
-  };
-
-  const handleExportCSV = () => {
-    let title = `${activeTab}_export`;
-    let rows: Record<string, unknown>[] = [];
-    if (activeTab === 'cash_flow') {
-      rows = cashExportRows;
-    } else if (activeTab === 'day_book') {
-      rows = dayBookEntries.map(d => ({ Date: d.date, Type: d.type, Reference: d.ref, Party: d.party, Amount: d.amount, Mode: d.mode }));
-    } else if (activeTab === 'receivables_aging' || activeTab === 'payables_aging') {
-      rows = agingRows;
-    } else if (activeTab === 'party_ledger') {
-      rows = ledgerExportRows;
-    } else if (activeTab === 'expense_category') {
-      rows = expenseCategoryBreakdown.map(e => ({ Category: e.category, Amount: e.amount, Percentage: `${e.percentage}%` }));
-    } else {
-      rows = salesByParty.map(p => ({ Customer: p.name, Invoices: p.invoices, Total_Revenue: p.total }));
-    }
-    downloadCSV(title, rows);
-    addNotification('CSV Exported Successfully', 'success');
-  };
-
-  const handleExportXLSX = () => {
-    let title = `${activeTab}_excel_report`;
-    let rows: Record<string, unknown>[] = [];
-    if (activeTab === 'cash_flow') {
-      rows = cashExportRows;
-    } else if (activeTab === 'pnl') {
-      rows = [
-        { Metric: 'Sales Revenue', Amount: sales },
-        { Metric: 'COGS', Amount: cogs },
-        { Metric: 'Gross Profit', Amount: grossProfit },
-        { Metric: 'Operating Expenses', Amount: operatingExpenses },
-        { Metric: 'Inventory Loss', Amount: totalInventoryLoss },
-        { Metric: 'Net Profit', Amount: netProfit }
-      ];
-    } else if (activeTab === 'receivables_aging' || activeTab === 'payables_aging') {
-      rows = agingRows;
-    } else if (activeTab === 'party_ledger') {
-      rows = ledgerExportRows;
-    } else if (activeTab === 'tax_summary') {
-      rows = taxSummaryByRate.map(t => ({ 'GST Rate': `${t.rate}%`, 'Output Taxable': t.outputTaxable, 'Output Tax': t.outputTax, 'Input Taxable': t.inputTaxable, 'Input Tax': t.inputTax }));
-    } else {
-      rows = dayBookEntries.map(d => ({ Date: d.date, Type: d.type, Ref: d.ref, Party: d.party, Amount: d.amount }));
-    }
-    downloadXLSX(title, rows);
-    addNotification('XLSX Workbook Downloaded Successfully', 'success');
-  };
-
-  const handleExportGSTNJSON = () => {
-    const gstnData = {
-      gstin: profile?.name ? '27AABCU9603R1ZM' : '27AABCU9603R1ZM',
-      fp: format(parseISO(appliedEndDate), 'MM2026'),
-      gt: sales,
-      cur_gt: sales,
-      b2b: salesTx.filter(t => t.partyId && parties.find(p => p.id === t.partyId)?.gstin).map(t => ({
-        ctin: parties.find(p => p.id === t.partyId)?.gstin,
-        inv: [{ inum: t.number, idt: format(parseISO(t.date), 'dd-MM-yyyy'), val: t.grandTotal, pos: '27', rchrg: 'N', inv_typ: 'R', itms: t.items.map((item, idx) => ({ num: idx + 1, itm_det: { txval: item.netAmount, rt: item.taxRate, iamt: item.taxAmount } })) }]
-      })),
-      b2cs: [{ sply_ty: 'INTRA', rt: 18, txval: salesTx.filter(t => !parties.find(p => p.id === t.partyId)?.gstin).reduce((s, t) => s + t.subTotal, 0), iamt: outputGST }],
-      hsn: { data: salesByItem.map((item, idx) => ({ num: idx + 1, hsn_sc: '8471', desc: item.name, uqc: 'NOS', qty: item.quantity, val: item.revenue, txval: item.revenue, iamt: item.revenue * 0.18 })) }
+    const next = {
+      start: useStart ? filters.start : applied.start, end: useEnd ? filters.end : applied.end,
+      partyId: useParty ? filters.partyId : applied.partyId, itemId: useItem ? filters.itemId : applied.itemId,
     };
-    downloadJSON(`gstr1_returns_${appliedStartDate}_to_${appliedEndDate}`, gstnData);
-    addNotification('GSTN GSTR-1 JSON File Downloaded', 'success');
-  };
+    if (!next.end || (useStart && (!next.start || next.start > next.end))) {
+      setFilterError('Choose a valid reporting period.');
+      return;
+    }
+    setApplied(next);
+    setFilterError('');
+    setPage(1);
+  }
 
-  const handleExportBulkPackage = () => {
-    const bulkData = {
-      businessInfo: { name: profile?.name || 'UdyamMitra Enterprise', period: `${appliedStartDate} to ${appliedEndDate}` },
-      profitAndLoss: { sales, cogs, grossProfit, operatingExpenses, totalExpenses, netProfit },
-      balanceSheet: { totalAssets, totalLiabilities, ownerEquity, totalBankCashBalance, totalStockValuation, totalReceivables, totalPayables },
-      cashFlow: { cashInflows, cashOutflows, netCashFlow },
-      taxSummary: taxSummaryByRate,
-      receivablesAging,
-      payablesAging,
-      dayBookEntries
-    };
-    downloadJSON(`udyammitra_full_fy_package_${appliedStartDate}_to_${appliedEndDate}`, bulkData);
-    addNotification('Full FY Financial Package Exported as JSON Package', 'success');
-  };
+  async function exportReport(type: 'pdf' | 'csv' | 'xlsx') {
+    if (isLoading) return;
+    setShowExport(false);
+    const headers = dataset.columns.map(column => column.label);
+    const title = `${dataset.title} ${balanceTab || stockTab ? today : agingTab ? reportRange.end : `${applied.start} to ${applied.end}`}`;
+    try {
+      if (type === 'pdf') {
+        const rows = dataset.rows.map(row => Object.fromEntries(dataset.columns.map((column, index) =>
+          [column.label, reportCellText(row[index], column, 'Rs. ')])));
+        const context: Record<string, string> = { Scope: dataset.scope };
+        if (dataset.notice) context.Status = dataset.notice;
+        downloadPDF(dataset.title, headers.map(label => ({ header: label, dataKey: label })), rows, context);
+      } else if (type === 'csv') {
+        downloadCSV(title, reportExportRows(dataset), headers);
+      } else {
+        await downloadXLSX(title, reportExportRows(dataset), headers);
+      }
+    } catch {
+      addNotification('Could not export the selected report.', 'error');
+    }
+  }
 
-  const handleSaveSnapshot = async () => {
-    if (!businessId || !user) return;
+  async function saveReport() {
+    if (!businessId || !user || saving || isLoading) return;
+    if (new TextEncoder().encode(JSON.stringify(dataset)).length > 750000) {
+      addNotification('This report is too large to save as a snapshot. Export it to keep the full report.', 'warning');
+      return;
+    }
+    setSaving(true);
     try {
       await saveSnapshot({
-        businessId,
-        type: activeTab,
-        name: `${activeTab.toUpperCase()} Report - ${format(new Date(), 'MMM dd yyyy')}`,
-        dateRange: { start: appliedStartDate, end: appliedEndDate },
-        filters: { partyId: appliedPartyId, itemId: appliedItemId },
-        data: { sales, cogs, grossProfit, totalExpenses, operatingExpenses, totalInventoryLoss, netProfit, totalReceivables, totalPayables },
-        createdBy: user.uid
+        businessId, type: activeTab, name: `${dataset.title} - ${format(new Date(), 'MMM dd yyyy')}`,
+        dateRange: balanceTab || stockTab ? { start: today, end: today }
+          : { start: agingTab ? reportRange.end : applied.start, end: reportRange.end },
+        filters: { partyId: useParty ? (activeTab === 'party_ledger' ? model.selectedParty?.id ?? applied.partyId : applied.partyId) : 'all',
+          itemId: useItem ? applied.itemId : 'all' },
+        data: { table: { ...dataset, rows: dataset.rows.map(cells => ({ cells })) } }, createdBy: user.uid,
       });
       addNotification('Private snapshot saved to Saved Reports.', 'success');
     } catch {
-      addNotification('Failed to save snapshot', 'error');
+      addNotification('Failed to save snapshot.', 'error');
+    } finally {
+      setSaving(false);
     }
-  };
+  }
 
+  function exportBulk() {
+    const reports = Object.fromEntries(groups.flatMap(group => group.tabs.map(({ type }) => [
+      type, createReportDataset(type, model, reportRange, today, availability, {
+        party: parties.find(row => row.id === applied.partyId)?.name,
+        item: items.find(row => row.id === applied.itemId)?.name,
+      }),
+    ])));
+    const { cash } = model;
+    const pnl = reports.pnl.rows.map(row => row[1]);
+    const balance = reports.balance_sheet.rows.map(row => row[1]);
+    downloadJSON(`udyammitra_full_fy_package_${reportRange.start}_to_${reportRange.end}`, {
+      businessInfo: { name: profile?.name || 'UdyamMitra Enterprise', period: `${reportRange.start} to ${reportRange.end}` },
+      profitAndLoss: { sales: pnl[0], cogs: pnl[1], grossProfit: pnl[2], operatingExpenses: pnl[3],
+        totalExpenses: typeof pnl[3] === 'number' && typeof pnl[4] === 'number' ? Number((pnl[3] + pnl[4]).toFixed(2)) : null, netProfit: pnl[5] },
+      balanceSheet: { totalBankCashBalance: balance[0], totalStockValuation: balance[1], totalReceivables: balance[2],
+        totalAssets: balance[3], totalPayables: balance[4], totalLiabilities: balance[6], ownerEquity: balance[7] },
+      cashFlow: { cashInflows: cash.inflows, cashOutflows: cash.outflows, netCashFlow: cash.net },
+      taxSummary: reportExportRows(reports.tax_summary),
+      receivablesAging: reportExportRows(reports.receivables_aging),
+      payablesAging: reportExportRows(reports.payables_aging),
+      dayBookEntries: reportExportRows(reports.day_book),
+      reports,
+    });
+    setShowExport(false);
+  }
 
-  // Pagination helper
-  const renderPagination = (totalItems: number) => {
-    const totalPages = Math.ceil(totalItems / itemsPerPage);
-    if (totalPages <= 1) return null;
-    return (
-      <div className="flex items-center justify-between p-4 border-t border-white/[0.04] bg-[#0a0a0a]">
-        <span className="text-xs font-semibold text-zinc-500">
-          Showing {(currentPage - 1) * itemsPerPage + 1} to {Math.min(currentPage * itemsPerPage, totalItems)} of {totalItems}
-        </span>
-        <div className="flex gap-2">
-          <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="p-1.5 rounded-lg bg-white/5 text-white disabled:opacity-50 hover:bg-white/10">
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} className="p-1.5 rounded-lg bg-white/5 text-white disabled:opacity-50 hover:bg-white/10">
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-    );
-  };
-
-  const paginate = <T,>(array: T[]) => array.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  function exportGstJson() {
+    const gstinFor = (id: string) => parties.find(party => party.id === id)?.gstin;
+    const b2b = model.sales.flatMap(row => {
+      const gstin = gstinFor(row.partyId);
+      return gstin ? [{ ctin: gstin, inv: [{ inum: row.number, idt: format(parseISO(cashDay(row.date)), 'dd-MM-yyyy'),
+        val: row.grandTotal, pos: '27', rchrg: 'N', inv_typ: 'R', itms: row.items.map((line, index) => ({
+          num: index + 1, itm_det: { txval: line.netAmount, rt: line.taxRate, iamt: line.taxAmount },
+        })) }] }] : [];
+    });
+    const hsnItems = new Map<string, { quantity: number; revenue: number }>();
+    for (const line of model.sales.flatMap(row => row.items ?? [])) {
+      const entry = hsnItems.get(line.itemId) ?? { quantity: 0, revenue: 0 };
+      hsnItems.set(line.itemId, { quantity: entry.quantity + line.quantity, revenue: entry.revenue + line.totalAmount });
+    }
+    downloadJSON(`gstr1_returns_${applied.start}_to_${applied.end}`, {
+      gstin: '27AABCU9603R1ZM', fp: cashDay(applied.end).slice(5, 7) + '2026', gt: model.taxableSales, cur_gt: model.taxableSales, b2b,
+      b2cs: [{ sply_ty: 'INTRA', rt: 18, txval: model.sales.filter(row => !gstinFor(row.partyId)).reduce((sum, row) => sum + row.subTotal, 0),
+        iamt: model.outputGST }],
+      hsn: { data: [...hsnItems.values()].map((item, index) => ({
+        num: index + 1, hsn_sc: '8471', uqc: 'NOS', qty: item.quantity, val: item.revenue, txval: item.revenue, iamt: item.revenue * 0.18,
+      })) },
+    });
+    setShowExport(false);
+  }
 
   return (
-    <div className="space-y-6 max-w-[1400px] mx-auto pb-12 w-full pt-4">
-      {/* HEADER & TOP CONTROLS */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 print:hidden">
-        <div>
-          <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Reports & Compliance Hub</h1>
-          <p className="text-sm font-medium text-zinc-400 mt-1">Financial Statements, GST Portals, Registers, & Aging Analytics.</p>
+    <div className="mx-auto max-w-[1400px] space-y-6 pb-12 pt-4">
+      <header className="flex flex-wrap items-start justify-between gap-4 print:hidden">
+        <div><h1 className="text-3xl font-heading font-semibold text-white">Reports &amp; Compliance Hub</h1>
+          <p className="mt-1 text-sm text-zinc-400">Financial statements, registers, and stock reports.</p></div>
+        <div className="flex flex-wrap gap-2 text-xs font-semibold">
+          <Link href="/reports/saved" className="flex items-center gap-2 rounded-xl bg-white/5 px-4 py-2 text-white"><Bookmark className="h-4 w-4" /> Saved</Link>
+          <button onClick={saveReport} disabled={isLoading || saving} className="flex items-center gap-2 rounded-xl bg-white/5 px-4 py-2 text-emerald-400 disabled:opacity-50"><Save className="h-4 w-4" /> Snapshot</button>
+          <div className="relative">
+            <button onClick={() => setShowExport(value => !value)} aria-expanded={showExport} disabled={isLoading}
+              className="flex items-center gap-2 rounded-xl bg-[#33D17A] px-4 py-2 text-[#062E1B] disabled:opacity-50"><Download className="h-4 w-4" /> Export Options</button>
+            {showExport && <div className="absolute right-0 z-40 mt-2 w-56 rounded-xl border border-white/10 bg-[#111310] p-1 shadow-xl">
+              <button onClick={() => exportReport('pdf')} className="block w-full rounded-lg px-3 py-2 text-left text-white hover:bg-white/5">Export as PDF</button>
+              <button onClick={() => exportReport('csv')} className="block w-full rounded-lg px-3 py-2 text-left text-white hover:bg-white/5">Export as CSV</button>
+              <button onClick={() => exportReport('xlsx')} className="block w-full rounded-lg px-3 py-2 text-left text-white hover:bg-white/5">Export as Excel (.xlsx)</button>
+              <button onClick={exportBulk} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-emerald-400 hover:bg-white/5"><Layers className="h-4 w-4" /> Bulk Report Package (.json)</button>
+            </div>}
+          </div>
         </div>
+      </header>
 
-        <div className="flex flex-wrap gap-2">
-          <Link href="/reports/saved" className="flex items-center gap-2 bg-white/[0.02] border border-white/[0.04] text-white font-heading font-semibold px-3.5 py-2 rounded-xl hover:bg-white/[0.04] transition-all shadow-sm text-xs">
-            <Bookmark className="h-4 w-4 text-[#33D17A]" /> Saved
-          </Link>
-          <button onClick={handleSaveSnapshot} className="flex items-center gap-2 bg-white/[0.02] border border-white/[0.04] text-[#33D17A] font-heading font-semibold px-3.5 py-2 rounded-xl hover:bg-[#33D17A]/10 transition-all shadow-sm text-xs">
-            <Save className="h-4 w-4" /> Snapshot
-          </button>
+      <div className="flex flex-col items-start gap-6 lg:flex-row">
+        <nav aria-label="Reports" className="w-full shrink-0 space-y-4 rounded-2xl border border-white/5 bg-[#0A0A0A] p-3 lg:w-56 print:hidden">
+          {groups.map(group => <div key={group.title} className="space-y-1">
+            <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{group.title}</p>
+            {group.tabs.map(({ type, label, icon: Icon }) => (
+              <button key={type} aria-pressed={activeTab === type} onClick={() => { setActiveTab(type); setPage(1); setFilterError(''); }}
+                className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold ${activeTab === type ? 'bg-emerald-500/15 text-emerald-400' : 'text-zinc-400 hover:bg-white/5 hover:text-white'}`}>
+                <Icon className="h-4 w-4" />{label}
+              </button>
+            ))}
+          </div>)}
+        </nav>
 
-          {/* EXPORT DROPDOWN */}
-          <div className="relative group">
-            <button className="flex items-center gap-2 bg-[#33D17A] text-[#062E1B] font-heading font-bold px-4 py-2 rounded-xl hover:bg-[#33D17A]/90 transition-all shadow-md text-xs">
-              <Download className="h-4 w-4" /> Export Options
-            </button>
-            <div className="absolute right-0 mt-2 w-56 bg-[#111310] border border-white/10 rounded-xl shadow-2xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 overflow-hidden py-1">
-              <button onClick={handleExportPDF} className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/5 border-b border-white/5">
-                <FileText className="w-4 h-4 text-red-400" /> Export as PDF (Letterhead)
-              </button>
-              <button onClick={handleExportXLSX} className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/5 border-b border-white/5">
-                <FileSpreadsheet className="w-4 h-4 text-emerald-400" /> Export as Excel (.xlsx)
-              </button>
-              <button onClick={handleExportCSV} className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/5 border-b border-white/5">
-                <FileText className="w-4 h-4 text-blue-400" /> Export as CSV
-              </button>
-              <button onClick={handleExportGSTNJSON} className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/5 border-b border-white/5">
-                <FileCode className="w-4 h-4 text-amber-400" /> Download GSTN JSON (GSTR-1)
-              </button>
-              <button onClick={handleExportBulkPackage} className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#33D17A] hover:bg-[#33D17A]/10">
-                <Layers className="w-4 h-4" /> Bulk FY Package (.json)
+        <div className="w-full min-w-0 flex-1 space-y-5">
+          {(useEnd || useParty || useItem) && <div className="space-y-3 rounded-xl border border-white/5 bg-[#0A0A0A] p-4 print:hidden">
+            <div className="flex flex-wrap items-center gap-2">
+              <Filter className="h-4 w-4 text-zinc-400" />
+              {useStart && <input type="date" aria-label="Start date" className={inputClass} value={filters.start} onChange={event => editFilter('start', event.target.value)} />}
+              {useEnd && <input type="date" aria-label="End date" className={inputClass} value={agingTab ? agingDate ?? agingAsOf ?? applied.end : filters.end}
+                onChange={event => {
+                  if (agingTab) { setAgingDate(event.target.value); setFilterError(''); }
+                  else editFilter('end', event.target.value);
+                }} />}
+              {useParty && <select aria-label="Filter by party" className={inputClass} value={filters.partyId} onChange={event => editFilter('partyId', event.target.value)}>
+                <option value="all">All parties</option>
+                {parties.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </select>}
+              {useItem && <select aria-label="Filter by item" className={inputClass} value={filters.itemId} onChange={event => editFilter('itemId', event.target.value)}>
+                <option value="all">All items</option>
+                {items.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </select>}
+              <button onClick={applyFilters} className="flex items-center gap-1 rounded-lg bg-[#33D17A] px-3 py-2 text-xs font-bold text-[#062E1B]">
+                <CheckCircle2 className="h-4 w-4" /> Apply Filters
               </button>
             </div>
-          </div>
-        </div>
-      </div>
+            {filterError && <p role="alert" className="text-sm text-red-300">{filterError}</p>}
+          </div>}
 
-      <div className="flex flex-col lg:flex-row gap-6 items-start">
-        {/* NAVIGATION SIDEBAR */}
-        <div className="w-full lg:w-60 shrink-0 bg-[#0A0A0A] rounded-2xl border border-white/[0.04] p-3 shadow-sm flex flex-col gap-5 sticky top-6 print:hidden">
-          <div className="space-y-1">
-            <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-2 px-3">Financial Statements</h4>
-            <button onClick={() => handleTabChange('pnl')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'pnl' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <TrendingUp className="h-4 w-4" /> Profit & Loss
-            </button>
-            <button onClick={() => handleTabChange('balance_sheet')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'balance_sheet' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <Scale className="h-4 w-4" /> Balance Sheet
-            </button>
-            <button onClick={() => handleTabChange('cash_flow')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'cash_flow' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <RefreshCw className="h-4 w-4" /> Cash Flow
-            </button>
-          </div>
-
-          <div className="space-y-1">
-            <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-2 px-3">GST & Registers</h4>
-            <button onClick={() => handleTabChange('gst')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'gst' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <FileCode className="h-4 w-4" /> GSTR-1 & 3B Summary
-            </button>
-            <button onClick={() => handleTabChange('sales_register')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'sales_register' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <FileSpreadsheet className="h-4 w-4" /> Sales Register
-            </button>
-            <button onClick={() => handleTabChange('purchase_register')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'purchase_register' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <FileSpreadsheet className="h-4 w-4" /> Purchase Register
-            </button>
-            <button onClick={() => handleTabChange('tax_summary')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'tax_summary' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <FileText className="h-4 w-4" /> Tax Rate Summary
-            </button>
-          </div>
-
-          <div className="space-y-1">
-            <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-2 px-3">Party & Aging</h4>
-            <button onClick={() => handleTabChange('party_ledger')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'party_ledger' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <Users className="h-4 w-4" /> Party Ledger
-            </button>
-            <button onClick={() => handleTabChange('receivables_aging')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'receivables_aging' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <Clock className="h-4 w-4" /> Receivables Aging
-            </button>
-            <button onClick={() => handleTabChange('payables_aging')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'payables_aging' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <Clock className="h-4 w-4" /> Payables Aging
-            </button>
-          </div>
-
-          <div className="space-y-1">
-            <h4 className="text-[9px] font-mono font-bold uppercase tracking-widest text-zinc-500 mb-2 px-3">Operations & Stock</h4>
-            <button onClick={() => handleTabChange('day_book')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'day_book' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <Layers className="h-4 w-4" /> Day Book
-            </button>
-            <button onClick={() => handleTabChange('expense_category')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'expense_category' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <PieChart className="h-4 w-4" /> Expense Breakdown
-            </button>
-            <button onClick={() => handleTabChange('stock')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'stock' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <Package className="h-4 w-4" /> Stock Valuation
-            </button>
-            <button onClick={() => handleTabChange('dead_stock')} className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${activeTab === 'dead_stock' ? 'bg-[#33D17A]/15 text-[#54D68C]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.02]'}`}>
-              <AlertCircle className="h-4 w-4" /> Dead Stock
-            </button>
-          </div>
-        </div>
-
-        {/* MAIN DISPLAY AREA */}
-        <div className="flex-1 min-w-0 space-y-6">
-          {/* COMPACT FILTER BAR WITH EXPLICIT APPLY BUTTON */}
-          <div className="bg-[#0A0A0A] p-3 rounded-xl border border-white/[0.04] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 print:hidden">
-            <div className="flex items-center gap-2 pl-2">
-              <Filter className="w-4 h-4 text-zinc-500" />
-              <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Period & Filters</span>
-            </div>
-
-            <div className="flex flex-1 flex-wrap items-center gap-3 w-full sm:w-auto">
-              <div className="flex items-center gap-2 flex-1 sm:flex-none">
-                <input type="date" aria-label="Start date" value={startDate} onChange={e => setStartDate(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A] w-full sm:w-auto [color-scheme:dark]" />
-                <span className="text-zinc-600 text-xs">-</span>
-                <input type="date" aria-label="End date" value={endDate} onChange={e => setEndDate(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A] w-full sm:w-auto [color-scheme:dark]" />
+          {isLoading ? <p className="p-8 text-center text-zinc-400">Loading reports…</p> : (
+            <section className="overflow-hidden rounded-2xl border border-white/5 bg-[#0A0A0A]">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/5 p-5">
+                <div><h2 className="text-xl font-heading font-semibold text-white">{dataset.title}</h2>
+                  <p className="mt-1 text-xs text-zinc-400">{dataset.scope}</p>
+                  {scopeNote && <p className="mt-1 text-xs text-zinc-500">{scopeNote}</p>}</div>
+                {activeTab === 'gst' && <button onClick={exportGstJson} className="flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300"><FileCode className="h-4 w-4" /> Download draft GSTN JSON</button>}
+                {activeTab === 'party_ledger' && applied.partyId === 'all' && (
+                  <select aria-label="Ledger party" className={inputClass} value={resolvedParty} onChange={event => { setLedgerParty(event.target.value); setPage(1); }}>
+                    {parties.filter(row => row.balanceAvailable !== false).map(row => <option key={row.id} value={row.id}>{row.name} ({row.type.toUpperCase()})</option>)}
+                  </select>
+                )}
               </div>
-              <select aria-label="Filter by party" value={filterPartyId} onChange={e => setFilterPartyId(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A]">
-                <option value="all">All Parties</option>
-                {parties.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              <select aria-label="Filter by item" value={filterItemId} onChange={e => setFilterItemId(e.target.value)} className="px-3 py-1.5 bg-[#111] border border-white/10 rounded-lg text-xs font-medium text-white focus:outline-none focus:border-[#33D17A]">
-                <option value="all">All Items</option>
-                {items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
-              </select>
-
-              <button
-                onClick={handleApplyFilters}
-                className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  isFilterDirty
-                    ? 'bg-[#33D17A] text-[#062E1B] hover:bg-[#33D17A]/90'
-                    : 'bg-white/10 text-white hover:bg-white/15'
-                }`}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{isFilterDirty ? 'Apply Filters' : 'Applied'}</span>
-              </button>
-
-            </div>
-          </div>
-
-
-          {isLoading ? (
-            <div className="p-12 text-center text-zinc-500 bg-[#0A0A0A] rounded-2xl border border-white/[0.04]">
-              Loading report telemetry...
-            </div>
-          ) : (
-            <div className="grid gap-6">
-
-              {/* 1. PROFIT & LOSS STATEMENT */}
-              {activeTab === 'pnl' && (
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div className="bg-[#0A0A0A] p-8 rounded-2xl border border-white/[0.04] shadow-sm space-y-6">
-                    <div>
-                      <h2 className="text-xl font-heading font-semibold text-white">Profit & Loss Statement</h2>
-                      <p className="text-[10px] font-mono font-semibold uppercase tracking-[0.2em] text-zinc-500 mt-1">Period: {appliedStartDate} to {appliedEndDate}</p>
-
-                    </div>
-                    <div className="space-y-3.5">
-                      <div className="flex justify-between items-center py-2.5 border-b border-white/[0.04]">
-                        <span className="text-zinc-400 font-medium text-sm">Total Sales Revenue</span>
-                        <span className="font-semibold text-white text-base flex items-center"><span>₹</span><NumberFlow value={sales} format={{ maximumFractionDigits: 2 }} /></span>
-                      </div>
-                      <div className="flex justify-between items-center py-2.5 border-b border-white/[0.04]">
-                        <span className="text-zinc-400 font-medium text-sm">Cost of Goods Sold (COGS)</span>
-                        <span className="font-semibold text-white text-base flex items-center"><span>₹</span><NumberFlow value={cogs} format={{ maximumFractionDigits: 2 }} /></span>
-                      </div>
-                      <div className="flex justify-between items-center py-4 border-b border-white/[0.08]">
-                        <span className="font-semibold text-white text-sm uppercase font-mono">Gross Profit</span>
-                        <span className={`font-semibold text-xl flex items-center ${grossProfit >= 0 ? 'text-[#54D68C]' : 'text-red-500'}`}>
-                          <span>₹</span><NumberFlow value={grossProfit} format={{ maximumFractionDigits: 2 }} />
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center py-2.5 border-b border-white/[0.04]">
-                        <span className="text-zinc-400 font-medium text-sm">Operating Expenses</span>
-                        <span className="font-semibold text-white text-base flex items-center"><span>₹</span><NumberFlow value={operatingExpenses} format={{ maximumFractionDigits: 2 }} /></span>
-                      </div>
-                      {totalInventoryLoss > 0 && (
-                        <div className="flex justify-between items-center py-2.5 border-b border-white/[0.04]">
-                          <span className="text-red-400/80 font-medium text-sm">Inventory Damage/Expiry Loss</span>
-                          <span className="font-semibold text-red-500 text-base flex items-center"><span>₹</span><NumberFlow value={totalInventoryLoss} format={{ maximumFractionDigits: 2 }} /></span>
-                        </div>
-                      )}
-                      <div className="flex justify-between items-center py-5">
-                        <span className="font-bold text-white text-lg uppercase font-mono">Net Profit</span>
-                        <span className={`font-black text-3xl flex items-center ${netProfit >= 0 ? 'text-[#33D17A]' : 'text-red-500'}`}>
-                          <span>₹</span><NumberFlow value={netProfit} format={{ maximumFractionDigits: 2 }} />
-                        </span>
-                      </div>
-
-                      {/* Comparative Box */}
-                      <div className="p-4 bg-white/[0.02] border border-white/[0.05] rounded-xl flex items-center justify-between text-xs mt-4">
-                        <span className="text-zinc-400 font-medium">Prev Period Net Profit: <strong className="text-white">₹{prevNetProfit.toFixed(2)}</strong></span>
-                        <span className={`font-bold flex items-center gap-1 ${netProfit >= prevNetProfit ? 'text-[#54D68C]' : 'text-red-400'}`}>
-                          {netProfit >= prevNetProfit ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-                          {prevNetProfit > 0 ? `${(((netProfit - prevNetProfit) / prevNetProfit) * 100).toFixed(1)}%` : 'N/A'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-white/[0.04] shadow-sm flex flex-col justify-between">
-                    <div>
-                      <h2 className="text-lg font-bold text-white mb-2">Profit Breakdown Visual</h2>
-                      <p className="text-xs text-zinc-500 mb-6">Revenue vs Cost vs Expenses vs Net Margins</p>
-                    </div>
-                    <div className="h-[280px] w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={pnlChartData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#222" />
-                          <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12, fontWeight: 'bold' }} />
-                          <YAxis axisLine={false} tickLine={false} tickFormatter={(val) => `₹${val}`} tick={{ fill: '#94a3b8', fontSize: 12, fontWeight: 'bold' }} />
-                          <Tooltip formatter={(value) => `₹${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`} cursor={{ fill: 'rgba(255,255,255,0.05)' }} contentStyle={{ backgroundColor: '#111', borderColor: 'rgba(255,255,255,0.1)', color: '#fff', borderRadius: '12px' }} />
-                          <Bar dataKey="amount" radius={[4, 4, 0, 0]} maxBarSize={55} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
+              <ReportTable table={dataset} from={(currentPage - 1) * pageSize} limit={pageSize} renderAction={agingTab ? index => {
+                const row = agingRows[index];
+                return row?.party.phone && <button title="Send WhatsApp Reminder" aria-label={`Send WhatsApp reminder to ${row.party.name}`}
+                  onClick={() => sendWhatsAppReminder(row.party.name, row.party.phone, row.totalOutstanding)} className="text-emerald-400">
+                  <MessageCircle className="h-4 w-4" />
+                </button>;
+              } : undefined} />
+              {pages > 1 && <div className="flex items-center justify-between border-t border-white/10 p-4 text-sm text-zinc-400">
+                <span>Page {currentPage} of {pages}</span>
+                <div className="flex gap-2">
+                  <button aria-label="Previous page" disabled={currentPage <= 1} className="rounded bg-white/5 p-1 disabled:opacity-40" onClick={() => setPage(currentPage - 1)}><ChevronLeft /></button>
+                  <button aria-label="Next page" disabled={currentPage >= pages} className="rounded bg-white/5 p-1 disabled:opacity-40" onClick={() => setPage(currentPage + 1)}><ChevronRight /></button>
                 </div>
-              )}
+              </div>}
+            </section>
+          )}
 
-              {/* 2. BALANCE SHEET */}
-              {activeTab === 'balance_sheet' && (
-                <div className="bg-[#0A0A0A] p-8 rounded-2xl border border-white/[0.04] space-y-8">
-                  <div className="flex justify-between items-start border-b border-white/[0.04] pb-6">
-                    <div>
-                      <h2 className="text-2xl font-heading font-semibold text-white">Balance Sheet</h2>
-                      <p className="text-xs text-zinc-400 mt-1">Snapshot of Business Assets, Liabilities, and Owner Net Worth</p>
-                    </div>
-                    <div className="text-right font-mono">
-                      <span className="text-[10px] uppercase text-zinc-500 tracking-widest block">Equity Health</span>
-                      <span className={`text-xl font-bold ${ownerEquity >= 0 ? 'text-[#33D17A]' : 'text-red-400'}`}>₹{ownerEquity.toFixed(2)}</span>
-                    </div>
-                  </div>
-
-                  <div className="grid md:grid-cols-2 gap-8">
-                    {/* ASSETS */}
-                    <div className="space-y-4">
-                      <h3 className="text-sm font-mono uppercase font-bold text-[#54D68C] tracking-wider border-b border-white/10 pb-2">Assets</h3>
-                      <div className="flex justify-between items-center py-2 border-b border-white/[0.04] text-sm">
-                        <span className="text-zinc-300">Bank & Cash Accounts</span>
-                        <span className="font-semibold text-white">₹{totalBankCashBalance.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between items-center py-2 border-b border-white/[0.04] text-sm">
-                        <span className="text-zinc-300">Inventory Stock Valuation</span>
-                        <span className="font-semibold text-white">₹{totalStockValuation.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between items-center py-2 border-b border-white/[0.04] text-sm">
-                        <span className="text-zinc-300">Accounts Receivable (Debtors)</span>
-                        <span className="font-semibold text-white">₹{totalReceivables.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between items-center py-3 bg-[#33D17A]/10 px-4 rounded-xl font-bold text-white text-base">
-                        <span>Total Assets</span>
-                        <span className="text-[#33D17A]">₹{totalAssets.toFixed(2)}</span>
-                      </div>
-                    </div>
-
-                    {/* LIABILITIES & EQUITY */}
-                    <div className="space-y-4">
-                      <h3 className="text-sm font-mono uppercase font-bold text-orange-400 tracking-wider border-b border-white/10 pb-2">Liabilities & Capital</h3>
-                      <div className="flex justify-between items-center py-2 border-b border-white/[0.04] text-sm">
-                        <span className="text-zinc-300">Accounts Payable (Creditors)</span>
-                        <span className="font-semibold text-white">₹{totalPayables.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between items-center py-2 border-b border-white/[0.04] text-sm">
-                        <span className="text-zinc-300">Output GST Liability (Net)</span>
-                        <span className="font-semibold text-white">₹{netGSTLiability.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between items-center py-2 border-b border-white/[0.04] text-sm">
-                        <span className="text-zinc-300">Owner Net Equity</span>
-                        <span className="font-semibold text-white">₹{ownerEquity.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between items-center py-3 bg-orange-500/10 px-4 rounded-xl font-bold text-white text-base">
-                        <span>Total Liabilities & Equity</span>
-                        <span className="text-orange-400">₹{(totalLiabilities + ownerEquity).toFixed(2)}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 3. CASH FLOW STATEMENT */}
-              {activeTab === 'cash_flow' && (
-                <div className="bg-[#0A0A0A] p-8 rounded-2xl border border-white/[0.04] space-y-6 max-w-4xl">
-                  <div>
-                    <h2 className="text-xl font-heading font-semibold text-white">Cash Flow Statement</h2>
-                    <p className="text-xs text-zinc-400 mt-1">{appliedStartDate} to {appliedEndDate}</p>
-                    {(cashInflows === null || cashOutflows === null) && <p className="mt-2 text-xs text-zinc-400">Complete totals require access to sales, purchases, and expenses.</p>}
-                  </div>
-
-                  <div className="grid sm:grid-cols-3 gap-4">
-                    <div className="p-6 bg-blue-500/10 border border-blue-500/20 rounded-2xl">
-                      <span className="text-[10px] font-mono uppercase tracking-widest text-blue-400 font-bold">Total Inflows</span>
-                      <p className="text-2xl font-bold text-blue-400 mt-2">{displayCash(cashInflows, '₹')}</p>
-                    </div>
-                    <div className="p-6 bg-amber-500/10 border border-amber-500/20 rounded-2xl">
-                      <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400 font-bold">Total Outflows</span>
-                      <p className="text-2xl font-bold text-amber-400 mt-2">{displayCash(cashOutflows, '₹')}</p>
-                    </div>
-                    <div className="p-6 border border-white/10 rounded-2xl">
-                      <span className="text-[10px] font-mono uppercase tracking-widest font-bold text-zinc-400">Net Operating Flow</span>
-                      <p className={`text-2xl font-bold mt-2 ${netCashFlow !== null && netCashFlow < 0 ? 'text-red-400' : 'text-white'}`}>{displayCash(netCashFlow, '₹')}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 4. GSTR-1 & 3B READY SUMMARY */}
-              {activeTab === 'gst' && (
-                <div className="bg-[#0A0A0A] p-8 rounded-2xl border border-white/[0.04] space-y-6">
-                  <div className="flex justify-between items-center border-b border-white/[0.04] pb-4">
-                    <div>
-                      <h2 className="text-xl font-heading font-semibold text-white">GST Filing Telemetry (GSTR-1 / GSTR-3B)</h2>
-                      <p className="text-xs text-zinc-400 mt-1">GST Portal-ready supplies summary & JSON output format</p>
-                    </div>
-                    <button onClick={handleExportGSTNJSON} className="flex items-center gap-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-4 py-2 rounded-xl text-xs font-bold hover:bg-amber-500/30">
-                      <FileCode className="w-4 h-4" /> Download GSTN JSON
-                    </button>
-                  </div>
-
-                  <div className="grid sm:grid-cols-2 gap-6">
-                    <div className="p-6 bg-blue-500/10 border border-blue-500/20 rounded-2xl space-y-2">
-                      <h4 className="text-xs font-mono font-bold text-blue-400 uppercase">Outward Supplies (GSTR-1 / 3B Table 3.1)</h4>
-                      <p className="text-3xl font-bold text-white">₹{sales.toFixed(2)}</p>
-                      <p className="text-xs text-blue-300 font-semibold">Total Output Tax (CGST + SGST + IGST): ₹{outputGST.toFixed(2)}</p>
-                    </div>
-                    <div className="p-6 bg-purple-500/10 border border-purple-500/20 rounded-2xl space-y-2">
-                      <h4 className="text-xs font-mono font-bold text-purple-400 uppercase">Inward Supplies Eligible for ITC (3B Table 4)</h4>
-                      <p className="text-3xl font-bold text-white">₹{purchaseTx.reduce((sum, t) => sum + t.subTotal, 0).toFixed(2)}</p>
-                      <p className="text-xs text-purple-300 font-semibold">Total Eligible Input Tax Credit: ₹{inputGST.toFixed(2)}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 5. SALES REGISTER & PURCHASE REGISTER */}
-              {(activeTab === 'sales_register' || activeTab === 'purchase_register') && (
-                <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] overflow-hidden shadow-sm">
-                  <div className="p-6 border-b border-white/[0.04] flex justify-between items-center">
-                    <h2 className="text-xl font-heading font-semibold text-white">
-                      {activeTab === 'sales_register' ? 'Itemized Sales Register' : 'Itemized Purchase Register'}
-                    </h2>
-                    <span className="text-xs text-zinc-500 font-mono">Count: {(activeTab === 'sales_register' ? salesTx : purchaseTx).length} Invoices</span>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left font-medium">
-                      <thead className="bg-[#111] text-[9px] uppercase font-mono font-semibold tracking-[0.2em] text-zinc-500 border-b border-white/[0.04]">
-                        <tr>
-                          <th className="px-6 py-4">Date</th>
-                          <th className="px-6 py-4">Bill No</th>
-                          <th className="px-6 py-4">Party Name</th>
-                          <th className="px-6 py-4 text-right">Taxable Value</th>
-                          <th className="px-6 py-4 text-right">Tax Amount</th>
-                          <th className="px-6 py-4 text-right">Grand Total</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/[0.04]">
-                        {paginate(activeTab === 'sales_register' ? salesTx : purchaseTx).map((tx) => (
-                          <tr key={tx.id} className="hover:bg-white/[0.02] text-sm">
-                            <td className="px-6 py-4 text-zinc-400">{tx.date}</td>
-                            <td className="px-6 py-4 text-white font-semibold">{tx.number}</td>
-                            <td className="px-6 py-4 text-zinc-300">{tx.partyName}</td>
-                            <td className="px-6 py-4 text-right text-zinc-300">₹{tx.subTotal.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-amber-400 font-semibold">₹{tx.taxAmountTotal.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-[#33D17A] font-bold">₹{tx.grandTotal.toFixed(2)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {renderPagination((activeTab === 'sales_register' ? salesTx : purchaseTx).length)}
-                </div>
-              )}
-
-              {/* 6. PARTY LEDGER */}
-              {activeTab === 'party_ledger' && (
-                <div className="bg-[#0A0A0A] p-6 rounded-2xl border border-white/[0.04] space-y-6">
-                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/[0.04] pb-4">
-                    <div>
-                      <h2 className="text-xl font-heading font-semibold text-white">Party Ledger Statement</h2>
-                      <p className="text-xs text-zinc-400 mt-0.5">Complete statement of account with running balance</p>
-                    </div>
-                    <select value={selectedLedgerPartyId} onChange={e => setSelectedLedgerPartyId(e.target.value)} className="px-4 py-2 bg-[#111] border border-white/10 rounded-xl text-xs font-bold text-white focus:outline-none focus:border-[#33D17A]">
-                      {parties.map(p => <option key={p.id} value={p.id}>{p.name} ({p.type.toUpperCase()})</option>)}
-                    </select>
-                  </div>
-
-                  {statement ? (
-                    <div className="overflow-x-auto rounded-xl border border-white/[0.04]">
-                      <table className="w-full text-left font-medium text-sm">
-                        <thead className="bg-[#111] text-[9px] uppercase font-mono font-semibold tracking-widest text-zinc-500 border-b border-white/[0.04]">
-                          <tr>
-                            <th className="px-4 py-3">Date</th>
-                            <th className="px-4 py-3">Type</th>
-                            <th className="px-4 py-3">Ref No</th>
-                            <th className="px-4 py-3 text-right">Debit</th>
-                            <th className="px-4 py-3 text-right">Credit</th>
-                            <th className="px-4 py-3 text-right">Running Balance</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-white/[0.04]">
-                          <tr className="bg-white/[0.01]">
-                            <td className="px-4 py-3 text-zinc-500 font-mono text-xs">{appliedStartDate}</td>
-                            <td className="px-4 py-3 text-zinc-400 font-bold" colSpan={4}>OPENING BALANCE</td>
-                            <td className="px-4 py-3 text-right font-bold text-white">₹{statement.openingBalance.toFixed(2)}</td>
-                          </tr>
-                          {partyLedgerEntries.map((e) => (
-                            <tr key={e.id} className="hover:bg-white/[0.02]">
-                              <td className="px-4 py-3 text-zinc-400">{e.date}</td>
-                              <td className="px-4 py-3 text-zinc-300 font-semibold">{e.type}</td>
-                              <td className="px-4 py-3 text-white">{e.number}</td>
-                              <td className="px-4 py-3 text-right text-blue-400 font-semibold">{e.debit > 0 ? `₹${e.debit.toFixed(2)}` : '-'}</td>
-                              <td className="px-4 py-3 text-right text-emerald-400 font-semibold">{e.credit > 0 ? `₹${e.credit.toFixed(2)}` : '-'}</td>
-                              <td className="px-4 py-3 text-right font-bold text-white">₹{e.runningBalance.toFixed(2)}</td>
-                            </tr>
-                          ))}
-                          <tr className="bg-white/[0.01]">
-                            <td className="px-4 py-3 text-zinc-500">{appliedEndDate}</td>
-                            <td className="px-4 py-3 text-zinc-400 font-bold" colSpan={4}>CLOSING BALANCE</td>
-                            <td className="px-4 py-3 text-right font-bold text-white">₹{statement.closingBalance.toFixed(2)}</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : <p className="text-sm text-zinc-400">Ledger unavailable for this party.</p>}
-                </div>
-              )}
-
-              {/* 7 & 8. RECEIVABLES & PAYABLES AGING */}
-              {(activeTab === 'receivables_aging' || activeTab === 'payables_aging') && (
-                <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] overflow-hidden">
-                  <div className="p-6 border-b border-white/[0.04]">
-                    <h2 className="text-xl font-heading font-semibold text-white">
-                      {activeTab === 'receivables_aging' ? 'Receivables Aging Analysis (Money to Collect)' : 'Payables Aging Analysis (Money to Pay)'}
-                    </h2>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left font-medium text-sm">
-                      <thead className="bg-[#111] text-[9px] uppercase font-mono font-semibold tracking-widest text-zinc-500 border-b border-white/[0.04]">
-                        <tr>
-                          <th className="px-6 py-4">Party Name</th>
-                          <th className="px-6 py-4 text-right">Total Outstanding</th>
-                          <th className="px-6 py-4 text-right">0–30 Days</th>
-                          <th className="px-6 py-4 text-right">31–60 Days</th>
-                          <th className="px-6 py-4 text-right">61–90 Days</th>
-                          <th className="px-6 py-4 text-right">90+ Days</th>
-                          <th className="px-6 py-4 text-center">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/[0.04]">
-                        {(activeTab === 'receivables_aging' ? receivablesAging : payablesAging).map((item, idx) => (
-                          <tr key={idx} className="hover:bg-white/[0.02]">
-                            <td className="px-6 py-4 text-white font-semibold">{item.party.name}</td>
-                            <td className="px-6 py-4 text-right font-bold text-amber-400">₹{item.totalOutstanding.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-zinc-300">₹{item.d0_30.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-amber-300">₹{item.d30_60.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-orange-400">₹{item.d60_90.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-red-500 font-bold">₹{item.d90_plus.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-center">
-                              {item.party.phone && (
-                                <button onClick={() => sendWhatsAppReminder(item.party.name, item.party.phone!, item.totalOutstanding)} className="p-2 text-zinc-400 hover:text-[#33D17A] transition-colors" title="Send WhatsApp Reminder">
-                                  <MessageCircle className="w-4 h-4" />
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* 9. DAY BOOK */}
-              {activeTab === 'day_book' && (
-                <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] overflow-hidden">
-                  <div className="p-6 border-b border-white/[0.04]">
-                    <h2 className="text-xl font-heading font-semibold text-white">Chronological Day Book</h2>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left font-medium text-sm">
-                      <thead className="bg-[#111] text-[9px] uppercase font-mono font-semibold tracking-widest text-zinc-500 border-b border-white/[0.04]">
-                        <tr>
-                          <th className="px-6 py-4">Date</th>
-                          <th className="px-6 py-4">Type</th>
-                          <th className="px-6 py-4">Ref / Category</th>
-                          <th className="px-6 py-4">Party / Notes</th>
-                          <th className="px-6 py-4 text-right">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/[0.04]">
-                        {paginate(dayBookEntries).map((entry) => (
-                          <tr key={entry.id} className="hover:bg-white/[0.02]">
-                            <td className="px-6 py-4 text-zinc-400">{entry.date}</td>
-                            <td className="px-6 py-4 font-semibold text-white">{entry.type}</td>
-                            <td className="px-6 py-4 text-zinc-300">{entry.ref}</td>
-                            <td className="px-6 py-4 text-zinc-400">{entry.party}</td>
-                            <td className="px-6 py-4 text-right font-bold text-[#33D17A]">₹{entry.amount.toFixed(2)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {renderPagination(dayBookEntries.length)}
-                </div>
-              )}
-
-              {/* 10. EXPENSE CATEGORY BREAKDOWN */}
-              {activeTab === 'expense_category' && (
-                <div className="bg-[#0A0A0A] p-8 rounded-2xl border border-white/[0.04] space-y-6">
-                  <h2 className="text-xl font-heading font-semibold text-white">Expense Category Breakdown</h2>
-                  <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
-                    {expenseCategoryBreakdown.map((cat, idx) => (
-                      <div key={idx} className="p-5 bg-white/[0.02] border border-white/[0.04] rounded-xl space-y-2">
-                        <div className="flex justify-between text-xs text-zinc-400">
-                          <span className="font-semibold">{cat.category}</span>
-                          <span className="text-[#33D17A] font-bold">{cat.percentage}%</span>
-                        </div>
-                        <p className="text-xl font-bold text-white">₹{cat.amount.toFixed(2)}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 11. TAX RATE SUMMARY */}
-              {activeTab === 'tax_summary' && (
-                <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] overflow-hidden">
-                  <div className="p-6 border-b border-white/[0.04]">
-                    <h2 className="text-xl font-heading font-semibold text-white">GST Rate-wise Tax Summary</h2>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left font-medium text-sm">
-                      <thead className="bg-[#111] text-[9px] uppercase font-mono font-semibold tracking-widest text-zinc-500 border-b border-white/[0.04]">
-                        <tr>
-                          <th className="px-6 py-4">GST Rate</th>
-                          <th className="px-6 py-4 text-right">Output Taxable Value</th>
-                          <th className="px-6 py-4 text-right">Output Tax Collected</th>
-                          <th className="px-6 py-4 text-right">Input Taxable Value</th>
-                          <th className="px-6 py-4 text-right">Input Tax Credit (ITC)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/[0.04]">
-                        {taxSummaryByRate.map((row) => (
-                          <tr key={row.rate} className="hover:bg-white/[0.02]">
-                            <td className="px-6 py-4 font-bold text-white">{row.rate}% GST</td>
-                            <td className="px-6 py-4 text-right text-zinc-300">₹{row.outputTaxable.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-amber-400 font-semibold">₹{row.outputTax.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-zinc-300">₹{row.inputTaxable.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right text-emerald-400 font-semibold">₹{row.inputTax.toFixed(2)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* 12. STOCK VALUATION */}
-              {activeTab === 'stock' && (
-                <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] overflow-hidden">
-                  <div className="p-6 border-b border-white/[0.04] flex justify-between items-center">
-                    <h2 className="text-xl font-heading font-semibold text-white">Stock Valuation Summary</h2>
-                    <p className="text-sm font-bold text-[#33D17A]">Total Value: ₹{totalStockValuation.toFixed(2)}</p>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left font-medium text-sm">
-                      <thead className="bg-[#111] text-[9px] uppercase font-mono font-semibold tracking-widest text-zinc-500 border-b border-white/[0.04]">
-                        <tr>
-                          <th className="px-6 py-4">Item Name</th>
-                          <th className="px-6 py-4 text-right">In Stock Qty</th>
-                          <th className="px-6 py-4 text-right">Purchase Price</th>
-                          <th className="px-6 py-4 text-right">Stock Valuation</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/[0.04]">
-                        {paginate(items.filter(i => i.type === 'product')).map((item) => (
-                          <tr key={item.id} className="hover:bg-white/[0.02]">
-                            <td className="px-6 py-4 text-white font-semibold">{item.name}</td>
-                            <td className="px-6 py-4 text-right text-zinc-300">{item.currentStock} {item.unit}</td>
-                            <td className="px-6 py-4 text-right text-zinc-400">₹{item.purchasePrice.toFixed(2)}</td>
-                            <td className="px-6 py-4 text-right font-bold text-[#33D17A]">₹{(item.currentStock * item.purchasePrice).toFixed(2)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {renderPagination(items.filter(i => i.type === 'product').length)}
-                </div>
-              )}
-
-              {/* 13. DEAD STOCK */}
-              {activeTab === 'dead_stock' && (
-                <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] overflow-hidden">
-                  <div className="p-6 border-b border-white/[0.04]">
-                    <h2 className="text-xl font-heading font-semibold text-white">Dead Stock Report (&gt;30 Days Inactive)</h2>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left font-medium text-sm">
-                      <thead className="bg-[#111] text-[9px] uppercase font-mono font-semibold tracking-widest text-zinc-500 border-b border-white/[0.04]">
-                        <tr>
-                          <th className="px-6 py-4">Product Name</th>
-                          <th className="px-6 py-4 text-right">Stock Qty</th>
-                          <th className="px-6 py-4 text-right">Idle Value</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/[0.04]">
-                        {deadStockItems.map((item) => (
-                          <tr key={item.id} className="hover:bg-white/[0.02]">
-                            <td className="px-6 py-4 text-white font-semibold">{item.name}</td>
-                            <td className="px-6 py-4 text-right text-zinc-400">{item.currentStock} {item.unit}</td>
-                            <td className="px-6 py-4 text-right text-red-400 font-bold">₹{(item.currentStock * item.purchasePrice).toFixed(2)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-            </div>
+          {!isLoading && activeTab === 'pnl' && availability.sales && availability.expenses && (
+            <section className="rounded-2xl border border-white/5 bg-[#0A0A0A] p-5">
+              <h3 className="mb-4 font-semibold text-white">Profit Breakdown</h3>
+              <div className="h-[250px] min-w-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={[
+                    { name: 'Sales', amount: model.pnl.revenue }, { name: 'Cost of sales', amount: model.pnl.cogs },
+                    { name: 'Expenses', amount: model.pnl.operating + model.pnl.losses }, { name: 'Net profit', amount: model.pnl.net },
+                  ]}>
+                    <CartesianGrid stroke="#282828" vertical={false} /><XAxis dataKey="name" /><YAxis />
+                    <Tooltip /><Bar dataKey="amount" fill="#33D17A" maxBarSize={60} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
           )}
         </div>
       </div>

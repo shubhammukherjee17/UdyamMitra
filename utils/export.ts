@@ -1,5 +1,5 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { jsPDF } from 'jspdf';
+import { autoTable } from 'jspdf-autotable';
 import Papa from 'papaparse';
 import { format } from 'date-fns';
 
@@ -32,17 +32,11 @@ export function downloadPDF(
   if (summaryKeys.length > 0) {
     doc.setFontSize(12);
     doc.setTextColor(40);
-    summaryKeys.forEach((key, index) => {
-      const x = index % 2 === 0 ? 14 : 100;
-      doc.text(`${key}: ${summary[key]}`, x, currentY);
-      if (index % 2 !== 0) {
-        currentY += 8;
-      }
+    summaryKeys.forEach(key => {
+      const lines = doc.splitTextToSize(`${key}: ${summary[key]}`, doc.internal.pageSize.getWidth() - 28);
+      doc.text(lines, 14, currentY);
+      currentY += lines.length * 5 + 2;
     });
-    // Add extra space if last row was odd
-    if (summaryKeys.length % 2 !== 0) {
-      currentY += 8;
-    }
   }
 
   currentY += 5;
@@ -52,6 +46,7 @@ export function downloadPDF(
     startY: currentY,
     head: [columns.map(col => col.header)],
     body: data.map(row => columns.map(col => row[col.dataKey] as string | number | boolean)),
+    ...(data.length === 0 ? { foot: [[{ content: summary.Status || 'No matching entries.', colSpan: columns.length }]] } : {}),
     theme: 'grid',
     headStyles: { fillColor: [41, 128, 185], textColor: 255 },
     styles: { fontSize: 9 },
@@ -60,8 +55,8 @@ export function downloadPDF(
   doc.save(`${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_${Date.now()}.pdf`);
 }
 
-export function downloadCSV(title: string, data: Record<string, unknown>[]) {
-  const csv = Papa.unparse(data);
+export function downloadCSV(title: string, data: Record<string, unknown>[], headers?: string[]) {
+  const csv = Papa.unparse(headers ? { fields: headers, data } : data, { escapeFormulae: true });
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
   const url = URL.createObjectURL(blob);
@@ -73,9 +68,9 @@ export function downloadCSV(title: string, data: Record<string, unknown>[]) {
   document.body.removeChild(link);
 }
 
-export function downloadXLSX(title: string, data: Record<string, unknown>[]) {
-  import('xlsx').then((XLSX) => {
-    const worksheet = XLSX.utils.json_to_sheet(data);
+export function downloadXLSX(title: string, data: Record<string, unknown>[], headers?: string[]) {
+  return import('xlsx').then((XLSX) => {
+    const worksheet = XLSX.utils.json_to_sheet(data, { header: headers });
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Report');
     XLSX.writeFile(workbook, `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_${Date.now()}.xlsx`);
