@@ -43,7 +43,6 @@ Secrets must never be committed to source code or bundled into client-side JavaS
 | `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | Client & Server | Public | Storage Bucket Reference |
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | Client & Server | Public | Client Web App ID |
 | `NVIDIA_API_KEY` | Server-Only | Confidential | NVIDIA NIM Multi-Modal AI API Token |
-| `GEMINI_API_KEY` | Server-Only | Confidential | Google Gemini Multi-Modal Fallback |
 
 ### Secret Management Rules
 - All `NEXT_PUBLIC_` prefixes on confidential AI keys (such as `NEXT_PUBLIC_NVIDIA_API_KEY`) are **strictly prohibited**.

@@ -147,9 +147,11 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   - **Acceptance test.** Test different business profiles and periods, intra-state/inter-state fixtures, missing required fields, and the supported schema.
   - Reports → GST Summary now reviews the full selected month of regular domestic taxable invoices and validates supplier and buyer GSTIN format, place of supply, HSN/SAC length, unit codes, and reconciliation to recorded amounts. Drafts identify invoices needing review or excluded from the totals.
   - All 175 automated tests, the production Webpack build, and Edge verification passed. The versioned UdyamMitra review schema is tested. GST Portal upload compatibility remains open. This checkpoint requires no Firestore rules changes. [Retest steps](TESTING.md#gstr-1-draft-review)
-- [ ] **20. Cloud AI and OCR behavior**
+- [x] **20. Cloud AI and OCR behavior**
   Validate responses, preserve user review before saving extracted records, and handle provider or file failures.
   - **Acceptance test.** Test purchase and inventory previews with supported and unreadable inputs. Cover malformed responses, timeouts, local chat fallback, and a test-provider smoke check.
+  - Purchase receipt scans show a preview before any draft is written. Inventory imports and inline scans wait for explicit confirmation. The app validates structured provider responses and keeps the local chat engine available during cloud failures.
+  - All 180 automated tests and the production Webpack build passed. Edge verified receipt preview, discard and draft save, unreadable and malformed inputs, scanned-PDF OCR fallback, inventory import, and inline previews. Live NVIDIA text and vision tests and local PNG and WebP OCR used synthetic documents. No Firestore rules changes are required. [Retest steps](TESTING.md#cloud-ai-and-ocr-behavior)
 - [ ] **21. Support and public links**
   Persist support submissions, connect real links, and label simulated checkout and banking flows.
   - **Acceptance test.** Verify a support ticket can be retrieved, failures show an error, and public links and demo messages match available functionality.
@@ -231,4 +233,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 20 covers cloud AI and OCR behavior. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 21 covers support and public links. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.

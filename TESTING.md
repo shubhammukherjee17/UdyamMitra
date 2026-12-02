@@ -66,7 +66,7 @@ Publish the updated app and [Firestore rules](firestore.rules) as a coordinated 
 
 Each account can make up to 24 requests in a one-minute window across workspaces. The per-route limits in that window are 12 for chat, 8 for tax and 8 for extraction, and 4 each for insights and vision. Requests beyond a limit return HTTP 429 with `Retry-After`. Chat, tax, extraction, and insights have JSON limits of 96, 48, 16, and 64 KiB respectively. Vision allows a 4 MiB JSON request, which fits a file just under 3 MiB after encoding. Scan PDFs with up to 15 pages.
 
-The rate-limit collection is server-only under the existing default-deny Firestore rules. Checkpoint 06 requires Firebase Admin credentials on the app server and no additional Firestore rules deployment. The stub suite verifies authorization and request handling. Real provider extraction quality remains part of the Cloud AI and OCR release checks.
+The rate-limit collection is server-only under the existing default-deny Firestore rules. Checkpoint 06 requires Firebase Admin credentials on the app server and no additional Firestore rules deployment. See the [Cloud AI and OCR behavior checks](#cloud-ai-and-ocr-behavior) for response validation and live provider verification.
 
 ### Account recovery and onboarding checks
 
@@ -266,3 +266,12 @@ This checkpoint uses the existing Firestore read permissions and needs no new ru
 4. Download the draft and check its supplier GSTIN, `MMYYYY` filing period, invoice counts, exceptions and section totals. Verify that an invalid supplier GSTIN blocks the download and a month with no posted sales produces empty tables. Review entries are temporary and clear when you leave GST Summary.
 
 The download uses UdyamMitra's `udyammitra-gstr1-review-v1` schema and is for accountant review. GSTIN checks are local. Confirm registration and HSN/SAC master entries separately. The review covers monthly regular domestic taxable invoices. Nil or exempt supplies, exports, SEZ, reverse charge, cess, notes, amendments and other filing tables require separate treatment. GST Portal upload compatibility remains open. [GST Portal guide](https://tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm)
+
+### Cloud AI and OCR behavior
+
+1. Open **Purchases → AI Receipt Scanner** with a synthetic receipt. Check the vendor, date, invoice number and lines in **Receipt preview**. Confirm that discarding the preview creates no transaction. Choose **Save draft and continue** and verify that one unpaid draft opens in the bill editor. Inventory and ledger balances should change only when a bill is posted.
+2. Open **Items → Import** and choose a synthetic PDF or image catalog. Review the items and any fields filled with defaults. Verify that inventory changes only after confirming **Import Items**. Repeat with inline receipt or single-item scanning and confirm the fields stay in the form until saved.
+3. Try a corrupt PDF, a blank or unreadable file, and a simulated malformed or timed-out provider response. Verify that the user sees a retryable error and can select another file. Ask chat a supported balance question while the cloud provider is unavailable and verify that the local reply still works.
+4. Run `npm run test:ai` for the authenticated route and provider-stub tests, including text PDFs, mixed PDFs, image OCR fallback, invalid results and timeouts. With a configured server-side `NVIDIA_API_KEY`, use a synthetic receipt to verify the hosted text and vision models. Local image OCR uses the English Tesseract model.
+
+Scan limits are under 3 MB, up to 15 PDF pages and up to four pages requiring image OCR per PDF. Purchases accept PDF, PNG, JPEG, WebP, CSV and plain text. Bulk inventory uses AI for PDF and common images and parses Excel and CSV locally. The hosted provider can receive the uploaded image or text extracted from the document. These changes use the existing Firestore rules.

@@ -1,7 +1,7 @@
 'use client';
 
 import { useAuth } from '@/hooks/useAuth';
-import { maxAiScanFileBytes, postWorkspaceAI } from '@/lib/ai/client';
+import { acceptedScans, scanWorkspaceFile } from '@/lib/ai/client';
 import { workspaceRevision } from '@/lib/workspace/revision';
 
 import { useState, useRef } from 'react';
@@ -11,7 +11,6 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Item } from '@/types';
 import { ArrowLeft, Save, Sparkles, Loader2, Camera, Percent, TrendingUp } from 'lucide-react';
-import { parseSafeJSON } from '@/lib/utils';
 
 const PRESET_MARGINS = [10, 15, 20, 25, 30, 40, 50];
 
@@ -87,70 +86,37 @@ export default function NewInventoryItemPage() {
 
   const unitProfit = Math.max(0, watchSalePrice - watchPurchasePrice);
 
-  const handleItemScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > maxAiScanFileBytes) {
-      addNotification('Choose a document under 3 MB.', 'error');
-      return;
-    }
-
+  const handleItemScan = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || isScanning || isSubmitting) return;
+    const isCurrent = workspaceRevision.capture();
     setIsScanning(true);
-    addNotification("Scanning product label / photo with OCR...", "info");
-
     try {
-      const reader = new FileReader();
-      const isCurrent = workspaceRevision.capture();
-      reader.onload = async (event) => {
-        if (!isCurrent()) return;
-        try {
-          const base64 = event.target?.result as string;
-          const data = await postWorkspaceAI('/api/vision', user, businessId, { mode: 'item', imageBase64: base64 });
-
-          if (data.result) {
-            const parsed = parseSafeJSON<Record<string, any>>(data.result);
-
-            if (parsed.name) setValue('name', parsed.name);
-            if (parsed.description) setValue('description', parsed.description);
-            if (parsed.unit) setValue('unit', parsed.unit);
-            if (parsed.taxRate !== undefined) setValue('taxRate', Number(parsed.taxRate));
-            if (parsed.openingStock) setValue('openingStock', Number(parsed.openingStock));
-
-            if (parsed.purchasePrice) {
-              const p = Number(parsed.purchasePrice);
-              setValue('purchasePrice', p);
-              if (parsed.salePrice) {
-                const s = Number(parsed.salePrice);
-                setValue('salePrice', s);
-                if (p > 0) {
-                  const pct = Math.round(((s - p) / p) * 1000) / 10;
-                  setValue('salePercent', pct);
-                }
-              } else {
-                const defaultPct = watch('salePercent') || 20;
-                setValue('salePrice', Math.round(p * (1 + defaultPct / 100) * 100) / 100);
-              }
-            } else if (parsed.salePrice) {
-              setValue('salePrice', Number(parsed.salePrice));
-            }
-
-            addNotification("✨ Product details scanned and auto-filled!", "success");
-          }
-          setIsScanning(false);
-        } catch (err) {
-          console.error(err);
-          if (isCurrent()) addNotification(err instanceof Error ? err.message : 'Failed to scan product label.', 'error');
-          setIsScanning(false);
-        }
-      };
-      reader.readAsDataURL(file);
-    } catch (err) {
-      console.error(err);
-      setIsScanning(false);
+      const item = await scanWorkspaceFile(file, 'item', user, businessId);
+      if (!isCurrent()) return;
+      setValue('name', item.name);
+      if (item.description !== undefined) setValue('description', item.description);
+      const unit = item.unit?.toUpperCase();
+      if (unit && ['PCS', 'KG', 'LTR', 'BOX', 'MTR', 'HRS'].includes(unit)) setValue('unit', unit);
+      if (item.taxRate !== undefined && [0, 5, 12, 18, 28].includes(item.taxRate)) setValue('taxRate', item.taxRate);
+      if (item.openingStock !== undefined) setValue('openingStock', item.openingStock);
+      if (item.purchasePrice !== undefined) setValue('purchasePrice', item.purchasePrice);
+      if (item.salePrice !== undefined) setValue('salePrice', item.salePrice);
+      const cost = watch('purchasePrice');
+      if ((item.purchasePrice !== undefined || item.salePrice !== undefined) && cost > 0) {
+        setValue('salePercent', Math.round(((watch('salePrice') - cost) / cost) * 1000) / 10);
+      }
+      addNotification('Scanned details added to the form. Check the unit, GST and prices before saving.', 'success');
+    } catch (error) {
+      if (isCurrent()) addNotification(error instanceof Error ? error.message : 'Could not scan this item.', 'error');
+    } finally {
+      if (isCurrent()) setIsScanning(false);
     }
   };
 
   const onSubmit = async (data: Omit<Item, 'id' | 'currentStock'>) => {
+    if (isScanning) return;
     try {
       await addItem(data);
       addNotification('Item saved successfully to inventory', 'success');
@@ -183,7 +149,8 @@ export default function NewInventoryItemPage() {
             type="file"
             ref={fileInputRef}
             onChange={handleItemScan}
-            accept="image/*,application/pdf"
+            accept={acceptedScans}
+            disabled={isScanning}
             className="hidden"
           />
           <button
@@ -449,7 +416,7 @@ export default function NewInventoryItemPage() {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isScanning}
               className="flex-1 sm:flex-none px-6 sm:px-8 py-2.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all shadow-[0_0_20px_rgba(84,214,140,0.25)] active:scale-[0.98]"
             >
               <Save className="h-4 w-4" />

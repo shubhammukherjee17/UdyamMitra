@@ -85,13 +85,7 @@ IMPORTANT INSTRUCTIONS:
 
     let replyText = '';
     try {
-      const response = await requestNvidia(apiKey, payload);
-
-      if (response.ok) {
-        const data = await response.json();
-        const raw = data.choices?.[0]?.message?.content || '';
-        replyText = stripModelThinking(raw);
-      }
+      replyText = await requestNvidia(apiKey, payload);
     } catch {
       console.warn('Chat provider request failed.');
     }
@@ -103,7 +97,7 @@ IMPORTANT INSTRUCTIONS:
       const txCount = context?.recentTransactions?.length || 0;
       const itemsCount = context?.inventory?.length || 0;
 
-      replyText = `**I'm here to help with your business!** 
+      replyText = `**Cloud AI is temporarily unavailable.** Local business questions are still available.
 
 You currently have **${partiesCount} parties**, **${itemsCount} inventory items**, and **${txCount} recent transactions** recorded.
 

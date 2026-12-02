@@ -2,7 +2,7 @@
 
 import { workspaceRevision } from '@/lib/workspace/revision';
 import { useAuth } from '@/hooks/useAuth';
-import { maxAiScanFileBytes, postWorkspaceAI } from '@/lib/ai/client';
+import { scanWorkspaceFile } from '@/lib/ai/client';
 
 import { useState, useRef } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
@@ -10,7 +10,6 @@ import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { ArrowLeft, Download, Upload, AlertCircle, FileText, Sparkles, Image as ImageIcon, FileSpreadsheet, Loader2, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
-import { parseSafeJSON } from '@/lib/utils';
 import { itemKeys } from '@/lib/import/identity';
 import { parseItemRow } from '@/lib/import/itemRows';
 
@@ -24,12 +23,17 @@ const TEMPLATE_HEADERS = [
   'Low Stock Alert Limit',
   'Unit (e.g. pcs, kg)'
 ];
+const scanDefaults = {
+  type: 'type', salePrice: 'sale price', purchasePrice: 'purchase price', taxRate: 'GST',
+  openingStock: 'stock', lowStockAlertLimit: 'low-stock limit', unit: 'unit',
+} as const;
 
 type PreviewRow = ReturnType<typeof parseItemRow> & {
   sourceRow: number;
   token: string;
   status?: 'saved' | 'duplicate' | 'failed';
   error?: string;
+  defaultFields?: string[];
 };
 
 export default function ImportItemsPage() {
@@ -68,7 +72,7 @@ export default function ImportItemsPage() {
     setIsReading(true);
     try {
       const filename = selected.name.toLowerCase();
-      let rawRows: { raw: Record<string, unknown>; sourceRow: number; issue?: string }[];
+      let rawRows: { raw: Record<string, unknown>; sourceRow: number; issue?: string; defaultFields?: string[] }[];
       if (filename.endsWith('.csv')) {
         const csv = Papa.parse<Record<string, unknown>>(await selected.text(), { header: true });
         const errorsByRow = new Map(csv.errors.filter(error => error.type === 'FieldMismatch').map(error => [error.row, error.message]));
@@ -82,30 +86,22 @@ export default function ImportItemsPage() {
           raw, sourceRow: typeof raw.__rowNum__ === 'number' ? raw.__rowNum__ + 1 : index + 2,
         })) : [];
       } else if (/\.(pdf|png|jpe?g|webp)$/.test(filename)) {
-        if (selected.size > maxAiScanFileBytes) throw new Error('Choose a document under 3 MB.');
-        const fileBase64 = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(new Error('Could not read the selected document.'));
-          reader.readAsDataURL(selected);
-        });
-        if (!isCurrent()) return;
-        const response = await postWorkspaceAI('/api/vision', user, businessId, { mode: 'bulk_items', fileBase64 });
-        const parsed = parseSafeJSON<{ items?: Record<string, unknown>[] }>(response.result);
-        rawRows = Array.isArray(parsed.items) ? parsed.items.map((raw, index) => ({
-          raw: raw && typeof raw === 'object' ? raw : {}, sourceRow: index + 1,
-        })) : [];
+        const { items } = await scanWorkspaceFile(selected, 'bulk_items', user, businessId);
+        rawRows = items.map((raw, index) => ({
+          raw, sourceRow: index + 1,
+          defaultFields: Object.entries(scanDefaults).filter(([key]) => raw[key as keyof typeof scanDefaults] === undefined).map(([, label]) => label),
+        }));
       } else {
         throw new Error('Choose a CSV, Excel, PDF, or supported image file.');
       }
       if (!isCurrent()) return;
       const seen = new Set(useMasterDataStore.getState().items.flatMap(itemKeys));
-      setImportRows(rawRows.map(({ raw, sourceRow, issue: parseError }) => {
+      setImportRows(rawRows.map(({ raw, sourceRow, defaultFields, issue: parseError }) => {
         const { item, issue } = parseItemRow(raw);
         const [key] = itemKeys(item);
         const duplicate = !parseError && !issue && seen.has(key);
         if (!parseError && !issue) seen.add(key);
-        return { item, sourceRow, issue: parseError || issue, token: crypto.randomUUID(), status: duplicate ? 'duplicate' : undefined };
+        return { item, sourceRow, defaultFields, issue: parseError || issue, token: crypto.randomUUID(), status: duplicate ? 'duplicate' : undefined };
       }));
       if (!rawRows.length) setErrors(['No item rows were found in this file.']);
     } catch (error) {
@@ -320,7 +316,7 @@ export default function ImportItemsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 font-medium">
-                {importRows.map(({ item: row, sourceRow, token, status, issue, error }) => (
+                {importRows.map(({ item: row, sourceRow, token, status, issue, error, defaultFields }) => (
                   <tr key={token} className="hover:bg-white/[0.02]">
                     <td className="py-2.5 pr-4 text-slate-500">{sourceRow}</td>
                     <td className="py-2.5 pr-4 text-white font-bold">{row.name || '—'}</td>
@@ -330,7 +326,10 @@ export default function ImportItemsPage() {
                     <td className="py-2.5 pr-4">{row.taxRate}%</td>
                     <td className="py-2.5 pr-4">{row.openingStock}</td>
                     <td className="py-2.5 pr-4 uppercase">{row.unit}</td>
-                    <td className="py-2.5">{issue || (status === 'duplicate' ? 'Duplicate item' : status === 'failed' ? error : status === 'saved' ? 'Saved' : 'Ready')}</td>
+                    <td className="py-2.5">
+                      {issue || (status === 'duplicate' ? 'Duplicate item' : status === 'failed' ? error : status === 'saved' ? 'Saved' : 'Ready')}
+                      {Boolean(defaultFields?.length) && <p className="mt-1 text-amber-300">Defaults used for {defaultFields?.join(', ')}</p>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

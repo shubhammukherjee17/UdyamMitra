@@ -4,7 +4,8 @@ import { getAIApiKey } from '@/lib/ai/config';
 import { NVIDIA_CHAT_MODEL } from '@/lib/ai/reply';
 import { z } from 'zod';
 import { aiBusinessId, AiRequestError, requireAiRequest } from '@/lib/ai/workspaceRequest';
-import { requestNvidia } from '@/lib/ai/nvidia';
+import { requestNvidiaJson } from '@/lib/ai/nvidia';
+import { insightsResult } from '@/lib/ai/results';
 
 export const dynamic = 'force-dynamic';
 const input = z.object({
@@ -38,27 +39,7 @@ export async function POST(req: Request) {
       stream: false
     };
 
-    const response = await requestNvidia(apiKey, payload);
-
-    if (!response.ok) {
-      console.warn('Financial intelligence provider returned', response.status);
-      return NextResponse.json({ error: 'Failed to process AI request' }, { status: 502 });
-    }
-
-    const data = await response.json();
-    let replyText = data.choices?.[0]?.message?.content || "{}";
-    
-    // Strip markdown JSON wrapping if present
-    replyText = replyText.replace(/```json\n/g, '').replace(/```\n?/g, '').trim();
-    
-    let parsedData = {};
-    try {
-      parsedData = JSON.parse(replyText);
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON from AI" }, { status: 500 });
-    }
-
-    return NextResponse.json({ insights: parsedData });
+    return NextResponse.json({ insights: await requestNvidiaJson(apiKey, payload, insightsResult) });
   } catch (error) {
     if (error instanceof AiRequestError) return error.toResponse();
     console.error("Financial Intelligence API Error:", error);

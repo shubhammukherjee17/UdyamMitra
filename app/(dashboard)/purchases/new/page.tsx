@@ -2,7 +2,8 @@
 
 import { workspaceRevision } from '@/lib/workspace/revision';
 import { useAuth } from '@/hooks/useAuth';
-import { maxAiScanFileBytes, postWorkspaceAI, scanDataUrl } from '@/lib/ai/client';
+import { acceptedScans, scanWorkspaceFile } from '@/lib/ai/client';
+import { receiptPreview } from '@/lib/ai/receipt';
 import { useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -17,7 +18,6 @@ import { ArrowLeft, Plus, Trash2, Save, Sparkles, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { useNotificationStore } from '@/store/useNotificationStore';
-import { parseSafeJSON } from '@/lib/utils';
 
 type InvoiceFormData = {
   partyId: string;
@@ -30,12 +30,6 @@ type InvoiceFormData = {
   amountPaid: number;
 };
 
-interface ScannedItem {
-  name?: string;
-  quantity?: number;
-  rate?: number;
-  taxRate?: number;
-}
 
 export default function NewPurchasePage() {
   const { user, businessId } = useAuth();
@@ -102,7 +96,7 @@ export default function NewPurchasePage() {
         editSnapshot.current = { key: editKey, revision: sourceTx.purchaseRevision ?? 0 };
         setValue('partyId', sourceTx.partyId);
         setValue('number', sourceTx.number);
-        setValue('date', format(new Date(sourceTx.date), 'yyyy-MM-dd'));
+        setValue('date', sourceTx.date.slice(0, 10));
         setValue('amountPaid', sourceTx.amountPaid || 0);
         
         if (sourceTx.partyId === 'walk-in') {
@@ -143,68 +137,33 @@ export default function NewPurchasePage() {
     }
   };
 
-  const handleReceiptScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > maxAiScanFileBytes) {
-      addNotification('Choose a document under 3 MB.', 'error');
-      return;
-    }
-
+  const handleReceiptScan = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || isScanning || submitting.current) return;
     const isCurrent = workspaceRevision.capture();
     setIsScanning(true);
     try {
-      const reader = new FileReader();
-      reader.onload = async (event) => {
-        if (!isCurrent()) return;
-        try {
-          const imageBase64 = scanDataUrl(file, event.target?.result as string);
-          const data = await postWorkspaceAI('/api/vision', user, businessId, { imageBase64 });
-          
-          if (data.result) {
-            const parsed = parseSafeJSON<{ vendorName?: string; date?: string; number?: string; items?: ScannedItem[] }>(data.result);
-
-            if (parsed.vendorName) {
-              setValue('partyId', 'walk-in');
-              setValue('vendorName', parsed.vendorName);
-            }
-            if (parsed.date) setValue('date', parsed.date);
-            if (parsed.number) setValue('number', parsed.number);
-            
-            if (parsed.items && Array.isArray(parsed.items) && parsed.items.length > 0) {
-              replace(parsed.items.map((i: ScannedItem) => ({
-                itemId: '',
-                name: i.name || 'Unknown Item',
-                quantity: i.quantity || 1,
-                rate: i.rate || 0,
-                discount: 0,
-                taxRate: i.taxRate || 0,
-                taxAmount: 0,
-                totalAmount: 0,
-                netAmount: 0
-              })));
-            }
-            addNotification("Receipt scanned intelligently!", "success");
-          }
-          setIsScanning(false);
-        } catch (err: unknown) {
-          const errorMsg = err instanceof Error ? err.message : String(err);
-          console.error(errorMsg);
-          if (isCurrent()) addNotification(err instanceof Error ? err.message : 'Failed to scan receipt intelligently.', 'error');
-          setIsScanning(false);
-        }
-      };
-      reader.readAsDataURL(file);
-    } catch (e: unknown) {
-      const errorMsg = e instanceof Error ? e.message : String(e);
-      console.warn("Read file error:", errorMsg);
-      addNotification("Failed to scan receipt intelligently.", 'error');
-      setIsScanning(false);
+      const receipt = await scanWorkspaceFile(file, 'document', user, businessId);
+      const preview = receiptPreview(receipt);
+      if (!isCurrent()) return;
+      if (receipt.vendorName) {
+        setValue('partyId', 'walk-in');
+        setValue('vendorName', receipt.vendorName);
+      }
+      if (receipt.date) setValue('date', receipt.date);
+      if (receipt.number) setValue('number', receipt.number);
+      replace(preview.items);
+      addNotification('Receipt details added to the form. Check the amounts and any missing GST before posting.', 'success');
+    } catch (error) {
+      if (isCurrent()) addNotification(error instanceof Error ? error.message : 'Could not scan this receipt.', 'error');
+    } finally {
+      if (isCurrent()) setIsScanning(false);
     }
   };
 
   const onSubmit = async (data: InvoiceFormData) => {
-    if (submitting.current) return;
+    if (submitting.current || isScanning) return;
     if (!data.items.length || data.items.some(({ itemId, name }) => (!itemId || itemId === 'walk-in') && !name?.trim())) {
       setSaveError('Choose an inventory item or enter a custom name on every line.');
       return;
@@ -272,13 +231,13 @@ export default function NewPurchasePage() {
             {isScanning ? <Loader2 className="w-4 h-4 animate-spin text-emerald-400" /> : <Sparkles className="w-4 h-4 text-emerald-400" />}
             <span className="hidden sm:inline">{isScanning ? 'Scanning...' : 'Auto-Fill Receipt'}</span>
             <span className="sm:hidden">{isScanning ? '...' : 'Scan'}</span>
-            <input type="file" accept="image/*,application/pdf,text/csv,.csv" onChange={handleReceiptScan} className="hidden" />
+            <input type="file" accept={acceptedScans} onChange={handleReceiptScan} disabled={isScanning || isSubmitting} className="hidden" />
           </label>}
 
           <button
             type="submit"
             form="purchase-form"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isScanning}
             className="sm:hidden px-4 py-2 flex items-center gap-1.5 text-xs font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all shadow-sm active:scale-95"
           >
             <Save className="h-3.5 w-3.5" />
@@ -547,7 +506,7 @@ export default function NewPurchasePage() {
               </button>
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isScanning}
                 className="flex-1 sm:flex-none px-6 sm:px-8 py-2.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all active:scale-[0.98] shadow-[0_0_20px_rgba(84,214,140,0.25)]"
               >
                 <Save className="h-4 w-4" />

@@ -1,249 +1,126 @@
 'use client';
 
-import { workspaceRevision } from '@/lib/workspace/revision';
-
-import { useState, useRef } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { ArrowLeft, FileText, Loader2, UploadCloud, Zap } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { maxAiScanFileBytes, postWorkspaceAI, scanDataUrl } from '@/lib/ai/client';
+import { acceptedScans, scanWorkspaceFile } from '@/lib/ai/client';
+import { receiptPreview } from '@/lib/ai/receipt';
+import type { ReceiptResult } from '@/lib/ai/results';
+import { workspaceRevision } from '@/lib/workspace/revision';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
-import { useNotificationStore } from '@/store/useNotificationStore';
-import { ArrowLeft, UploadCloud, FileText, Zap, Camera, Loader2, Image as ImageIcon } from 'lucide-react';
-import Link from 'next/link';
-import { parseSafeJSON } from '@/lib/utils';
-
-interface ScannedInvoiceItem {
-  name?: string;
-  quantity?: number;
-  rate?: number;
-  taxRate?: number;
-}
-
-interface ScannedInvoice {
-  vendorName?: string;
-  number?: string;
-  date?: string;
-  items?: ScannedInvoiceItem[];
-}
 
 export default function AIImportPurchasesPage() {
   const router = useRouter();
   const { user, businessId } = useAuth();
-  const { addTransaction } = useTransactionStore();
-  const { parties } = useMasterDataStore();
-  const { addNotification } = useNotificationStore();
-  
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [filePreview, setFilePreview] = useState<string | null>(null);
-  const [fileType, setFileType] = useState<'image' | 'pdf' | 'csv' | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const addTransaction = useTransactionStore(state => state.addTransaction);
+  const parties = useMasterDataStore(state => state.parties);
+  const busy = useRef(false);
+  const [processing, setProcessing] = useState<'scan' | 'save'>();
+  const [filename, setFilename] = useState('');
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState<{ receipt: ReceiptResult; totals: ReturnType<typeof receiptPreview> }>();
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  async function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || busy.current) return;
     const isCurrent = workspaceRevision.capture();
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > maxAiScanFileBytes) {
-      addNotification('Choose a document under 3 MB.', 'error');
-      return;
-    }
-
-    const isPdf = file.type === 'application/pdf';
-    const isCsv = file.type === 'text/csv' || file.name.endsWith('.csv');
-    const isImage = file.type.startsWith('image/');
-
-    if (!isPdf && !isImage && !isCsv) {
-      addNotification("Only PDF, Image, or CSV files are supported", "error");
-      return;
-    }
-
-    setFileType(isPdf ? 'pdf' : isCsv ? 'csv' : 'image');
-    
-    // Create preview
-    if (isImage) {
-      setFilePreview(URL.createObjectURL(file));
-    } else {
-      setFilePreview(null); // No direct preview for PDF/CSV in this simple UI
-    }
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const base64Str = scanDataUrl(file, event.target?.result as string);
-      if (isCurrent()) await processWithAI(base64Str, isCurrent);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const processWithAI = async (fileBase64: string, isCurrent: () => boolean) => {
-    setIsProcessing(true);
-    addNotification("Analyzing receipt with AI...", "info");
-
+    busy.current = true;
+    setProcessing('scan');
+    setPreview(undefined);
+    setError('');
+    setFilename(file.name);
     try {
-      const data = await postWorkspaceAI('/api/vision', user, businessId, { fileBase64 });
-      const parsedData = parseSafeJSON<ScannedInvoice>(data.result);
-
-      // Convert AI output to Draft Invoice
-      if (isCurrent()) await createDraftInvoice(parsedData, isCurrent);
-
-    } catch (error: unknown) {
-      if (!isCurrent()) return;
-      const errorMsg = error instanceof Error ? error.message : String(error);
-      console.warn("AI Import failed:", errorMsg);
-      addNotification(errorMsg || "AI Analysis failed", "error");
-      setIsProcessing(false);
-      setFilePreview(null);
-      setFileType(null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
-
-  const createDraftInvoice = async (aiData: ScannedInvoice, isCurrent: () => boolean) => {
-    try {
-      // 1. Try to match vendor by name, otherwise default to a 'walk-in' / unknown
-      const vendorName = aiData.vendorName || "Unknown Vendor";
-      const matchedVendor = parties.find(p => p.type === 'vendor' && p.name.toLowerCase().includes(vendorName.toLowerCase()));
-
-      const draftItems = (aiData.items || []).map((item: ScannedInvoiceItem) => {
-        const qty = item.quantity || 1;
-        const rate = item.rate || 0;
-        const taxRate = item.taxRate || 0;
-        const netAmount = qty * rate;
-        const taxAmount = (netAmount * taxRate) / 100;
-        
-        return {
-          itemId: '', // Will need human to map it to existing items
-          name: item.name || 'Unknown Item',
-          quantity: qty,
-          rate: rate,
-          discount: 0,
-          taxRate: taxRate,
-          taxAmount: taxAmount,
-          totalAmount: netAmount + taxAmount,
-          netAmount: netAmount
-        };
-      });
-
-      const subTotal = draftItems.reduce((sum: number, i) => sum + i.netAmount, 0);
-      const taxAmountTotal = draftItems.reduce((sum: number, i) => sum + i.taxAmount, 0);
-      const grandTotal = subTotal + taxAmountTotal;
-
-      const draftInvoice = {
-        type: 'purchase_invoice' as const,
-        number: aiData.number || `PI-AI-${Date.now().toString().slice(-4)}`,
-        date: aiData.date ? new Date(aiData.date).toISOString() : new Date().toISOString(),
-        partyId: matchedVendor ? matchedVendor.id : 'walk-in',
-        partyName: vendorName,
-        items: draftItems.length > 0 ? draftItems : [{ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 0, taxAmount: 0, totalAmount: 0, netAmount: 0 }],
-        subTotal,
-        taxAmountTotal,
-        discountTotal: 0,
-        grandTotal,
-        amountPaid: 0,
-        status: 'draft' as const,
-        tags: ['AI Generated'],
-        category: 'Scanned Receipt'
-      };
-
-      const docId = await addTransaction(draftInvoice);
-      if (!isCurrent()) return;
-      
-      addNotification("Draft created! Please verify details.", "success");
-      router.push(`/purchases/new?editId=${docId}`);
-
+      const receipt = await scanWorkspaceFile(file, 'document', user, businessId);
+      const totals = receiptPreview(receipt);
+      if (isCurrent()) setPreview({ receipt, totals });
     } catch (error) {
-      console.error(error);
-      throw new Error("Failed to create draft invoice");
+      if (isCurrent()) setError(error instanceof Error ? error.message : 'Could not scan this receipt.');
+    } finally {
+      busy.current = false;
+      if (isCurrent()) setProcessing(undefined);
     }
-  };
+  }
+
+  async function saveDraft() {
+    if (!preview || busy.current) return;
+    const isCurrent = workspaceRevision.capture();
+    const { receipt, totals } = preview;
+    busy.current = true;
+    setProcessing('save');
+    setError('');
+    try {
+      const name = receipt.vendorName?.toLocaleLowerCase('en-IN');
+      const matchingVendors = name ? parties.filter(party => party.type === 'vendor' &&
+        party.name.trim().toLocaleLowerCase('en-IN') === name) : [];
+      const docId = await addTransaction({
+        type: 'purchase_invoice', status: 'draft', number: receipt.number ?? `PI-AI-${Date.now().toString().slice(-6)}`,
+        date: receipt.date ?? new Date().toISOString(), partyId: matchingVendors.length === 1 ? matchingVendors[0].id : 'walk-in',
+        partyName: receipt.vendorName ?? '', ...totals, amountPaid: 0, tags: ['AI Generated'], category: 'Scanned Receipt',
+      });
+      if (isCurrent()) {
+        setPreview(undefined);
+        router.push(`/purchases/new?editId=${encodeURIComponent(docId)}`);
+      }
+    } catch {
+      if (isCurrent()) setError('The draft could not be saved. Try again.');
+    } finally {
+      busy.current = false;
+      if (isCurrent()) setProcessing(undefined);
+    }
+  }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-24 pt-4">
-      <div className="flex items-center gap-4 mb-8">
-        <Link
-          href="/purchases"
-          className="p-2 text-slate-400 hover:text-white hover:bg-white/5 rounded-full transition"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </Link>
+    <div className="mx-auto max-w-4xl space-y-6 pb-24 pt-4">
+      <header className="flex items-center gap-4">
+        <Link aria-label="Back to purchases" href="/purchases" className="rounded-full p-2 text-slate-400 hover:bg-white/5 hover:text-white"><ArrowLeft className="h-5 w-5" /></Link>
         <div>
-          <h1 className="text-3xl font-heading font-semibold tracking-tight text-white flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-brand-primary/10 flex items-center justify-center border border-brand-primary/20">
-              <Zap className="w-5 h-5 text-brand-primary" />
-            </span>
-            AI Receipt Scanner
-          </h1>
-          <p className="text-sm font-medium text-zinc-400 mt-1">Upload a PDF or Image of a bill to auto-fill details.</p>
+          <h1 className="flex items-center gap-3 font-heading text-3xl font-semibold text-white"><Zap className="h-6 w-6 text-brand-primary" /> AI Receipt Scanner</h1>
+          <p className="mt-1 text-sm text-zinc-400">Scan a purchase receipt and review the extracted details before saving a draft.</p>
         </div>
+      </header>
+      <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0A0A0A] p-5 sm:p-8">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand-primary px-4 py-3 font-semibold text-black focus-within:ring-2 focus-within:ring-white has-[:disabled]:cursor-default has-[:disabled]:opacity-50">
+            <UploadCloud className="h-5 w-5" /> Choose receipt
+            <input aria-label="Choose receipt" type="file" accept={acceptedScans} onChange={handleFileUpload} disabled={Boolean(processing)} className="sr-only" />
+          </label>
+          <span className="text-sm text-zinc-400">PDF, PNG, JPEG, WebP, CSV or text, under 3 MB</span>
+        </div>
+        {filename && <p className="flex items-center gap-2 break-all text-sm text-zinc-300"><FileText className="h-4 w-4 shrink-0" />{filename}</p>}
+        {processing === 'scan' && <p role="status" className="flex items-center gap-2 text-sm text-zinc-300"><Loader2 className="h-4 w-4 animate-spin" /> Scanning receipt…</p>}
+        {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       </div>
-
-      <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] p-8 md:p-12">
-        {!isProcessing ? (
-          <div 
-            className="border-2 border-dashed border-brand-primary/30 rounded-2xl p-12 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-brand-primary/5 transition-colors relative"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              className="hidden" 
-              accept="image/*,application/pdf,text/csv,.csv"
-              onChange={handleFileUpload}
-            />
-            
-            <div className="flex gap-4 mb-6">
-              <div className="w-16 h-16 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500">
-                <FileText className="w-8 h-8" />
-              </div>
-              <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                <ImageIcon className="w-8 h-8" />
-              </div>
-            </div>
-            
-            <h3 className="text-2xl font-bold text-white mb-2 font-heading">Drop your file here</h3>
-            <p className="text-zinc-400 font-medium max-w-sm mb-8">
-              Supports PDF invoices, scanned receipts, or hand-written bills. We&apos;ll extract the details into a draft.
-            </p>
-
-            <button className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-6 py-3 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm">
-              <UploadCloud className="w-5 h-5" /> Browse Files
+      {preview && (
+        <section className="space-y-4 rounded-2xl border border-white/10 bg-[#0A0A0A] p-5 sm:p-8" aria-labelledby="receipt-preview">
+          <h2 id="receipt-preview" className="font-heading text-lg font-semibold text-white">Receipt preview</h2>
+          <dl className="grid gap-3 text-sm text-zinc-300 sm:grid-cols-3">
+            <div><dt className="text-zinc-400">Vendor</dt><dd>{preview.receipt.vendorName ?? 'Needs review'}</dd></div>
+            <div><dt className="text-zinc-400">Invoice number</dt><dd>{preview.receipt.number ?? 'Needs review'}</dd></div>
+            <div><dt className="text-zinc-400">Date</dt><dd>{preview.receipt.date ?? 'Needs review'}</dd></div>
+          </dl>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-zinc-200">
+              <thead><tr className="border-b border-white/10 text-zinc-400"><th scope="col" className="p-2">Item</th><th scope="col" className="p-2">Quantity</th><th scope="col" className="p-2">Unit rate</th><th scope="col" className="p-2">GST</th></tr></thead>
+              <tbody>{preview.receipt.items.map((item, index) => <tr key={index} className="border-b border-white/10">
+                <td className="p-2">{item.name}</td><td className="p-2">{item.quantity}</td><td className="p-2">₹{item.rate.toFixed(2)}</td>
+                <td className="p-2">{item.taxRate === undefined ? 'Needs review' : `${item.taxRate}%`}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <p className="text-sm text-zinc-400">Check missing values in the bill editor. Saving this draft leaves stock and accounts untouched until you post the bill.</p>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={saveDraft} disabled={Boolean(processing)} className="rounded-xl bg-brand-primary px-4 py-2 font-semibold text-black disabled:opacity-50">
+              {processing === 'save' ? 'Saving draft…' : 'Save draft and continue'}
             </button>
-            <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-zinc-500 mt-4">Under 3 MB</p>
+            <button type="button" onClick={() => { setPreview(undefined); setFilename(''); setError(''); }} disabled={Boolean(processing)}
+              className="rounded-xl border border-white/10 px-4 py-2 text-zinc-200 disabled:opacity-50">Discard preview</button>
           </div>
-        ) : (
-          <div className="border border-white/[0.04] rounded-2xl p-12 flex flex-col items-center justify-center text-center bg-white/[0.02]">
-            {filePreview && fileType === 'image' && (
-              <div className="mb-8 relative w-48 h-48 rounded-xl overflow-hidden border border-white/10 opacity-50">
-                <img src={filePreview} alt="Preview" className="w-full h-full object-cover grayscale" />
-              </div>
-            )}
-            
-            {(fileType === 'pdf' || fileType === 'csv') && (
-              <div className="mb-8 w-24 h-24 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500">
-                <FileText className="w-10 h-10" />
-              </div>
-            )}
-
-            <Loader2 className="w-10 h-10 text-brand-primary animate-spin mb-4" />
-            <h3 className="text-xl font-bold text-white mb-2 font-heading animate-pulse">Analyzing Document</h3>
-            <p className="text-zinc-400 font-medium">Extracting line items, vendor details, and taxes...</p>
-          </div>
-        )}
-      </div>
-      
-      {/* Education block */}
-      <div className="bg-brand-primary/5 border border-brand-primary/20 rounded-2xl p-6 flex gap-4">
-        <div className="w-10 h-10 rounded-xl bg-brand-primary/10 flex items-center justify-center text-brand-primary flex-shrink-0">
-           <Zap className="w-5 h-5 fill-current" />
-        </div>
-        <div>
-          <h4 className="text-brand-primary font-bold mb-1">How it works</h4>
-          <p className="text-zinc-300 text-sm leading-relaxed">
-            Our AI (powered by NVIDIA AI) reads the text from your uploaded document. It identifies the vendor name, invoice date, number, and breaks down the line items. 
-            <strong> The AI will create a &apos;Draft&apos; invoice.</strong> It will not update your stock or accounting books until you manually review and save the draft.
-          </p>
-        </div>
-      </div>
+        </section>
+      )}
     </div>
   );
 }

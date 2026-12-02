@@ -87,19 +87,7 @@ ${JSON.stringify(context ?? {})}`
 
     const payload = nvidiaChatPayload(messages);
 
-    const response = await requestNvidia(apiKey, payload);
-
-    if (!response.ok) {
-      console.warn('Tax assistant provider returned', response.status);
-      return NextResponse.json({ error: 'Tax Assistant could not generate a response.' }, { status: 502 });
-    }
-
-    const data = await response.json();
-    const replyText =
-      stripModelThinking(data.choices?.[0]?.message?.content || '') ||
-      "Sorry, I couldn't process your tax data right now.";
-
-    return NextResponse.json({ reply: replyText });
+    return NextResponse.json({ reply: await requestNvidia(apiKey, payload) });
   } catch (error) {
     if (error instanceof AiRequestError) return error.toResponse();
     console.error("Tax Assistant API Error:", error);

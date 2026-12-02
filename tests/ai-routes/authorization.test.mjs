@@ -6,6 +6,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { assertFails, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { jsPDF } from 'jspdf';
+import Tesseract from 'tesseract.js';
 
 const projectId = 'demo-udyammitra-ai-test';
 assert.match(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
@@ -35,6 +36,29 @@ const { workspaceRevision } = await import('../../lib/workspace/revision.ts');
 const originalFetch = globalThis.fetch;
 const calls = [];
 let providerStatus;
+let providerOverride;
+let localOcrText;
+let workersTerminated;
+const originalCreateWorker = Tesseract.createWorker;
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARzQklUCAgICHwIZIgAAAALSURBVAiZY2AAAgAABQABYlUyiAAAAABJRU5ErkJggg==';
+const receipt = { vendorName: 'Synthetic Supplier', date: '2026-01-02', number: 'QA-20',
+  items: [{ name: 'Clips', quantity: 2, rate: 25, taxRate: 18 }] };
+const catalogItem = { name: 'Synthetic Clips', type: 'product', purchasePrice: 25, openingStock: 7, unit: 'PCS' };
+
+function fulfill(payload) {
+  const prompt = payload.messages[0].content;
+  if (prompt.includes('purchase invoice or receipt')) return receipt;
+  if (prompt.includes('inventory item details')) return prompt.includes('{"items":') ? { items: [catalogItem] } : catalogItem;
+  if (prompt.includes('financial context extraction')) return { amount: 200, type: 'expense' };
+  if (prompt.includes('advanced financial intelligence')) {
+    return { breakdown: { growth: 200 }, patterns: [], observations: [], recommendations: [], health_score: 72, summary: 'Stub provider reply' };
+  }
+  return 'Stub provider reply';
+}
+
+function completion(content, finish_reason = 'stop') {
+  return Response.json({ choices: [{ finish_reason, message: { content } }] }, { status: providerStatus });
+}
 const app = initializeApp({ projectId }, 'ai-test-fixtures');
 const db = getFirestore(app);
 const workspace = db.collection('businesses').doc('workspace-a');
@@ -54,14 +78,21 @@ const inputs = {
 };
 
 before(async () => {
+  Tesseract.createWorker = async () => ({
+    recognize: async () => ({ data: { text: localOcrText } }),
+    terminate: async () => { workersTerminated++; },
+  });
   globalThis.fetch = async (url, init) => {
     if (String(url) !== 'https://integrate.api.nvidia.com/v1/chat/completions') return originalFetch(url, init);
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer stub-provider-key');
     assert.ok(init.signal);
-    calls.push(JSON.parse(init.body));
-    return Response.json({ choices: [{ message: { content: '{"summary":"Stub provider reply"}' } }] }, {
-      status: providerStatus,
-    });
+    const payload = JSON.parse(init.body);
+    calls.push(payload);
+    assert.equal(payload.stream, false);
+    assert.equal(payload.chat_template_kwargs.enable_thinking, false);
+    if (providerOverride) return providerOverride(payload);
+    const response = fulfill(payload);
+    return completion(typeof response === 'string' ? response : JSON.stringify(response));
   };
   await workspace.set({ ownerId: 'owner' });
   await db.collection('businesses').doc('workspace-b').set({ ownerId: 'owner' });
@@ -86,11 +117,15 @@ before(async () => {
 beforeEach(async () => {
   calls.length = 0;
   providerStatus = 200;
+  providerOverride = undefined;
+  localOcrText = '';
+  workersTerminated = 0;
   await Promise.all(Object.keys(accounts).map((uid) => db.collection('_aiRequestLimits').doc(uid).delete()));
 });
 
 after(async () => {
   globalThis.fetch = originalFetch;
+  Tesseract.createWorker = originalCreateWorker;
   resolver.deregister();
   await Promise.all([deleteApp(app), deleteApp(getFirebaseAdmin())]);
 });
@@ -164,9 +199,8 @@ test('synthetic PDF and image scans stay within document and input limits', asyn
   assert.match(calls[0].messages[1].content, /Synthetic purchase invoice/);
   for (let page = 0; page < 15; page++) pdf.addPage();
   assert.equal((await post('vision', 'owner', { fileBase64: file() })).status, 413);
-  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
   assert.equal((await post('vision', 'owner', { fileBase64: undefined, imageBase64: png })).status, 200);
-  assert.equal(calls[1].messages[0].content[1].image_url.url, png);
+  assert.equal(calls[1].messages[1].content[1].image_url.url, png);
   assert.equal(calls.length, 2);
 });
 
@@ -196,7 +230,82 @@ test('provider failures return controlled errors and preserve the chat fallback'
   assert.equal((await post('vision', 'owner')).status, 502);
   const chat = await post('chat', 'owner');
   assert.equal(chat.status, 200);
-  assert.match((await chat.json()).reply, /I'm here to help/);
+  assert.match((await chat.json()).reply, /Local business questions are still available/);
+});
+
+test('structured routes reject malformed, truncated, or incompatible responses and allow fenced JSON', async () => {
+  providerOverride = () => completion('{');
+  assert.equal((await post('extract', 'owner')).status, 502);
+  providerOverride = () => completion(JSON.stringify({ amount: 500, type: 'unknown' }));
+  assert.equal((await post('extract', 'owner')).status, 502);
+  providerOverride = () => completion('{"summary":"text only"}');
+  assert.equal((await post('insights', 'owner')).status, 502);
+  providerOverride = () => completion(JSON.stringify({ items: [{ name: 'Clips', quantity: -2, rate: 5 }] }));
+  assert.equal((await post('vision', 'owner')).status, 502);
+  providerOverride = () => completion('{"amount":25,"type":"income"}', 'length');
+  assert.equal((await post('extract', 'owner')).status, 502);
+  providerOverride = () => completion('\x60\x60\x60json\n'+JSON.stringify(receipt)+'\n\x60\x60\x60');
+  const result = await post('vision', 'owner');
+  assert.equal(result.status, 200);
+  assert.deepEqual((await result.json()).result, receipt);
+});
+
+test('image-only PDF pages are rendered for vision and mixed PDFs keep their existing text', async () => {
+  const pdf = new jsPDF();
+  pdf.text('SYNTHETIC supplier and line items', 10, 20);
+  pdf.addPage();
+  pdf.addImage(png, 'PNG', 10, 20, 15, 15);
+  const fileBase64 = 'data:application/pdf;base64,'+Buffer.from(pdf.output('arraybuffer')).toString('base64');
+  const response = await post('vision', 'owner', { fileBase64 });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).result, receipt);
+  const contents = calls[0].messages[1].content;
+  assert.match(contents[0].text, /SYNTHETIC supplier/);
+  assert.equal(contents[1].text, 'Page 2');
+  assert.match(contents[2].image_url.url, /^data:image\/png;base64,/);
+  assert.equal(contents.length, 3);
+});
+
+test('invalid vision output falls back to OCR and never returns an empty preview', async () => {
+  providerOverride = payload => typeof payload.messages[1].content === 'string'
+    ? completion(JSON.stringify(receipt)) : completion('{}');
+  localOcrText = 'Synthetic Supplier, Clips, 2 x 25, 18% GST';
+  const success = await post('vision', 'owner', { fileBase64: png });
+  assert.equal(success.status, 200);
+  assert.deepEqual((await success.json()).result, receipt);
+  assert.match(calls[1].messages[1].content, /Synthetic Supplier/);
+  assert.equal(workersTerminated, 1);
+  localOcrText = '';
+  const unreadable = await post('vision', 'owner', { fileBase64: png });
+  assert.equal(unreadable.status, 422);
+  assert.match((await unreadable.json()).error, /Could not read text/);
+  assert.equal(workersTerminated, 2);
+  assert.equal(calls.length, 3);
+});
+
+test('unreadable files fail before reaching the provider', async () => {
+  const data = (mime, value) => `data:${mime};base64,${Buffer.from(value).toString('base64')}`;
+  for (const fileBase64 of [data('application/pdf', 'invalid PDF'), data('image/png', 'invalid image'),
+    data('text/csv', '  '), data('text/csv', Buffer.from([255, 0]))]) {
+    const response = await post('vision', 'owner', { fileBase64 });
+    assert.equal(response.status, 422);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('a provider timeout preserves local chat and returns controlled failures without leaking input', async () => {
+  providerOverride = () => { throw new DOMException('secret provider request', 'TimeoutError'); };
+  for (const route of ['tax', 'extract', 'insights', 'vision']) {
+    const response = await post(route, 'owner');
+    assert.equal(response.status, 504, route);
+    const result = await response.json();
+    assert.match(result.error, /timed out/);
+    assert.doesNotMatch(result.error, /secret/);
+  }
+  assert.match((await (await post('chat', 'owner')).json()).reply, /Cloud AI is temporarily unavailable/);
+  const count = calls.length;
+  assert.equal((await post('chat', 'owner', { message: 'Who owes me money?' })).status, 200);
+  assert.equal(calls.length, count);
 });
 
 test('even the workspace owner cannot read or reset rate limits through Firestore clients', async () => {
