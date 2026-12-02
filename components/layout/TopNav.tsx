@@ -2,93 +2,57 @@
 
 import { Bell, Search, Plus, Menu, LogOut } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { NotificationTray } from '@/components/ui/NotificationTray';
 import { GlobalSearchModal } from '@/components/ui/GlobalSearchModal';
 import { useAuth } from '@/hooks/useAuth';
+import { workspaceCreateAction } from '@/lib/workspace/navigation';
 
-interface TopNavProps {
-  onMenuClick: () => void;
-}
+export function TopNav({ onMenuClick, menuOpen }: { onMenuClick: () => void; menuOpen: boolean }) {
+  const { checkPermission, logout } = useAuth();
+  const action = workspaceCreateAction(checkPermission);
+  const [panel, setPanel] = useState<'search' | 'notifications'>();
+  const unreadCount = useNotificationStore(state => state.notifications.filter(notification => !notification.isRead).length);
 
-export function TopNav({ onMenuClick }: TopNavProps) {
-  const pathname = usePathname();
-  const { logout } = useAuth();
-  
-  const [isTrayOpen, setIsTrayOpen] = useState(false);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const { notifications } = useNotificationStore();
-  const unreadCount = notifications.filter(n => !n.isRead).length;
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k' || event.repeat || event.isComposing) return;
+      event.preventDefault();
+      setPanel(current => current === 'search' ? undefined : 'search');
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
 
   return (
-    <header className="flex h-16 lg:h-20 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#111310]/95 backdrop-blur-xl px-4 lg:px-8 relative z-30">
-
-      {/* Left side: Hamburger (Mobile) + Search Bar */}
-      <div className="flex items-center gap-3 flex-1 max-w-xl">
-        <button
-          onClick={onMenuClick}
-          className="p-2 -ml-2 text-[#9A9C97] hover:text-white hover:bg-white/5 lg:hidden transition-colors rounded-full flex-shrink-0"
-          title="Open Menu"
-        >
-          <Menu className="h-5 w-5 sm:h-6 sm:w-6" />
+    <header className="relative z-30 flex h-16 shrink-0 items-center gap-3 border-b border-white/10 bg-[#111310] px-3 sm:px-4 lg:h-20 lg:px-8">
+      <button type="button" onClick={onMenuClick} aria-label="Open workspace menu" aria-expanded={menuOpen}
+        aria-controls="workspace-drawer" className="shrink-0 rounded-full p-2 text-zinc-300 hover:bg-white/10 lg:hidden">
+        <Menu className="h-5 w-5" />
+      </button>
+      <button type="button" onClick={() => setPanel('search')} aria-haspopup="dialog" aria-label="Search workspace" aria-keyshortcuts="Control+K Meta+K"
+        className="flex min-w-0 max-w-xl flex-1 items-center gap-2 rounded-full border border-white/10 bg-[#2A2D28]/60 px-3 py-2 text-left text-sm text-zinc-300 hover:border-emerald-400/50">
+        <Search className="h-4 w-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">Search workspace</span>
+        <kbd aria-hidden="true" className="hidden rounded border border-white/10 px-1.5 text-xs lg:inline">Ctrl / ⌘ K</kbd>
+      </button>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <button type="button" onClick={() => setPanel('notifications')} aria-haspopup="dialog"
+          aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+          className="relative rounded-full p-2 text-zinc-300 hover:bg-white/10 hover:text-white">
+          <Bell className="h-5 w-5" />
+          {unreadCount > 0 && <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" />}
         </button>
-
-        {/* Search Field Trigger */}
-        <div 
-          onClick={() => setIsSearchOpen(true)}
-          className="relative group flex-1 cursor-pointer"
-        >
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#9A9C97] group-hover:text-[#54D68C] transition-colors" />
-          <input
-            type="text"
-            readOnly
-            placeholder="Search invoice, customer, or item (Cmd + K)..."
-            className="w-full bg-[#2A2D28]/60 border border-white/[0.08] rounded-full py-2 pl-10 pr-4 text-xs sm:text-sm text-[#EAEAE6] placeholder:text-[#9A9C97] cursor-pointer hover:border-[#54D68C]/50 transition-all font-medium"
-          />
-        </div>
-      </div>
-
-      <GlobalSearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
-
-      {/* Right side: Mobile Logout Button | Desktop Actions */}
-      <div className="flex items-center gap-3 sm:gap-4 relative ml-3">
-        {/* Mobile View: Clean Logout Button */}
-        <button
-          onClick={logout}
-          className="flex sm:hidden items-center gap-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 px-3 py-1.5 rounded-full text-xs font-bold transition-all active:scale-[0.98] flex-shrink-0"
-          title="Logout"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Logout</span>
+        {action && <Link href={action.href} className="hidden items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-black sm:flex">
+          <Plus className="h-4 w-4" />{action.label}
+        </Link>}
+        <button type="button" aria-label="Log out" onClick={logout} className="rounded-full p-2 text-zinc-300 hover:bg-white/10 sm:hidden">
+          <LogOut className="h-5 w-5" />
         </button>
-
-        {/* Desktop View: Notifications & New Invoice CTA */}
-        <div className="hidden sm:flex items-center gap-4">
-          <button 
-            onClick={() => setIsTrayOpen(!isTrayOpen)}
-            className="p-2 text-[#9A9C97] hover:text-white hover:bg-white/5 rounded-full transition-colors relative"
-            title="Notifications"
-          >
-            <Bell className="h-5 w-5" />
-            {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 flex h-2 w-2 items-center justify-center rounded-full bg-rose-500"></span>
-            )}
-          </button>
-          
-          <NotificationTray isOpen={isTrayOpen} onClose={() => setIsTrayOpen(false)} />
-
-          <Link
-            href="/sales/new"
-            className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-heading font-bold py-2 px-4 rounded-xl transition-all shadow-sm active:scale-[0.98] text-sm"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>New Invoice</span>
-          </Link>
-        </div>
       </div>
+      {panel === 'search' && <GlobalSearchModal onClose={() => setPanel(undefined)} />}
+      {panel === 'notifications' && <NotificationTray onClose={() => setPanel(undefined)} />}
     </header>
   );
 }
-

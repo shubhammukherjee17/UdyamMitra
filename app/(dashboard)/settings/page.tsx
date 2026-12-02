@@ -271,10 +271,12 @@ export default function SettingsPage() {
               );
 
               return (
-                <div
+                <button
+                  type="button"
                   key={b.id}
+                  aria-pressed={isCurrent}
                   onClick={() => !isCurrent && updateCurrentBusiness(b.id)}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between text-left ${
                     isCurrent
                       ? 'bg-[#54D68C]/10 border-[#54D68C]/40 shadow-sm'
                       : 'bg-white/[0.02] border-white/[0.06] hover:border-white/20 hover:bg-white/[0.04]'
@@ -297,7 +299,7 @@ export default function SettingsPage() {
                       </span>
                     )}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

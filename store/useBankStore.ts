@@ -1,92 +1,82 @@
 import { create } from 'zustand';
-import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
+import { collection, deleteDoc, doc, getDocsFromServer, runTransaction } from 'firebase/firestore';
+import { db } from '@/lib/firebase/config';
+import { AccountChangeError, mergeAccountEdit, readAccount, validateAccount, type AccountFields, type BankAccount } from '@/lib/banking/accounts';
 import { workspaceRevision } from '@/lib/workspace/revision';
-
-export interface BankAccount {
-  id: string;
-  name: string;
-  type: 'bank' | 'cash';
-  accountNumber?: string;
-  ifscCode?: string;
-  openingBalance: number;
-  currentBalance: number;
-}
 
 interface BankState {
   accounts: BankAccount[];
   isLoading: boolean;
   accountsReady: boolean;
   businessId: string | null;
-  
   setBusinessId: (id: string | null) => void;
   fetchAccounts: () => Promise<void>;
-  
-  addAccount: (account: Omit<BankAccount, 'id' | 'currentBalance'>) => Promise<string>;
-  updateAccount: (id: string, updates: Partial<BankAccount>) => Promise<void>;
+  addAccount: (id: string, account: AccountFields) => Promise<void>;
+  updateAccount: (original: BankAccount, account: AccountFields) => Promise<void>;
   deleteAccount: (id: string) => Promise<void>;
 }
 
-export const useBankStore = create<BankState>((set, get) => ({
-  accounts: [],
-  isLoading: false,
-  accountsReady: false,
-  businessId: null,
+function bankAccounts(businessId: string) {
+  return collection(db, 'businesses', businessId, 'bank_accounts');
+}
 
-  setBusinessId: (id) => {
-    set({ businessId: id, accounts: [], isLoading: Boolean(id), accountsReady: false });
-    if (id) void get().fetchAccounts();
-  },
+export const useBankStore = create<BankState>((set, get) => {
+  let fetchVersion = 0;
 
-  fetchAccounts: async () => {
-    const isCurrent = workspaceRevision.capture();
-    const { businessId } = get();
-    if (!businessId) return;
-
-    set({ isLoading: true });
-    try {
-      const data = await getCollection<BankAccount>(`businesses/${businessId}/bank_accounts`);
-      if (isCurrent()) set({ accounts: data, isLoading: false, accountsReady: true });
-    } catch (error) {
-      if (!isCurrent()) return;
-      console.error("Error fetching bank accounts:", error);
-      set({ isLoading: false, accountsReady: false });
-    }
-  },
-
-  addAccount: async (data) => {
-    const isCurrent = workspaceRevision.capture();
-    const { businessId, accounts } = get();
-    if (!businessId) throw new Error("No business selected");
-    
-    const newData = { ...data, currentBalance: data.openingBalance };
-    const docId = await addDocument(`businesses/${businessId}/bank_accounts`, newData);
-    
-    const newAcct = { id: docId, ...newData } as BankAccount;
-    if (isCurrent()) set({ accounts: [...accounts, newAcct] });
-    return docId;
-  },
-
-  updateAccount: async (id, updates) => {
-    const isCurrent = workspaceRevision.capture();
-    const { businessId, accounts } = get();
-    if (!businessId) throw new Error("No business selected");
-
-    await updateDocument(`businesses/${businessId}/bank_accounts`, id, updates);
-    
-    if (isCurrent()) set({
-      accounts: accounts.map(a => a.id === id ? { ...a, ...updates } : a)
-    });
-  },
-
-  deleteAccount: async (id) => {
-    const isCurrent = workspaceRevision.capture();
-    const { businessId, accounts } = get();
-    if (!businessId) throw new Error("No business selected");
-
-    await deleteDocument(`businesses/${businessId}/bank_accounts`, id);
-    
-    if (isCurrent()) set({
-      accounts: accounts.filter(a => a.id !== id)
-    });
+  function activeWorkspace() {
+    const businessId = get().businessId;
+    if (!businessId) throw new Error('Open a workspace to manage accounts.');
+    const current = workspaceRevision.capture();
+    return { businessId, isCurrent: () => current() && get().businessId === businessId };
   }
-}));
+
+  return {
+    accounts: [], isLoading: false, accountsReady: false, businessId: null,
+    setBusinessId: (businessId) => {
+      fetchVersion++;
+      set({ businessId, accounts: [], isLoading: Boolean(businessId), accountsReady: false });
+      if (businessId) void get().fetchAccounts();
+    },
+    fetchAccounts: async () => {
+      if (!get().businessId) return;
+      const { businessId, isCurrent } = activeWorkspace();
+      const version = ++fetchVersion;
+      set({ isLoading: true });
+      try {
+        const result = await getDocsFromServer(bankAccounts(businessId));
+        const accounts = result.docs.map(entry => readAccount(entry.id, entry.data()));
+        if (isCurrent() && version === fetchVersion) set({ accounts, isLoading: false, accountsReady: true });
+      } catch {
+        if (isCurrent() && version === fetchVersion) set({ accounts: [], isLoading: false, accountsReady: false });
+      }
+    },
+    addAccount: async (id, input) => {
+      const account = validateAccount({ ...input, currentBalance: input.openingBalance });
+      const { businessId, isCurrent } = activeWorkspace();
+      const reference = doc(bankAccounts(businessId), id);
+      await runTransaction(db, async transaction => {
+        const existing = await transaction.get(reference);
+        if (!existing.exists()) transaction.set(reference, account);
+        else if ((Object.entries(account) as [keyof AccountFields, unknown][]).some(([field, value]) => existing.get(field) !== value)) {
+          throw new AccountChangeError('The saved account has changed. Return to Banking to review it.');
+        }
+      });
+      if (isCurrent()) await get().fetchAccounts();
+    },
+    updateAccount: async (original, input) => {
+      const { businessId, isCurrent } = activeWorkspace();
+      const reference = doc(bankAccounts(businessId), original.id);
+      await runTransaction(db, async transaction => {
+        const existing = await transaction.get(reference);
+        if (!existing.exists()) throw new AccountChangeError('This account has been deleted.');
+        transaction.update(reference, mergeAccountEdit(original, readAccount(reference.id, existing.data()), input));
+      });
+      if (isCurrent()) await get().fetchAccounts();
+    },
+    deleteAccount: async (id) => {
+      const { businessId, isCurrent } = activeWorkspace();
+      await deleteDoc(doc(bankAccounts(businessId), id));
+      if (isCurrent()) await get().fetchAccounts();
+    },
+  };
+});

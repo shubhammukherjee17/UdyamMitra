@@ -10,6 +10,7 @@ import { ModulePermissions } from '@/types';
 
 interface BottomNavProps {
   onMenuClick: () => void;
+  menuOpen: boolean;
 }
 
 const allBottomNavItems: { name: string; href: string; icon: typeof Home; module: keyof ModulePermissions | null }[] = [
@@ -19,7 +20,7 @@ const allBottomNavItems: { name: string; href: string; icon: typeof Home; module
   { name: 'Items', href: '/inventory', icon: Package, module: 'inventory' },
 ];
 
-export function BottomNav({ onMenuClick }: BottomNavProps) {
+export function BottomNav({ onMenuClick, menuOpen }: BottomNavProps) {
   const pathname = usePathname();
   const { checkPermission } = useAuth();
 
@@ -59,7 +60,7 @@ export function BottomNav({ onMenuClick }: BottomNavProps) {
         </motion.div>
 
         {/* Translucent Frosted Glass Capsule with Little Blur */}
-        <nav 
+        <nav aria-label="Mobile workspace navigation"
           className={cn(
             "pointer-events-auto relative p-1.5 rounded-[26px] sm:rounded-full",
             "bg-neutral-950/40 backdrop-blur-md backdrop-saturate-150",
@@ -84,13 +85,14 @@ export function BottomNav({ onMenuClick }: BottomNavProps) {
           />
 
           {bottomNavItems.map((item) => {
-            const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
+            const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href + '/'));
             const Icon = item.icon;
 
             return (
               <Link
                 key={item.name}
                 href={item.href}
+                aria-current={isActive ? 'page' : undefined}
                 className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-2 rounded-[20px] sm:rounded-full focus:outline-none"
               >
                 {/* Translucent Frosted Active Pill (Zero green, humanized subtle glow) */}
@@ -165,6 +167,8 @@ export function BottomNav({ onMenuClick }: BottomNavProps) {
           <motion.button
             whileTap={{ scale: 0.9 }}
             onClick={onMenuClick}
+            aria-expanded={menuOpen}
+            aria-controls="workspace-drawer"
             className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-2 rounded-[20px] sm:rounded-full text-neutral-400 hover:text-white transition-colors focus:outline-none"
           >
             <div className="relative z-10 flex flex-col items-center justify-center gap-1">

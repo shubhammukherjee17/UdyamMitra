@@ -4,7 +4,7 @@ import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export const metadata = {
   title: 'Security | UdyamMitra',
-  description: 'Enterprise Vault Security & End-to-End Encryption specifications.',
+  description: 'Learn how sign-in and workspace permissions protect access in UdyamMitra.',
 };
 
 export default function SecurityPage() {
@@ -20,25 +20,24 @@ export default function SecurityPage() {
       <main className="flex-1 flex flex-col items-center p-12 lg:p-24 relative overflow-hidden">
         <div className="max-w-4xl w-full relative z-10 text-center">
           <Shield className="w-16 h-16 text-emerald-400 mx-auto mb-6" />
-          <h1 className="text-4xl md:text-5xl font-extrabold mb-6">Enterprise-Grade Security</h1>
-          <p className="text-xl text-slate-400 mb-12">Built to meet top-tier financial compliance standards. Your data is always protected and secure.</p>
+          <h1 className="text-4xl md:text-5xl font-extrabold mb-6">Workspace security</h1>
           
           <div className="grid md:grid-cols-2 gap-6 text-left mb-12">
             <div className="bg-[#111] p-8 border border-white/10 rounded-3xl shadow-sm">
               <Lock className="w-8 h-8 text-white mb-4" />
-              <h3 className="text-xl font-bold mb-2">Industry-Standard Encryption</h3>
-              <p className="text-sm text-slate-400">All your financial data, including invoices and receipts, is encrypted both at rest and in transit using industry-standard protocols to ensure maximum security.</p>
+              <h3 className="text-xl font-bold mb-2">Account sign-in</h3>
+              <p className="text-sm text-slate-400">Firebase Authentication identifies the signed-in user. Firestore rules check access to workspace records.</p>
             </div>
             <div className="bg-[#111] p-8 border border-white/10 rounded-3xl shadow-sm">
               <FileKey className="w-8 h-8 text-white mb-4" />
               <h3 className="text-xl font-bold mb-2">Role-Based Access</h3>
-              <p className="text-sm text-slate-400">Business owners have full control over what their staff can see and do, ensuring sensitive financial information remains restricted to authorized personnel only.</p>
+              <p className="text-sm text-slate-400">Workspace owners can review team access and manage module permissions from Settings.</p>
             </div>
           </div>
 
           <div className="p-8 border border-zinc-800 bg-zinc-900/60 rounded-3xl text-left shadow-sm">
-             <h2 className="text-2xl font-bold text-white mb-4">Reliable Infrastructure</h2>
-             <p className="text-slate-300 leading-relaxed max-w-2xl">UdyamMitra is hosted on robust cloud infrastructure, ensuring 99.99% uptime. To comply with data residency requirements, all Indian user data is securely backed up and stored in servers located within India.</p>
+             <h2 className="text-2xl font-bold text-white mb-4">Security questions</h2>
+             <Link href="/help-center#contact-support" className="text-emerald-300 underline">Contact support</Link>
           </div>
         </div>
       </main>

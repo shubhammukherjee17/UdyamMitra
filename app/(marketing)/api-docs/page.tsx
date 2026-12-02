@@ -1,10 +1,10 @@
 import Link from 'next/link';
-import { ArrowLeft, Code, Database, Lock, Zap } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export const metadata = {
   title: 'API Documentation | UdyamMitra',
-  description: 'Build on top of UdyamMitra with our robust headless APIs.',
+  description: 'See the current options for exporting data from UdyamMitra.',
 };
 
 export default function ApiDocsPage() {
@@ -17,57 +17,13 @@ export default function ApiDocsPage() {
         </Link>
       </header>
       
-      <main className="flex-1 flex flex-col items-center p-12 lg:p-24 relative overflow-hidden">
-        <div className="max-w-4xl w-full relative z-10">
-          <div className="inline-block px-4 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-sm font-medium text-emerald-400 mb-6">REST API</div>
-          <h1 className="text-4xl md:text-5xl font-extrabold mb-6">Developer API Docs</h1>
-          <p className="text-xl text-slate-400 mb-12">Connect UdyamMitra with your existing software suite and build custom tools using our secure developer API.</p>
-          
-          <div className="bg-[#111] border border-white/10 rounded-3xl p-8 md:p-12 shadow-sm">
-            <h2 className="text-2xl font-bold text-white mb-6">Core Capabilities</h2>
-            
-            <div className="grid md:grid-cols-2 gap-6 mb-12">
-               <div className="p-6 rounded-2xl bg-[#18181b] border border-white/5">
-                 <Code className="text-emerald-400 w-6 h-6 mb-4" />
-                 <h3 className="font-bold mb-2">Invoice Generation</h3>
-                 <p className="text-sm text-slate-400">Automatically create invoices directly from your own billing or POS systems using our robust API endpoints.</p>
-               </div>
-               <div className="p-6 rounded-2xl bg-[#18181b] border border-white/5">
-                 <Database className="text-emerald-400 w-6 h-6 mb-4" />
-                 <h3 className="font-bold mb-2">Inventory Sync</h3>
-                 <p className="text-sm text-slate-400">Keep your stock numbers updated across all your platforms simultaneously by syncing directly with UdyamMitra.</p>
-               </div>
-               <div className="p-6 rounded-2xl bg-[#18181b] border border-white/5">
-                 <Lock className="text-emerald-400 w-6 h-6 mb-4" />
-                 <h3 className="font-bold mb-2">Secure Authentication</h3>
-                 <p className="text-sm text-slate-400">All API requests rely on standard, secure token-based authentication to ensure your business data is always safe.</p>
-               </div>
-               <div className="p-6 rounded-2xl bg-[#18181b] border border-white/5">
-                 <Zap className="text-emerald-400 w-6 h-6 mb-4" />
-                 <h3 className="font-bold mb-2">Comprehensive Data Access</h3>
-                 <p className="text-sm text-slate-400">Easily export or query your financial data for running deep custom reports outside of the UdyamMitra interface.</p>
-               </div>
-            </div>
-
-            <h2 className="text-2xl font-bold text-white mb-4">Authentication Example</h2>
-            <div className="bg-black p-4 rounded-xl border border-white/10 mb-8 font-mono text-sm text-emerald-400 overflow-x-auto">
-              curl -X GET &quot;https://api.udyammitra.com/v1/transactions&quot; \<br />
-              -H &quot;Authorization: Bearer YOUR_API_KEY&quot; \<br />
-              -H &quot;Content-Type: application/json&quot;
-            </div>
-
-            <p className="text-slate-400 leading-relaxed mb-6">
-              Our API is currently available exclusively for Enterprise customers. To get your access keys and official API documentation, please reach out to our enterprise support team.
-            </p>
-          </div>
-          
-          <div className="mt-12 text-center">
-            <Link 
-              href="/" 
-              className="inline-flex items-center gap-2 px-8 py-3 bg-emerald-500 text-zinc-950 rounded-xl font-bold hover:bg-emerald-400 transition-colors shadow-sm"
-            >
-              Return Home
-            </Link>
+      <main className="flex flex-1 justify-center px-5 py-12 sm:px-12">
+        <div className="w-full max-w-3xl space-y-4">
+          <h1 className="text-4xl font-extrabold">Developer access</h1>
+          <p className="text-zinc-400">A public developer API is not available. You can download reports from your workspace or submit an integration request.</p>
+          <div className="flex flex-wrap gap-4 text-emerald-300 underline">
+            <Link href="/reports">Open Reports</Link>
+            <Link href="/support">Request an integration</Link>
           </div>
         </div>
       </main>

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Play, ArrowRight, Activity, Check, CreditCard, ShieldCheck, FileText, Blocks, Zap, QrCode, X as XIcon, Sparkles } from 'lucide-react';
+import { Play, ArrowRight, Activity, Check, CreditCard, ShieldCheck, FileText, Blocks, Zap, X as XIcon } from 'lucide-react';
 import { LandingNavBar } from '@/components/layout/LandingNavBar';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import gsap from 'gsap';
@@ -10,7 +10,6 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from 'recharts';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
-import { QRCodeSVG } from 'qrcode.react';
 import { AnimatePresence } from 'framer-motion';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
@@ -121,7 +120,7 @@ export default function LandingPage() {
               </Link>
               {/* Secondary UI Kit Button */}
               <a href="#demo" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-zinc-900 border border-zinc-800 text-zinc-200 px-8 py-3.5 rounded-xl font-heading font-medium hover:bg-zinc-800 transition active:scale-[0.98] duration-200 shadow-sm">
-                <Play className="h-4 w-4 fill-zinc-400 text-zinc-400" /> Book a demo
+                <Play className="h-4 w-4 fill-zinc-400 text-zinc-400" /> View product demo
               </a>
             </motion.div>
           </div>
@@ -276,14 +275,14 @@ export default function LandingPage() {
         </section>
 
         {/* --- INTELLIGENCE SECTION --- */}
-        <section className="py-24 px-6 border-y border-white/[0.02] bg-[#0c0c0c]">
+        <section id="product" className="py-24 px-6 border-y border-white/[0.02] bg-[#0c0c0c]">
           <div className="max-w-5xl mx-auto flex flex-col md:flex-row gap-16 items-center">
             <div className="flex-1 gsap-reveal">
               <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">
                 Assisted by continuous intelligence.
               </h2>
               <p className="text-zinc-400 text-lg mb-8 font-light">
-                UdyamMitra reviews your ledgers and generates straightforward insights. It detects anomalies, sets up follow-ups, and prevents cash flow bottlenecks subtly in the background.
+                Review recorded ledgers, view cash-flow reports, and prepare customer follow-ups.
               </p>
 
               <div className="space-y-6">
@@ -292,8 +291,8 @@ export default function LandingPage() {
                     <Check className="w-3 h-3 text-brand-primary" />
                   </div>
                   <div>
-                    <h4 className="font-heading text-white text-base font-medium">Automated Reconciliation</h4>
-                    <p className="text-zinc-500 text-sm mt-1">Match bank statements against invoices automatically.</p>
+                    <h4 className="font-heading text-white text-base font-medium">Manual account balances</h4>
+                    <p className="text-zinc-500 text-sm mt-1">Track bank and cash balances in your workspace.</p>
                   </div>
                 </div>
                 <div className="flex gap-4 items-start">
@@ -301,8 +300,8 @@ export default function LandingPage() {
                     <Check className="w-3 h-3 text-brand-primary" />
                   </div>
                   <div>
-                    <h4 className="font-heading text-white text-base font-medium">Predictive Alerts</h4>
-                    <p className="text-zinc-500 text-sm mt-1">Get notified of potential shortfalls 30 days in advance.</p>
+                    <h4 className="font-heading text-white text-base font-medium">Receivables aging</h4>
+                    <p className="text-zinc-500 text-sm mt-1">Review how long customer balances have been outstanding.</p>
                   </div>
                 </div>
               </div>
@@ -316,7 +315,7 @@ export default function LandingPage() {
                 className="bg-brand-neutral border border-white/[0.05] rounded-2xl p-6 shadow-xl"
               >
                 <div className="font-mono text-sm font-medium text-zinc-400 mb-6 flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-brand-tertiary" /> Insight Report
+                  <Zap className="w-4 h-4 text-brand-tertiary" /> Sample insight report
                 </div>
                 <div className="space-y-3">
                   <div className="bg-[#1a1a1a] rounded-xl p-4 border border-white/[0.02]">
@@ -326,9 +325,7 @@ export default function LandingPage() {
                   <div className="bg-[#1a1a1a] border border-brand-primary/20 rounded-xl p-4 relative overflow-hidden">
                     <div className="absolute top-0 left-0 w-1 h-full bg-brand-primary"></div>
                     <p className="font-heading text-white text-sm font-medium">You have ₹1.2M in outstanding payments older than 30 days.</p>
-                    <button className="mt-4 text-xs font-heading font-medium bg-brand-primary text-black hover:bg-emerald-400 px-4 py-2 rounded-lg transition active:scale-95">
-                      Draft reminder emails
-                    </button>
+                    <Link href="/help-center" className="mt-4 inline-block text-xs font-medium text-emerald-300 underline">Find out how to review receivables</Link>
                   </div>
                 </div>
               </motion.div>
@@ -393,6 +390,8 @@ export default function LandingPage() {
             <Link href="/terms-of-service" className="hover:text-white transition-colors">Terms</Link>
             <Link href="/privacy-policy" className="hover:text-white transition-colors">Privacy</Link>
             <Link href="/security" className="hover:text-white transition-colors">Security</Link>
+            <Link href="/help-center" className="hover:text-white transition-colors">Help Center</Link>
+            <Link href="/integrations" className="hover:text-white transition-colors">Integrations</Link>
             <span className="text-[#9A9C97]/80">© 2026 UdyamMitra</span>
           </div>
         </div>
@@ -455,14 +454,11 @@ function FeatureCard({ feat }: { feat: Feature }) {
 function PricingSection() {
   const [isYearly, setIsYearly] = useState(true);
   const [checkoutPlan, setCheckoutPlan] = useState<{ name: string; price: number } | null>(null);
+  const [previewFinished, setPreviewFinished] = useState(false);
 
   const handleCheckout = (name: string, price: number) => {
+    setPreviewFinished(false);
     setCheckoutPlan({ name, price });
-  };
-
-  const simulatedPaymentComplete = () => {
-    alert(`Testing Mode: Successfully upgraded to ${checkoutPlan?.name}! In production, this would trigger after webhook confirmation.`);
-    setCheckoutPlan(null);
   };
 
   return (
@@ -476,6 +472,10 @@ function PricingSection() {
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="checkout-demo-title"
+              onKeyDown={event => { if (event.key === 'Escape') setCheckoutPlan(null); }}
               initial={{ y: 50, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 20, opacity: 0 }}
@@ -483,11 +483,13 @@ function PricingSection() {
             >
               <div className="p-6 border-b border-white/[0.05] flex justify-between items-center bg-[#0A0A0A]">
                 <div>
-                  <h3 className="text-xl font-heading font-bold text-white">Upgrade to {checkoutPlan.name}</h3>
-                  <p className="font-mono text-xs font-semibold text-zinc-500 mt-1 uppercase tracking-wider">{isYearly ? 'Yearly' : 'Monthly'} Subscription</p>
+                  <h3 id="checkout-demo-title" className="text-xl font-heading font-bold text-white">{checkoutPlan.name} checkout demo</h3>
+                  <p className="font-mono text-xs font-semibold text-zinc-500 mt-1 uppercase tracking-wider">{isYearly ? 'Yearly' : 'Monthly'} price preview</p>
                 </div>
                 <button
                   onClick={() => setCheckoutPlan(null)}
+                  aria-label="Close checkout demo"
+                  autoFocus
                   className="p-2 text-zinc-500 hover:text-white hover:bg-white/5 rounded-full transition-colors"
                 >
                   <XIcon className="w-5 h-5" />
@@ -495,18 +497,9 @@ function PricingSection() {
               </div>
               <div className="p-8 flex flex-col items-center text-center">
                 <div className="bg-brand-primary/10 text-brand-primary p-3 rounded-xl border border-brand-primary/20 mb-6">
-                  <QrCode className="w-8 h-8" />
+                  <CreditCard className="w-8 h-8" />
                 </div>
-                <h4 className="font-heading text-base font-semibold text-white mb-2">Scan to start your subscription</h4>
-                <p className="text-sm font-medium text-zinc-400 mb-6">Complete your seamless, zero-fee UPI payment directly to UdyamMitra Technologies.</p>
-                <div className="bg-white p-4 rounded-xl shadow-lg mb-6 inline-block border border-zinc-200">
-                  <QRCodeSVG
-                    value={`upi://pay?pa=7067294951@ptsbi&pn=UdyamMitra%20Pro&am=${checkoutPlan.price}.00&cu=INR&tn=${encodeURIComponent(`UdyamMitra ${checkoutPlan.name} Sub`)}`}
-                    size={200}
-                    level="H"
-                    includeMargin={false}
-                  />
-                </div>
+                <p className="mb-6 text-sm text-zinc-300">Simulated checkout. No money is collected and your subscription stays the same.</p>
                 <div className="flex items-center justify-center gap-2 mb-8 text-white">
                   <span className="font-heading text-4xl font-bold tracking-tight">
                     <AnimatedNumber value={checkoutPlan.price} format="currency" />
@@ -514,11 +507,13 @@ function PricingSection() {
                   <span className="font-mono text-sm font-bold text-zinc-500 uppercase tracking-widest mt-2">.00</span>
                 </div>
                 <button
-                  onClick={simulatedPaymentComplete}
-                  className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-heading font-semibold text-base tracking-wide hover:bg-emerald-400 shadow-sm transition active:scale-[0.98]"
+                  onClick={() => setPreviewFinished(true)}
+                  disabled={previewFinished}
+                  className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-heading font-semibold text-base tracking-wide hover:bg-emerald-400 shadow-sm transition active:scale-[0.98] disabled:opacity-50"
                 >
-                  I have paid (Simulator)
+                  Run demo checkout
                 </button>
+                {previewFinished && <p role="status" className="mt-3 text-sm text-emerald-300">Checkout demo complete.</p>}
                 <button
                   onClick={() => setCheckoutPlan(null)}
                   className="w-full mt-3 py-3 rounded-xl border border-transparent text-zinc-400 font-medium text-sm hover:text-white transition"
@@ -534,7 +529,7 @@ function PricingSection() {
       <div className="max-w-5xl mx-auto flex flex-col items-center">
         <div className="text-center mb-16 gsap-reveal">
           <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">Simple, predictable pricing.</h2>
-          <p className="text-zinc-400 text-lg max-w-2xl mx-auto mb-10">Choose the plan that fits your business scale. No hidden fees.</p>
+          <p className="text-zinc-400 text-lg max-w-2xl mx-auto mb-10">Preview example plans and prices. Paid subscriptions are not available through this page.</p>
 
           <div className="inline-flex items-center bg-[#111] p-1.5 rounded-full border border-white/[0.05] shadow-inner relative z-0">
             <button
@@ -576,7 +571,7 @@ function PricingSection() {
             <div className="space-y-4 flex-1 mb-10">
               <div className="flex items-start gap-3 text-sm">
                 <Check className="w-4 h-4 shrink-0 text-brand-primary mt-0.5" />
-                <span className="text-zinc-200">GST Invoicing & Filing</span>
+                <span className="text-zinc-200">Invoicing and GST draft reviews</span>
               </div>
               <div className="flex items-start gap-3 text-sm">
                 <Check className="w-4 h-4 shrink-0 text-brand-primary mt-0.5" />
@@ -593,7 +588,7 @@ function PricingSection() {
             </div>
 
             <button onClick={() => handleCheckout('Starter', isYearly ? 899 : 149)} className="w-full py-3.5 rounded-xl border border-white/10 text-white font-heading font-semibold hover:bg-white/5 transition text-center inline-block">
-              Get Started
+              Preview Starter checkout
             </button>
           </div>
 
@@ -619,7 +614,7 @@ function PricingSection() {
             <p className="text-sm text-zinc-400 mb-8 h-10">Scaling businesses needing speed</p>
 
             <div className="space-y-4 flex-1 mb-10">
-              {['Everything in Starter', 'Unlimited Transactions', 'Full AI Assistant Access', 'Multi-GSTIN Support', 'Automated Reconciliation'].map((feat, i) => (
+              {['Invoicing and stock management', 'AI Assistant', 'Financial reports', 'Workspace permissions'].map((feat, i) => (
                 <div key={i} className="flex items-start gap-3 text-sm">
                   <Check className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
                   <span className="text-zinc-200">{feat}</span>
@@ -628,7 +623,7 @@ function PricingSection() {
             </div>
 
             <button onClick={() => handleCheckout('Professional', isYearly ? 1099 : 299)} className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-heading font-semibold hover:bg-emerald-400 shadow-sm transition text-center inline-block">
-              Go Professional
+              Preview Professional checkout
             </button>
           </div>
 
@@ -640,18 +635,10 @@ function PricingSection() {
             </div>
             <p className="text-sm text-zinc-400 mb-8 h-10">For large organizations & franchises</p>
 
-            <div className="space-y-4 flex-1 mb-10">
-              {['Everything in Pro', 'Dedicated Account Manager', 'Custom API Integrations', 'On-premise Deployment'].map((feat, i) => (
-                <div key={i} className="flex items-start gap-3 text-sm">
-                  <Check className="w-4 h-4 shrink-0 text-brand-primary mt-0.5" />
-                  <span className="text-zinc-200">{feat}</span>
-                </div>
-              ))}
-            </div>
-
-            <button className="w-full py-3.5 rounded-xl border border-white/10 text-white font-heading font-semibold hover:bg-white/5 transition text-center inline-block">
-              Contact Sales
-            </button>
+            <p className="mb-10 flex-1 text-sm text-zinc-400">Use Support to tell us about your workspace needs.</p>
+            <Link href="/support" className="w-full py-3.5 rounded-xl border border-white/10 text-white font-heading font-semibold hover:bg-white/5 transition text-center inline-block">
+              Open Support
+            </Link>
           </div>
         </div>
       </div>

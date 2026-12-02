@@ -1,186 +1,125 @@
 'use client';
 
-import { useState } from 'react';
-import { HelpCircle, Mail, PhoneCall, MessageSquare, Send, CheckCircle2, ChevronDown, Headset } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { Headset, Send } from 'lucide-react';
+import { HelpTopics } from '@/components/support/HelpTopics';
+import { useAuth } from '@/hooks/useAuth';
+import {
+  maxTicketMessageLength, recentSupportTickets, submitSupportTicket, ticketCategories, ticketInput,
+  type SupportTicket,
+} from '@/lib/support/tickets';
+import { workspaceRevision } from '@/lib/workspace/revision';
+
+const inputClass = 'w-full rounded-xl border border-white/15 bg-[#111] px-4 py-3 text-white [color-scheme:dark]';
+const cardClass = 'space-y-4 rounded-2xl border border-white/10 bg-[#0A0A0A] p-5 sm:p-6';
 
 export default function SupportPage() {
-  const [subject, setSubject] = useState('');
+  const { user, businessId } = useAuth();
+  const userId = user?.uid;
+  const [category, setCategory] = useState('');
   const [message, setMessage] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
-  const [activeFaq, setActiveFaq] = useState<number | null>(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const listKey = JSON.stringify([businessId, userId, reload]);
+  const [history, setHistory] = useState<{ key: string; tickets?: SupportTicket[] }>();
+  const pending = useRef<{ key: string; id: string } | null>(null);
+  const busy = useRef(false);
+  const result = history?.key === listKey ? history : undefined;
 
-  const faqs = [
-    {
-      q: 'How do I add multiple bank accounts for Net Liquidity?',
-      a: 'Currently, the system sums all active accounts within your chosen Business Vault. You can manage them by navigating to the Settings panel and adding your financial institution connections or manual ledgers.'
-    },
-    {
-      q: 'Will my data be lost if I refresh the page?',
-      a: 'No. UdyamMitra Pro uses highly resilient local syncing with Firebase. Your active Business Vault is preserved across hard reloads, immediately restoring your active context.'
-    },
-    {
-      q: 'How is the ITC Eligibility calculated on purchases?',
-      a: 'The GST Input Tax Credit is aggregated based on your submitted Purchase Invoices where the GST percentage is explicitly stated and marked as Eligible. It automatically offsets in your Tax AI reporting.'
-    },
-    {
-      q: 'Can I restrict staff access to specific reports?',
-      a: 'Yes. Enterprise Vault users with "Owner" roles can modify Staff permissions under Settings -> Roles, restricting views for sensitive metrics like Net Liquidity and Margin Calculators.'
+  useEffect(() => {
+    if (!businessId || !userId) return;
+    let current = true;
+    void recentSupportTickets(businessId, userId).then(
+      tickets => { if (current) setHistory({ key: listKey, tickets }); },
+      () => { if (current) setHistory({ key: listKey }); },
+    );
+    return () => { current = false; };
+  }, [businessId, userId, listKey]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!userId || !businessId || busy.current) return;
+    setError('');
+    setReceipt('');
+    try {
+      const input = ticketInput(category, message);
+      const key = JSON.stringify([businessId, userId, input]);
+      if (pending.current?.key !== key) pending.current = { key, id: crypto.randomUUID() };
+      const isCurrent = workspaceRevision.capture();
+      busy.current = true;
+      setSubmitting(true);
+      try {
+        const id = await submitSupportTicket(businessId, userId, pending.current.id, input);
+        if (isCurrent()) {
+          pending.current = null;
+          setReceipt(id);
+          setCategory('');
+          setMessage('');
+          setReload(value => value + 1);
+        }
+      } catch {
+        if (isCurrent()) setError('The ticket could not be saved. Your description is still here. Try again.');
+      } finally {
+        busy.current = false;
+        if (isCurrent()) setSubmitting(false);
+      }
+    } catch (validationError) {
+      setError(validationError instanceof Error ? validationError.message : 'Check the ticket details.');
     }
-  ];
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!subject || !message) return;
-    
-    setIsSubmitting(true);
-    // Simulate API call
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setIsSuccess(true);
-      setSubject('');
-      setMessage('');
-      
-      // Reset success message after 5 seconds
-      setTimeout(() => setIsSuccess(false), 5000);
-    }, 1500);
-  };
+  }
 
   return (
-    <div className="space-y-8 max-w-[1400px] mx-auto pb-12 w-full pt-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-heading font-semibold text-white tracking-tight flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-brand-primary/10 border border-brand-primary/20"><Headset className="w-8 h-8 text-brand-primary" /></div>
-            Enterprise Support
-          </h1>
-          <p className="text-[12px] font-mono tracking-widest uppercase font-semibold text-zinc-500 mt-3">Get priority assistance from the UdyamMitra Pro engineering team.</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column: Form & Direct Contact */}
-        <div className="lg:col-span-2 space-y-8">
-          
-          <div className="bg-[#0A0A0A] rounded-2xl p-8 border border-white/[0.04] shadow-sm relative overflow-hidden">
-            <h2 className="text-lg font-heading font-semibold text-white mb-6">Open a Support Ticket</h2>
-            
-            {isSuccess ? (
-              <div className="bg-brand-primary/5 border border-brand-primary/20 rounded-2xl p-8 flex flex-col items-center justify-center text-center animate-in fade-in zoom-in duration-300 shadow-sm">
-                <div className="w-16 h-16 rounded-full bg-brand-primary/10 flex items-center justify-center mb-4">
-                  <CheckCircle2 className="w-8 h-8 text-brand-primary" />
-                </div>
-                <h3 className="text-xl font-heading font-semibold text-white mb-2">Ticket Submitted Successfully</h3>
-                {/* eslint-disable-next-line react-hooks/purity */}
-                <p className="text-zinc-400 font-medium text-sm">Our enterprise support team will review your request and get back to you within 2 hours. Ticket ID: #KX-{Math.floor(Math.random() * 90000) + 10000}</p>
-                <button 
-                  onClick={() => setIsSuccess(false)}
-                  className="mt-6 text-[11px] font-mono tracking-[0.2em] uppercase text-brand-primary font-semibold hover:text-white transition-colors"
-                >
-                  Open another ticket
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="space-y-6">
-                <div>
-                  <label className="block text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase mb-2">Subject Context</label>
-                  <select 
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    className="w-full bg-white/[0.02] border border-white/[0.04] rounded-xl px-4 py-3 text-white font-medium focus:outline-none focus:border-brand-primary/30 focus:ring-1 focus:ring-brand-primary/30 appearance-none transition-all shadow-sm"
-                    required
-                  >
-                    <option value="" disabled className="bg-[#0A0A0A]">Select an issue category...</option>
-                    <option value="billing" className="bg-[#0A0A0A]">Billing & Subscriptions</option>
-                    <option value="data" className="bg-[#0A0A0A]">Data Synchronization Issue</option>
-                    <option value="feature" className="bg-[#0A0A0A]">Feature Request / Feedback</option>
-                    <option value="technical" className="bg-[#0A0A0A]">Technical Bug Report</option>
-                    <option value="other" className="bg-[#0A0A0A]">Other Inquiry</option>
-                  </select>
-                </div>
-                
-                <div>
-                  <label className="block text-[10px] font-mono tracking-[0.2em] font-semibold text-zinc-500 uppercase mb-2">Detailed Description</label>
-                  <textarea 
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    rows={5}
-                    placeholder="Please provide steps to reproduce, relevant invoice numbers, or expected outcomes..."
-                    className="w-full bg-white/[0.02] border border-white/[0.04] rounded-xl px-4 py-3 text-white font-medium placeholder:text-zinc-600 focus:outline-none focus:border-brand-primary/30 focus:ring-1 focus:ring-brand-primary/30 transition-all resize-none shadow-sm"
-                    required
-                  />
-                </div>
-
-                <div className="flex justify-end pt-2">
-                  <button 
-                    type="submit"
-                    disabled={isSubmitting || !subject || !message}
-                    className="flex items-center gap-2 bg-brand-primary text-black font-semibold px-8 py-3 rounded-xl hover:bg-brand-primary/90 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
-                  >
-                    {isSubmitting ? (
-                      <span className="animate-pulse">Submitting...</span>
-                    ) : (
-                      <>
-                        <Send className="w-4 h-4" strokeWidth={2} /> Dispatch Ticket
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <a href="mailto:support@udyammitra.com" className="bg-[#0A0A0A] border border-white/[0.04] rounded-2xl p-6 flex flex-col items-center justify-center text-center hover:bg-white/[0.02] transition-colors group shadow-sm">
-              <div className="w-12 h-12 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform shadow-sm">
-                <Mail className="w-5 h-5 text-blue-500" />
-              </div>
-              <h3 className="font-semibold text-white mb-1">Email Support</h3>
-              <p className="text-xs text-zinc-400 font-medium">support@udyammitra.com</p>
-            </a>
-            <div className="bg-[#0A0A0A] border border-white/[0.04] rounded-2xl p-6 flex flex-col items-center justify-center text-center hover:bg-white/[0.02] transition-colors group shadow-sm cursor-not-allowed opacity-80">
-              <div className="w-12 h-12 rounded-xl bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform shadow-sm">
-                <PhoneCall className="w-5 h-5 text-brand-primary" />
-              </div>
-              <h3 className="font-semibold text-white mb-1">Priority Hotline</h3>
-              <p className="text-xs text-zinc-400 font-medium mb-1">1-800-UDYAMMITRA</p>
-              <span className="text-[9px] text-brand-primary uppercase font-mono font-semibold tracking-widest bg-brand-primary/10 px-2 py-0.5 rounded border border-brand-primary/20">Available 24/7</span>
+    <div className="mx-auto max-w-[1400px] space-y-6 pb-12 pt-4">
+      <header>
+        <h1 className="flex items-center gap-3 font-heading text-3xl font-semibold text-white"><Headset className="h-8 w-8 text-brand-primary" /> Support</h1>
+        <p className="mt-2 text-sm text-zinc-400">Submit an issue and find your tickets for this workspace.</p>
+      </header>
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          <section className={cardClass} aria-labelledby="open-ticket">
+            <h2 id="open-ticket" className="font-heading text-lg font-semibold text-white">Open a support ticket</h2>
+            {receipt && <p role="status" className="break-all rounded-xl bg-emerald-500/10 p-3 text-sm text-emerald-200">Ticket saved. Reference <span className="font-mono">{receipt}</span></p>}
+            {error && <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <label htmlFor="ticket-category" className="block text-sm text-zinc-300">Category</label>
+              <select id="ticket-category" value={category} onChange={event => setCategory(event.target.value)} className={inputClass} required disabled={submitting}>
+                <option value="">Select a category</option>
+                {Object.entries(ticketCategories).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+              <label htmlFor="ticket-message" className="block text-sm text-zinc-300">Description</label>
+              <textarea id="ticket-message" value={message} onChange={event => setMessage(event.target.value)} className={inputClass} rows={5}
+                maxLength={maxTicketMessageLength} placeholder="Describe what happened and what you expected." required disabled={submitting} />
+              <button type="submit" disabled={!businessId || !userId || submitting || !category || !message.trim()}
+                className="flex items-center gap-2 rounded-xl bg-brand-primary px-5 py-3 text-sm font-semibold text-black disabled:opacity-50">
+                <Send className="h-4 w-4" />{submitting ? 'Saving ticket…' : 'Submit ticket'}
+              </button>
+            </form>
+          </section>
+          <section className={cardClass} aria-labelledby="recent-tickets">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="recent-tickets" className="font-heading text-lg font-semibold text-white">Your recent tickets</h2>
+              <button type="button" onClick={() => setReload(value => value + 1)} disabled={!result} className="text-sm text-emerald-300 underline disabled:opacity-50">Refresh tickets</button>
             </div>
-          </div>
+            {!result ? <p role="status" className="text-sm text-zinc-400">Loading tickets…</p> :
+              !result.tickets ? <p role="alert" className="text-sm text-red-200">Tickets could not be loaded. Refresh to try again.</p> :
+                result.tickets.length === 0 ? <p className="text-sm text-zinc-400">You haven’t submitted any tickets in this workspace.</p> :
+                  <ul className="space-y-2">{result.tickets.map(ticket => <li key={ticket.id}>
+                    <details className="rounded-xl border border-white/10 p-3 text-sm text-zinc-200">
+                      <summary className="cursor-pointer font-semibold">{ticketCategories[ticket.category]} · {ticket.status === 'resolved' ? 'Resolved' : 'Open'}</summary>
+                      <p className="mt-2 break-all text-xs text-zinc-400">Reference <span className="font-mono">{ticket.id}</span> · {ticket.createdAt.toDate().toLocaleString('en-IN')}</p>
+                      <p className="mt-2 whitespace-pre-wrap break-words">{ticket.message}</p>
+                    </details>
+                  </li>)}</ul>}
+          </section>
         </div>
-
-        {/* Right Column: FAQ */}
-        <div className="col-span-1">
-          <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] overflow-hidden shadow-sm sticky top-6">
-            <div className="px-6 py-5 border-b border-white/[0.04] flex items-center gap-3 bg-white/[0.02]">
-              <MessageSquare className="w-4 h-4 text-brand-primary" />
-              <h2 className="text-[11px] font-mono font-semibold text-white uppercase tracking-[0.2em]">Common Questions</h2>
-            </div>
-            <div className="divide-y divide-white/[0.04]">
-              {faqs.map((faq, idx) => (
-                <div key={idx} className="bg-transparent">
-                  <button 
-                    onClick={() => setActiveFaq(activeFaq === idx ? null : idx)}
-                    className="w-full text-left px-6 py-5 flex items-start justify-between hover:bg-white/[0.02] transition-colors group"
-                  >
-                    <span className="font-semibold text-[13px] text-zinc-200 pr-4 leading-relaxed group-hover:text-brand-primary transition-colors">{faq.q}</span>
-                    <ChevronDown className={`w-4 h-4 text-zinc-500 shrink-0 mt-0.5 transition-transform ${activeFaq === idx ? 'rotate-180' : ''}`} />
-                  </button>
-                  {activeFaq === idx && (
-                    <div className="px-6 pb-6 pt-1 animate-in slide-in-from-top-2 duration-200">
-                      <p className="text-[13px] text-zinc-400 font-medium leading-relaxed border-l-2 border-brand-primary/50 pl-4 py-1 bg-white/[0.02] rounded-r-xl pr-4">
-                        {faq.a}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
+        <aside className={cardClass}>
+          <h2 className="font-heading text-lg font-semibold text-white">Common questions</h2>
+          <HelpTopics />
+          <Link href="/help-center" className="inline-block text-sm text-emerald-300 underline">Open the Help Center</Link>
+        </aside>
       </div>
     </div>
   );

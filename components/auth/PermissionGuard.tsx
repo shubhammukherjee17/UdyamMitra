@@ -3,57 +3,21 @@
 import React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth, usePermission } from '@/hooks/useAuth';
-import { ModulePermissions } from '@/types';
+import type { ModulePermissions } from '@/types';
+import { workspaceRoutePermission } from '@/lib/workspace/navigation';
 import { ArrowLeft, Lock, Loader2 } from 'lucide-react';
 
 interface PermissionGuardProps {
   children: React.ReactNode;
 }
 
-// Mapping of route prefix to module permission requirement
-type RoutePermission = { module: keyof ModulePermissions; level: 'view' | 'edit' };
-const ROUTE_PERMISSION_MAP: (RoutePermission & { prefix: string })[] = [
-  { prefix: '/settings/team', module: 'settings', level: 'edit' }, // Owner/Admin team management only
-  { prefix: '/sales/new', module: 'sales', level: 'edit' },
-  { prefix: '/sales', module: 'sales', level: 'view' },
-  { prefix: '/purchases/new', module: 'purchases', level: 'edit' },
-  { prefix: '/purchases/import', module: 'purchases', level: 'edit' },
-  { prefix: '/purchases/orders/new', module: 'purchases', level: 'edit' },
-  { prefix: '/purchases', module: 'purchases', level: 'view' },
-  { prefix: '/inventory/new', module: 'inventory', level: 'edit' },
-  { prefix: '/inventory', module: 'inventory', level: 'view' },
-  { prefix: '/parties/new', module: 'parties', level: 'edit' },
-  { prefix: '/parties', module: 'parties', level: 'view' },
-  { prefix: '/expenses', module: 'expenses', level: 'view' },
-  { prefix: '/banking', module: 'banking', level: 'view' },
-  { prefix: '/clinic', module: 'clinic', level: 'view' },
-  { prefix: '/reports', module: 'reports', level: 'view' },
-  { prefix: '/tools', module: 'aiTools', level: 'view' }
-];
-
-function getRoutePermission(pathname: string): RoutePermission | undefined {
-  if (/^\/sales\/[^/]+\/payment\/new$/.test(pathname)) return { module: 'sales', level: 'edit' };
-  if (/^\/inventory\/[^/]+$/.test(pathname)) return { module: 'inventory', level: 'edit' };
-  return ROUTE_PERMISSION_MAP.find(
-    ({ prefix }) => pathname === prefix || pathname.startsWith(prefix + '/'),
-  );
-}
-
 export function PermissionGuard({ children }: PermissionGuardProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { loading, isOwner, activeBusinessRole, checkPermission } = useAuth();
+  const { loading, isClinic, canManageTeam, activeBusinessRole, checkPermission } = useAuth();
 
-  // Owners have unrestricted access to all routes
-  if (isOwner) {
-    return <>{children}</>;
-  }
-
-  const matchingRule = getRoutePermission(pathname);
-
-  if (!matchingRule) {
-    return <>{children}</>;
-  }
+  const matchingRule = workspaceRoutePermission(pathname);
+  if (!matchingRule) return <>{children}</>;
 
   if (loading) {
     return (
@@ -63,7 +27,9 @@ export function PermissionGuard({ children }: PermissionGuardProps) {
     );
   }
 
-  const hasAccess = checkPermission(matchingRule.module, matchingRule.level);
+  const hasAccess = (matchingRule.module !== 'clinic' || isClinic) &&
+    (!pathname.startsWith('/settings/team') || canManageTeam) &&
+    checkPermission(matchingRule.module, matchingRule.level);
 
   if (!hasAccess) {
     return (

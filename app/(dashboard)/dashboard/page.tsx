@@ -17,6 +17,7 @@ import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { isPostedTransaction, partyBalanceTotals } from '@/lib/parties/ledger';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useBankStore } from '@/store/useBankStore';
+import { manualAccountTotals } from '@/lib/banking/accounts';
 import { useOperationalCashFlow } from '@/hooks/useOperationalCashFlow';
 import { cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
 import { format, startOfMonth, endOfMonth, subDays, subMonths } from 'date-fns';
@@ -28,7 +29,7 @@ export default function DashboardPage() {
   const { parties, salesAvailable, purchasesAvailable } = usePartyBalances();
   const { transactions: records } = useTransactionStore();
   const transactions = useMemo(() => records.filter((row) => row.type !== 'purchase_invoice' || isPostedTransaction(row)), [records]);
-  const { accounts } = useBankStore();
+  const { accounts, accountsReady } = useBankStore();
   const { movements, visibility, loading: cashLoading } = useOperationalCashFlow();
 
   const [timeframe, setTimeframe] = useState<IncomeTimeframe>('this_month');
@@ -65,7 +66,7 @@ export default function DashboardPage() {
     const currentMonthOpt = monthOptions[selectedMonthOffset] || monthOptions[0];
 
     // 1. Net Working Capital (Available Cash/Bank + Receivables - Payables)
-    const totalBankCash = accounts.reduce((sum, a) => sum + a.currentBalance, 0);
+    const totalBankCash = manualAccountTotals(accounts).total;
     const { totalReceivables, totalPayables } = partyBalanceTotals(parties);
 
     const netWorkingCapital = totalBankCash + totalReceivables - totalPayables;
@@ -263,12 +264,12 @@ export default function DashboardPage() {
                 <span className="text-[9px] font-mono text-[#54D68C] bg-[#33D17A]/10 px-2 py-0.5 rounded border border-[#33D17A]/20">Cash + Receivables - Payables</span>
               </div>
               <h2 className="text-2xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white flex items-center tabular-nums overflow-hidden max-w-full truncate">
-                {salesAvailable && purchasesAvailable
+                {salesAvailable && purchasesAvailable && accountsReady
                   ? <><span>₹</span><NumberFlow value={netWorkingCapital} format={{ notation: 'standard', maximumFractionDigits: 2 }} /></>
                   : '—'}
               </h2>
               <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-[#9A9C97] pt-1">
-                <span>Liquid: <strong className="text-white">₹{totalBankCash.toFixed(2)}</strong></span>
+                <span>Liquid: <strong className="text-white">{accountsReady ? `₹${totalBankCash.toFixed(2)}` : '—'}</strong></span>
                 <span>Receivables: <strong className="text-[#54D68C]">{salesAvailable ? `₹${totalReceivables.toFixed(2)}` : '—'}</strong></span>
                 <span>Payables: <strong className="text-orange-400">{purchasesAvailable ? `₹${totalPayables.toFixed(2)}` : '—'}</strong></span>
               </div>

@@ -1,126 +1,50 @@
 'use client';
 
-import { useNotificationStore } from '@/store/useNotificationStore';
-import { Bell, CheckCircle2, AlertTriangle, Info, XCircle, Trash2, X } from 'lucide-react';
+import { Bell, CheckCircle2, AlertTriangle, Info, XCircle, X, Check, Trash2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
-import { useEffect, useRef } from 'react';
+import { useNotificationStore } from '@/store/useNotificationStore';
+import { WorkspaceDialog } from '@/components/ui/WorkspaceDialog';
+import { useSystemNotifications } from '@/hooks/useSystemNotifications';
 
-export function NotificationTray({ isOpen, onClose }: { isOpen: boolean, onClose: () => void }) {
+const icons = { success: CheckCircle2, error: XCircle, warning: AlertTriangle, info: Info };
+const colors = { success: 'text-emerald-400', error: 'text-red-400', warning: 'text-amber-400', info: 'text-sky-400' };
+const buttonClass = 'rounded-lg p-2 text-zinc-300 hover:bg-white/10 focus-visible:bg-white/10';
+
+export function NotificationTray({ onClose }: { onClose: () => void }) {
   const { notifications, markAsRead, markAllAsRead, clearAll, removeNotification } = useNotificationStore();
-  const trayRef = useRef<HTMLDivElement>(null);
-
-  // Handle clicking outside to close
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (trayRef.current && !trayRef.current.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
-  const unreadCount = notifications.filter(n => !n.isRead).length;
-
-  const getIcon = (type: string) => {
-    switch (type) {
-      case 'success': return <CheckCircle2 className="w-5 h-5 text-emerald-400" />;
-      case 'error': return <XCircle className="w-5 h-5 text-red-500" />;
-      case 'warning': return <AlertTriangle className="w-5 h-5 text-orange-500" />;
-      default: return <Info className="w-5 h-5 text-blue-500" />;
-    }
-  };
+  const unreadCount = notifications.filter(notification => !notification.isRead).length;
+  const { permission, requestPermission } = useSystemNotifications();
 
   return (
-    <div 
-      ref={trayRef}
-      className="absolute top-16 right-4 sm:right-8 w-80 sm:w-96 bg-[#111] border border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50 flex flex-col"
-      style={{ maxHeight: 'calc(100vh - 100px)' }}
-    >
-      <div className="p-4 border-b border-white/5 flex justify-between items-center bg-[#0a0a0a]">
-        <div>
-          <h3 className="font-bold text-white flex items-center gap-2">
-            Notifications
-            {unreadCount > 0 && (
-              <span className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded text-[10px] font-bold tracking-widest">{unreadCount} NEW</span>
-            )}
-          </h3>
-        </div>
-        <div className="flex items-center gap-2">
-          {notifications.length > 0 && (
-            <button 
-              onClick={clearAll}
-              className="text-slate-500 hover:text-white transition-colors p-1"
-              title="Clear All"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          )}
-          <button 
-            onClick={onClose}
-            className="text-slate-500 hover:text-white transition-colors p-1"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <WorkspaceDialog label="Notifications" onClose={onClose}
+      className="fixed left-auto right-3 top-16 bottom-auto m-0 w-[calc(100%_-_1.5rem)] max-w-sm overflow-hidden rounded-2xl border border-white/15 bg-[#111310] text-white shadow-2xl backdrop:bg-black/25 lg:right-8 lg:top-20">
+      <div className="flex items-center gap-2 border-b border-white/10 p-3">
+        <h2 className="mr-auto px-1 text-sm font-semibold">Notifications</h2>
+        {unreadCount > 0 && <span role="status" className="text-xs text-emerald-300">{unreadCount} unread</span>}
+        {!!notifications.length && <button type="button" aria-label="Clear all notifications" className={buttonClass} onClick={clearAll}><Trash2 className="h-4 w-4" /></button>}
+        <button type="button" autoFocus aria-label="Close notifications" className={buttonClass} onClick={onClose}><X className="h-5 w-5" /></button>
       </div>
-
-      <div className="overflow-y-auto flex-1 max-h-[400px]">
-        {notifications.length === 0 ? (
-          <div className="p-8 text-center flex flex-col items-center text-slate-500">
-            <Bell className="w-12 h-12 mb-3 text-slate-600 opacity-50" />
-            <p className="text-sm font-medium">You&apos;re all caught up!</p>
-          </div>
-        ) : (
-          <div className="divide-y divide-white/5">
-            {notifications.map(notif => (
-              <div 
-                key={notif.id} 
-                className={`p-4 flex gap-3 hover:bg-white/5 transition-colors group ${!notif.isRead ? 'bg-white/[0.02]' : ''}`}
-                onClick={() => !notif.isRead && markAsRead(notif.id)}
-              >
-                <div className="shrink-0 mt-0.5">
-                  {getIcon(notif.type)}
-                </div>
-                <div className="flex-1 pr-2">
-                  <p className={`text-sm ${!notif.isRead ? 'text-white font-bold' : 'text-slate-300 font-medium'}`}>
-                    {notif.message}
-                  </p>
-                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-1.5">
-                    {formatDistanceToNow(notif.createdAt, { addSuffix: true })}
-                  </p>
-                </div>
-                <div className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); removeNotification(notif.id); }}
-                    className="text-slate-500 hover:text-red-500"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+      <div className="max-h-[60dvh] overflow-y-auto">
+        {!notifications.length ? <p className="flex items-center justify-center gap-2 p-8 text-sm text-zinc-400"><Bell className="h-4 w-4" />You’re all caught up.</p> :
+          <ul className="divide-y divide-white/10">{notifications.map(notification => {
+            const Icon = icons[notification.type];
+            return <li key={notification.id} className="flex items-start gap-2 p-3">
+              <Icon aria-hidden="true" className={`mt-1 h-4 w-4 shrink-0 ${colors[notification.type]}`} />
+              <div className="min-w-0 flex-1">
+                <p className={`break-words text-sm ${notification.isRead ? 'text-zinc-300' : 'font-semibold text-white'}`}>{notification.message}</p>
+                <p className="text-xs text-zinc-400">{formatDistanceToNow(notification.createdAt, { addSuffix: true })}</p>
               </div>
-            ))}
-          </div>
-        )}
+              {!notification.isRead && <button type="button" aria-label={`Mark as read: ${notification.message}`} className={buttonClass} onClick={() => markAsRead(notification.id)}><Check className="h-4 w-4" /></button>}
+              <button type="button" aria-label={`Dismiss: ${notification.message}`} className={buttonClass} onClick={() => removeNotification(notification.id)}><X className="h-4 w-4" /></button>
+            </li>;
+          })}</ul>}
       </div>
-      
-      {unreadCount > 0 && (
-        <div className="p-3 border-t border-white/5 bg-[#0a0a0a]">
-          <button 
-            onClick={markAllAsRead}
-            className="w-full text-center text-xs font-bold text-emerald-400 hover:text-emerald-300 transition-colors py-1"
-          >
-            Mark all as read
-          </button>
-        </div>
-      )}
-    </div>
+      {unreadCount > 0 && <div className="border-t border-white/10 p-3 text-center">
+        <button type="button" className="text-sm text-emerald-300 underline" onClick={markAllAsRead}>Mark all as read</button>
+      </div>}
+      {permission === 'default' && <div className="border-t border-white/10 p-3 text-center">
+        <button type="button" className="text-sm text-zinc-300 underline" onClick={requestPermission}>Enable browser alerts</button>
+      </div>}
+    </WorkspaceDialog>
   );
 }

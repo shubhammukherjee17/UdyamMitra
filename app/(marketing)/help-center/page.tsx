@@ -1,10 +1,11 @@
 import Link from 'next/link';
-import { ArrowLeft, Search, BookOpen, Clock, ShieldCheck } from 'lucide-react';
+import { HelpTopics } from '@/components/support/HelpTopics';
+import { ArrowLeft } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export const metadata = {
   title: 'Help Center | UdyamMitra',
-  description: 'Search for articles, guides, and 24/7 technical support.',
+  description: 'Find help topics and submit a workspace support ticket.',
 };
 
 export default function HelpCenterPage() {
@@ -17,41 +18,15 @@ export default function HelpCenterPage() {
         </Link>
       </header>
       
-      <main className="flex-1 flex flex-col items-center p-12 lg:p-24 relative overflow-hidden">
-        <div className="max-w-4xl w-full relative z-10">
-          <div className="text-center mb-16">
-            <h1 className="text-5xl font-extrabold mb-6">How can we help?</h1>
-            <div className="max-w-2xl mx-auto relative group">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-emerald-400 transition-colors" />
-              <input 
-                type="text" 
-                placeholder="Search for 'How to add credit limit', 'Fix invoice PDF'..." 
-                className="w-full bg-[#111] border border-white/20 rounded-2xl py-4 pl-12 pr-4 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 transition-colors shadow-sm"
-              />
-            </div>
-          </div>
-          
-          <div className="grid md:grid-cols-2 gap-6 mb-12">
-            <div className="bg-[#111] border border-white/10 rounded-3xl p-8 hover:border-zinc-700 transition cursor-pointer shadow-sm">
-              <BookOpen className="text-emerald-400 w-8 h-8 mb-4" />
-              <h3 className="text-xl font-bold mb-2">Getting Started</h3>
-              <p className="text-sm text-slate-400">Everything you need to successfully setup your account, add your first items, and create an invoice.</p>
-            </div>
-            <div className="bg-[#111] border border-white/10 rounded-3xl p-8 hover:border-zinc-700 transition cursor-pointer shadow-sm">
-              <ShieldCheck className="text-emerald-400 w-8 h-8 mb-4" />
-              <h3 className="text-xl font-bold mb-2">Account & Billing</h3>
-              <p className="text-sm text-slate-400">Manage your Pro or Enterprise plan, update billing details, and review your past invoices.</p>
-            </div>
-          </div>
-
-          <div className="bg-gradient-to-r from-[#18181b] to-[#111] border border-white/10 rounded-3xl p-10 flex flex-col items-center text-center shadow-sm">
-            <Clock className="w-10 h-10 text-emerald-400 mb-4" />
-            <h2 className="text-2xl font-bold mb-2">24/7 Support Team</h2>
-            <p className="text-slate-400 max-w-xl mb-6">Need help with something else? Our dedicated support team is available around the clock to assist you with any questions or issues.</p>
-            <Link href="/dashboard" className="px-6 py-3 bg-white text-black font-bold rounded-xl hover:bg-slate-200 transition shadow-sm">
-              Contact Support
-            </Link>
-          </div>
+      <main className="flex flex-1 justify-center px-5 py-12 sm:px-12">
+        <div className="w-full max-w-3xl space-y-8">
+          <h1 className="text-4xl font-extrabold">Help Center</h1>
+          <HelpTopics searchable />
+          <section id="contact-support" className="space-y-3 rounded-2xl border border-white/10 bg-[#111] p-6">
+            <h2 className="text-xl font-bold">Contact support</h2>
+            <p className="text-zinc-400">Sign in to open a support ticket and check its reference and status.</p>
+            <Link href="/support" className="inline-block text-emerald-300 underline">Open workspace support</Link>
+          </section>
         </div>
       </main>
     </div>

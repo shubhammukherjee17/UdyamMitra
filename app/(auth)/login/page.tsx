@@ -19,7 +19,9 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
-  const isTeamLogin = useSearchParams().get('team') === '1';
+  const params = useSearchParams();
+  const isTeamLogin = params.get('team') === '1';
+  const destination = !isTeamLogin && params.get('next') === 'support' ? '/support' : '/dashboard';
   const { user, refreshProfile } = useAuth();
   const [createInviteAccount, setCreateInviteAccount] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState('');
@@ -69,7 +71,7 @@ function LoginForm() {
       const result = isTeamLogin && createInviteAccount
         ? await createUserWithEmailAndPassword(auth, email, password)
         : await signInWithEmailAndPassword(auth, email, password);
-      if (!isTeamLogin || result.user.emailVerified) router.push('/dashboard');
+      if (!isTeamLogin || result.user.emailVerified) router.push(destination);
       else if (createInviteAccount) await sendVerification();
     } catch (err: unknown) {
       setError((err as Error).message || 'Failed to login');
@@ -89,7 +91,7 @@ function LoginForm() {
         if (result.user.emailVerified) router.push('/dashboard');
         return;
       }
-      router.push('/dashboard');
+      router.push(destination);
     } catch (err: unknown) {
       const message = (err as Error).message || 'Failed to login with Google';
       if (!message.includes('popup-closed-by-user')) {
@@ -281,9 +283,9 @@ function LoginForm() {
         </div>
 
         <div className="mt-auto pb-8 pt-8 w-full flex flex-wrap justify-center gap-4 sm:gap-6 text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-500 px-6">
-          <Link href="#" className="hover:text-white transition-colors">Privacy Policy</Link>
-          <Link href="#" className="hover:text-white transition-colors">Terms of Service</Link>
-          <Link href="#" className="hover:text-white transition-colors">Contact Support</Link>
+          <Link href="/privacy-policy" className="hover:text-white transition-colors">Privacy Policy</Link>
+          <Link href="/terms-of-service" className="hover:text-white transition-colors">Terms of Service</Link>
+          <Link href="/help-center#contact-support" className="hover:text-white transition-colors">Contact Support</Link>
         </div>
       </div>
     </div>

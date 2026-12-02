@@ -1,13 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePermission } from '@/hooks/useAuth';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { useNotificationStore } from '@/store/useNotificationStore';
-import { Party } from '@/types';
 import NumberFlow from '@number-flow/react';
 import { Plus, Search, Edit, Trash2, MessageCircle, Smartphone, Upload } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
 import { ContactExportModal } from '@/components/parties/ContactExportModal';
 import { ContactImportModal } from '@/components/parties/ContactImportModal';
@@ -19,6 +20,16 @@ import {
 } from '@/lib/import/vcardParser';
 
 export default function PartiesPage() {
+  return <Suspense fallback={<p className="p-8 text-zinc-400">Loading parties…</p>}><PartiesRoute /></Suspense>;
+}
+
+function PartiesRoute() {
+  const record = useSearchParams().get('record');
+  return <PartiesList key={record ?? ''} record={record} />;
+}
+
+function PartiesList({ record }: { record: string | null }) {
+  const canEdit = usePermission('parties', 'edit');
   const { deleteParty } = useMasterDataStore();
   const { parties, loading: isLoading } = usePartyBalances();
   const { addNotification } = useNotificationStore();
@@ -30,7 +41,7 @@ export default function PartiesPage() {
   const [importedNativeContacts, setImportedNativeContacts] = useState<ParsedContactDraft[]>([]);
 
   useEffect(() => {
-    setCanUseNativePicker(isNativeContactPickerSupported());
+    Promise.resolve().then(() => setCanUseNativePicker(isNativeContactPickerSupported()));
   }, []);
 
   const handleDirectNativePhoneImport = async () => {
@@ -40,17 +51,17 @@ export default function PartiesPage() {
         setImportedNativeContacts(contacts);
         setIsImportModalOpen(true);
       }
-    } catch (err: any) {
-      if (err.name !== 'AbortError') {
-        addNotification(err.message || 'Failed to open phone contacts', 'warning');
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'AbortError') {
+        addNotification(error instanceof Error && error.message ? error.message : 'Failed to open phone contacts', 'warning');
         setIsImportModalOpen(true);
       }
     }
   };
 
   const filteredParties = parties.filter(p =>
-    p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (p.phone && p.phone.includes(searchTerm))
+    (!record || p.id === record) && (p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (p.phone && p.phone.includes(searchTerm)))
   );
 
   const handleDelete = async (id: string, name: string) => {
@@ -68,7 +79,7 @@ export default function PartiesPage() {
           <p className="text-sm font-medium text-zinc-400 mt-1">Manage your customers and vendors.</p>
         </div>
         <div className="flex items-center gap-3 w-full sm:w-auto">
-          {canUseNativePicker && (
+          {canEdit && canUseNativePicker && (
             <button
               onClick={handleDirectNativePhoneImport}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-heading font-semibold px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-sm text-sm"
@@ -78,7 +89,7 @@ export default function PartiesPage() {
               <span>Import from Phone</span>
             </button>
           )}
-          <button
+          {canEdit && <button
             onClick={() => {
               setImportedNativeContacts([]);
               setIsImportModalOpen(true);
@@ -87,7 +98,7 @@ export default function PartiesPage() {
           >
             <Upload className="h-4 w-4 text-emerald-400" />
             <span>Import Contacts</span>
-          </button>
+          </button>}
           <button
             onClick={() => setIsExportModalOpen(true)}
             className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 font-heading font-semibold px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-sm text-sm"
@@ -95,17 +106,18 @@ export default function PartiesPage() {
             <Smartphone className="h-4 w-4 text-emerald-400" />
             <span>Export Contacts</span>
           </button>
-          <button
+          {canEdit && <button
             onClick={() => router.push('/parties/new')}
             className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-heading font-semibold px-4 py-2.5 rounded-xl transition-all active:scale-[0.98] shadow-sm text-sm"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" /> Add Party
-          </button>
+          </button>}
         </div>
       </div>
 
       <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
         <div className="p-5 border-b border-white/[0.04] flex items-center gap-4">
+          {record ? <Link href="/parties" className="text-sm text-emerald-300 underline">Show all parties</Link> : (
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
             <input
@@ -116,6 +128,7 @@ export default function PartiesPage() {
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
             />
           </div>
+          )}
         </div>
 
         {isLoading ? (
@@ -123,9 +136,9 @@ export default function PartiesPage() {
         ) : filteredParties.length === 0 ? (
           <div className="p-16 text-center text-zinc-500">
             <p className="font-medium mb-3">No parties found.</p>
-            <button onClick={() => router.push('/parties/new')} className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
+            {canEdit && !record && <button onClick={() => router.push('/parties/new')} className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
               Add your first party
-            </button>
+            </button>}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -188,12 +201,12 @@ export default function PartiesPage() {
                           <MessageCircle className="h-4 w-4" />
                         </button>
                       )}
-                      <button onClick={() => router.push(`/parties/${party.id}`)} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]">
+                      {canEdit && <><button aria-label={`Edit ${party.name}`} onClick={() => router.push(`/parties/${party.id}`)} className="text-zinc-500 hover:text-brand-primary p-2 transition-colors rounded-lg hover:bg-white/[0.04]">
                         <Edit className="h-4 w-4" />
                       </button>
-                      <button onClick={() => handleDelete(party.id, party.name)} className="text-zinc-500 hover:text-red-500 p-2 transition-colors rounded-lg hover:bg-white/[0.04]">
+                      <button aria-label={`Delete ${party.name}`} onClick={() => handleDelete(party.id, party.name)} className="text-zinc-500 hover:text-red-500 p-2 transition-colors rounded-lg hover:bg-white/[0.04]">
                         <Trash2 className="h-4 w-4" />
-                      </button>
+                      </button></>}
                     </td>
                   </tr>
                 ))}

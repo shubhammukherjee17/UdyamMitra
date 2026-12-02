@@ -117,6 +117,25 @@ service cloud.firestore {
     // ============================================================
 
     match /businesses/{businessId} {
+      match /supportRequesters/{requesterId}/supportTickets/{ticketId} {
+        function canAccessOwnTickets() {
+          return isUser(requesterId) && isBusinessMember(businessId);
+        }
+
+        allow get: if canAccessOwnTickets();
+        allow list: if canAccessOwnTickets() && request.query.limit <= 25;
+        allow create: if canAccessOwnTickets()
+          && ticketId.matches('^[0-9a-f-]{36}$')
+          && request.resource.data.keys().hasOnly(['category', 'message', 'createdAt', 'status'])
+          && request.resource.data.category in ['billing', 'data', 'feature', 'technical', 'other']
+          && request.resource.data.message is string
+          && request.resource.data.message.size() <= 3000
+          && request.resource.data.message.matches('(?s).*\\S.*')
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.status == 'open';
+        allow update, delete: if false;
+      }
+
       function isCreatingBusinessOwner() {
         let path = /databases/$(database)/documents/businesses/$(businessId);
         return isAuthenticated() && !exists(path) && getAfter(path).data.ownerId == request.auth.uid;
@@ -397,8 +416,30 @@ service cloud.firestore {
 
       // Bank and cash accounts (Deletions restricted strictly to Owner)
       match /bank_accounts/{accountId} {
+        function validManualBalance(value) {
+          let paise = value * 100;
+          let nearest = int(paise + (value < 0 ? -0.5 : 0.5));
+          return value is number && value >= -1000000000 && value <= 1000000000
+            && paise - nearest >= -0.0001 && paise - nearest <= 0.0001;
+        }
+
+        function validAccount(data) {
+          return data.type in ['bank', 'cash']
+            && data.name is string && data.name.size() <= 100 && data.name.matches('(?s).*\\S.*')
+            && data.get('accountNumber', '') is string && data.get('accountNumber', '').size() <= 40
+            && data.get('ifscCode', '') is string && data.get('ifscCode', '').size() <= 20
+            && (data.type == 'bank' || (data.get('accountNumber', '') == '' && data.get('ifscCode', '') == ''))
+            && validManualBalance(data.openingBalance) && validManualBalance(data.currentBalance);
+        }
+
         allow read: if hasPermission(businessId, 'banking', 'view');
-        allow create, update: if hasPermission(businessId, 'banking', 'edit');
+        allow create: if hasPermission(businessId, 'banking', 'edit')
+          && request.resource.data.keys().hasOnly(['name', 'type', 'accountNumber', 'ifscCode', 'openingBalance', 'currentBalance'])
+          && validAccount(request.resource.data)
+          && request.resource.data.currentBalance == request.resource.data.openingBalance;
+        allow update: if hasPermission(businessId, 'banking', 'edit')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'type', 'accountNumber', 'ifscCode', 'openingBalance', 'currentBalance'])
+          && validAccount(request.resource.data);
         allow delete: if isBusinessOwner(businessId);
       }
 

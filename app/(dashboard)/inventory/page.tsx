@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import Link from 'next/link';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { usePermission } from '@/hooks/useAuth';
 import { Item } from '@/types';
@@ -9,13 +10,22 @@ import { Plus, Search, Edit, Trash2, X, AlertTriangle, ArrowRightLeft, Upload } 
 import { GodownManager } from '@/components/inventory/GodownManager';
 import { StockTransferForm } from '@/components/inventory/StockTransferForm';
 import { useNotificationStore } from '@/store/useNotificationStore';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useStockSubmission } from '@/hooks/useStockSubmission';
 import { stockAt } from '@/lib/inventory/stock';
 
 type InventoryTab = 'items' | 'godowns' | 'transfers';
 
 export default function InventoryPage() {
+  return <Suspense fallback={<p className="p-8 text-zinc-400">Loading inventory…</p>}><InventoryRoute /></Suspense>;
+}
+
+function InventoryRoute() {
+  const record = useSearchParams().get('record');
+  return <InventoryList key={record ?? ''} record={record} />;
+}
+
+function InventoryList({ record }: { record: string | null }) {
   const { items, godowns, isLoading, deleteItem } = useMasterDataStore();
   const { submitStock, saving: isAdjusting } = useStockSubmission();
   const canEditInventory = usePermission('inventory', 'edit');
@@ -39,7 +49,7 @@ export default function InventoryPage() {
   const [adjGodownId, setAdjGodownId] = useState('');
 
   const filteredItems = items.filter(i =>
-    i.name.toLowerCase().includes(searchTerm.toLowerCase())
+    (!record || i.id === record) && i.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const openAdjModal = (item: Item, initialType?: 'add' | 'reduce') => {
@@ -145,6 +155,7 @@ export default function InventoryPage() {
       {activeTab === 'items' && (
         <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
           <div className="p-5 border-b border-white/[0.04] flex items-center gap-4">
+            {record ? <Link href="/inventory" className="text-sm text-emerald-300 underline">Show all items</Link> : (
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
               <input
@@ -155,6 +166,7 @@ export default function InventoryPage() {
                 className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
               />
             </div>
+            )}
           </div>
 
           {isLoading ? (
@@ -162,9 +174,9 @@ export default function InventoryPage() {
           ) : filteredItems.length === 0 ? (
             <div className="p-16 text-center text-zinc-500">
               <p className="font-medium mb-3">No inventory items found.</p>
-              <button onClick={() => router.push('/inventory/new')} className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
+              {canEditInventory && !record && <button onClick={() => router.push('/inventory/new')} className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
                 Add your first product or service
-              </button>
+              </button>}
             </div>
           ) : (
             <div className="overflow-x-auto">

@@ -6,7 +6,6 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { ChatAssistant } from '@/components/ai/ChatAssistant';
-import { useSystemNotifications } from '@/hooks/useSystemNotifications';
 import { PermissionGuard } from '@/components/auth/PermissionGuard';
 import { getTransactionReadScope } from '@/lib/transactions/access';
 import { workspaceRevision } from '@/lib/workspace/revision';
@@ -32,8 +31,6 @@ export default function AppLayout({
       ? { businessId, scope: readScope, key: workspaceKey }
       : null;
   }, [loading, businessId, userId, activeBusinessRole, readScope, workspaceKey]);
-
-  useSystemNotifications();
 
   useLayoutEffect(() => {
     const reset = () => {

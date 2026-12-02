@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
@@ -11,18 +11,19 @@ import { Loader2 } from 'lucide-react';
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, profile, loading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const needsSetup = Boolean(user && (!profile?.currentBusinessId || profile.onboardingCompleted === false));
 
   useEffect(() => {
     if (!loading) {
       if (!user) {
-        router.replace('/login');
+        router.replace(pathname === '/support' ? '/login?next=support' : '/login');
       } else if (needsSetup) {
         router.replace('/signup');
       }
     }
-  }, [user, needsSetup, loading, router]);
+  }, [user, needsSetup, loading, router, pathname]);
 
   if (loading || needsSetup) {
     return (
@@ -39,7 +40,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       <Sidebar isOpen={isMobileMenuOpen} setIsOpen={setIsMobileMenuOpen} />
       
       <div className="flex flex-1 flex-col justify-start w-full relative overflow-y-auto overflow-x-hidden">
-        <TopNav onMenuClick={() => setIsMobileMenuOpen(true)} />
+        <TopNav onMenuClick={() => setIsMobileMenuOpen(true)} menuOpen={isMobileMenuOpen} />
         
         <main className="flex-1 bg-[#111310] p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 overflow-x-hidden max-w-[1536px] w-full mx-auto">
           {children}
@@ -47,7 +48,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Mobile Bottom Navigation Bar (<600px) */}
-      <BottomNav onMenuClick={() => setIsMobileMenuOpen(true)} />
+      <BottomNav onMenuClick={() => setIsMobileMenuOpen(true)} menuOpen={isMobileMenuOpen} />
     </div>
   );
 }

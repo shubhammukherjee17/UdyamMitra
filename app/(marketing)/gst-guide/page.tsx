@@ -1,10 +1,10 @@
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, FileText, AlertTriangle } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export const metadata = {
   title: 'GST Compliance Guide | UdyamMitra',
-  description: 'Understand Indian GST mechanisms and how UdyamMitra automates filing.',
+  description: 'Review recorded GST and prepare a GSTR-1 draft in UdyamMitra.',
 };
 
 export default function GSTGuidePage() {
@@ -17,49 +17,14 @@ export default function GSTGuidePage() {
         </Link>
       </header>
       
-      <main className="flex-1 flex flex-col items-center p-12 lg:p-24 relative overflow-hidden">
-        <div className="max-w-4xl w-full relative z-10">
-          <h1 className="text-4xl md:text-5xl font-extrabold mb-6">GST Compliance Guide</h1>
-          <p className="text-xl text-emerald-400 mb-12">Navigating the Indian Taxation System with UdyamMitra.</p>
-          
-          <div className="bg-[#111] border border-white/10 rounded-3xl p-8 md:p-12 mb-8 shadow-sm">
-            <h2 className="text-2xl font-bold flex items-center gap-3 mb-6"><FileText className="text-emerald-400" /> Automated GST Calculation</h2>
-            <p className="text-slate-400 leading-relaxed mb-6">
-              Managing Goods and Services Tax can be complex for businesses with high invoice volumes. UdyamMitra simplifies this by automatically applying the correct taxes based on your item <strong>HSN/SAC codes</strong> and customer state.
-            </p>
-            
-            <h3 className="text-lg font-bold text-white mb-4">How Tax Calculation Works:</h3>
-            <ul className="space-y-4 text-slate-400 mb-8">
-               <li className="flex gap-3">
-                 <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                 <span><strong>Intrastate Sales:</strong> If you&apos;re selling within the same state, UdyamMitra automatically splits the applicable tax into CGST and SGST on your invoices.</span>
-               </li>
-               <li className="flex gap-3">
-                 <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                 <span><strong>Interstate Sales:</strong> When generating invoices for customers outside your state, UdyamMitra seamlessly applies the unified IGST.</span>
-               </li>
-               <li className="flex gap-3">
-                 <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                 <span><strong>Input Tax Credit (ITC):</strong> By accurately tracking all your business expenses and purchases, UdyamMitra helps ensure you claim your correct Input Tax Credit during filing.</span>
-               </li>
-            </ul>
-
-            <div className="bg-emerald-500/10 border border-emerald-500/20 p-6 rounded-2xl flex gap-4 items-start shadow-sm">
-               <AlertTriangle className="text-emerald-400 w-6 h-6 shrink-0 mt-1" />
-               <div>
-                  <h4 className="font-bold text-emerald-400">A Note on E-Invoicing</h4>
-                  <p className="text-sm text-emerald-300 mt-1">If your business exceeds the ₹5 Crore annual turnover threshold, you are required to generate E-invoices. Our Enterprise plan fully supports one-click B2B E-invoicing and IRN generation.</p>
-               </div>
-            </div>
-          </div>
-
-          <div className="mt-12 text-center">
-            <Link 
-              href="/" 
-              className="inline-flex items-center gap-2 px-8 py-3 bg-[#0a0a0a] border border-white/20 text-white rounded-xl font-bold hover:bg-white/10 transition-colors"
-            >
-              Return Home
-            </Link>
+      <main className="flex flex-1 justify-center px-5 py-12 sm:px-12">
+        <div className="w-full max-w-3xl space-y-4">
+          <h1 className="text-4xl font-extrabold">GST in UdyamMitra</h1>
+          <p className="text-zinc-400">Invoices use the tax rates entered in your workspace. Open GST Summary to review recorded tax and prepare a GSTR-1 draft for regular domestic sales.</p>
+          <p className="text-zinc-400">The draft is for review. GST filing and e-invoice registration are handled outside UdyamMitra.</p>
+          <div className="flex flex-wrap gap-4 text-emerald-300 underline">
+            <Link href="/reports">Open Reports</Link>
+            <a href="https://tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm">GST Portal GSTR-1 guide</a>
           </div>
         </div>
       </main>

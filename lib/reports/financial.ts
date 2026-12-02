@@ -1,6 +1,6 @@
 import { differenceInCalendarDays, endOfDay, format, parseISO, subDays } from 'date-fns';
 import type { Expense, Item, Party, Transaction } from '@/types';
-import type { BankAccount } from '@/store/useBankStore';
+import type { BankAccount } from '@/lib/banking/accounts';
 import { buildPartyLedger, isPostedTransaction, moneyPaise, partyAging, partyLedgerPeriod } from '@/lib/parties/ledger';
 import { cashDay, cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
 

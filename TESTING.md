@@ -275,3 +275,30 @@ The download uses UdyamMitra's `udyammitra-gstr1-review-v1` schema and is for ac
 4. Run `npm run test:ai` for the authenticated route and provider-stub tests, including text PDFs, mixed PDFs, image OCR fallback, invalid results and timeouts. With a configured server-side `NVIDIA_API_KEY`, use a synthetic receipt to verify the hosted text and vision models. Local image OCR uses the English Tesseract model.
 
 Scan limits are under 3 MB, up to 15 PDF pages and up to four pages requiring image OCR per PDF. Purchases accept PDF, PNG, JPEG, WebP, CSV and plain text. Bulk inventory uses AI for PDF and common images and parses Excel and CSV locally. The hosted provider can receive the uploaded image or text extracted from the document. These changes use the existing Firestore rules.
+
+### Support and public links
+
+1. Open the public Help Center, search for a topic, and use **Open workspace support**. Sign in and confirm that the app returns to Support.
+2. In a test workspace, choose a category and submit a synthetic issue. Verify the saved reference and check that the same reference and description appear in **Your recent tickets** after reload. Simulate a failed write and verify that the form retains the description and allows retry.
+3. Run the Firestore rules suite to verify that another user, workspace owner, non-member, or revoked member cannot access the requester’s private tickets. Requesters can read their 25 most recent tickets. Support operators with Firebase IAM access can review tickets at `businesses/{businessId}/supportRequesters/{requesterUid}/supportTickets/{ticketId}`.
+4. Open the landing product and demo anchors, legal links, and pricing demo. Check that the checkout uses sample data and provides no payment destination. In Banking, use the verification and financing demos and confirm that invoice UPI opens an eligible sales invoice with the workspace’s configured QR.
+
+Publish the updated [Firestore rules](firestore.rules) to the same project used by the app before releasing the support form. The Firebase CLI requires deployment access to that project. For a console rollout, verify the project and publish the rules in **Firestore Database → Rules**.
+
+### Manual bank and cash accounts
+
+1. As the workspace owner, open **Banking** from the navigation. Create a bank account with ₹1,000.25 and a cash register with ₹80.10. Confirm both starting current balances and total liquidity of ₹1,080.35 in an empty workspace.
+2. Edit the bank opening balance to ₹500 and its current balance to ₹1,250.25. Edit the cash current balance to −₹10.10. Reload and verify total liquidity of ₹1,240.15 in Banking, Dashboard, and Balance Sheet. The balances are entered manually.
+3. Cancel an account deletion and check that the row remains. Confirm the deletion and verify the updated total after reload. Test a legacy account that stores only its opening balance and verify that the app uses it as the initial current value.
+4. Sign in as a banking viewer and verify that account rows are visible while create, edit, and delete controls are unavailable. Open the create and edit URLs directly and verify access is denied. The rules suite verifies editor writes, owner-only deletion, and malformed values.
+
+Publish the updated [Firestore rules](firestore.rules) with the account changes. The same rules file includes support ticket access from checkpoint 21.
+
+### Workspace navigation and search
+
+1. As an owner, use **Ctrl+K** or **Cmd+K** to open workspace search. Check sales invoices, purchase bills, parties, and items. Confirm that invoices and bills open the matching record. Use Escape to close the dialog and verify that focus returns to the opener. Enter an unmatched query and verify the empty result message.
+2. As a staff member with purchase edit access, party and inventory view access, and no sales access, verify that the create action opens a purchase bill and sales results are absent. Verify that search opens read-only results in focused lists. Check that direct URLs for restricted features display a permission message.
+3. Generate in-app notifications by saving report snapshots. At desktop and mobile widths, mark one read, mark all read, dismiss one, and clear the tray. Browser alerts can be enabled from the tray.
+4. Open and close the mobile drawer with the More button and Escape. Switch to a second workspace from Settings and verify that the prior workspace’s search records and notifications are cleared.
+
+The in-app tray holds notifications for the active workspace in the current app session. Checkpoint 23 adds no Firestore rules changes.

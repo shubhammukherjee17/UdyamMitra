@@ -1,10 +1,10 @@
 import Link from 'next/link';
-import { ArrowLeft, Cpu, Smartphone, Database, Workflow } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
 export const metadata = {
   title: 'Integrations | UdyamMitra',
-  description: 'Connect UdyamMitra with Banking endpoints and legacy ERP databases.',
+  description: 'Explore spreadsheet imports, manual account tracking, and WhatsApp reminders.',
 };
 
 export default function IntegrationsPage() {
@@ -17,40 +17,27 @@ export default function IntegrationsPage() {
         </Link>
       </header>
       
-      <main className="flex-1 flex flex-col items-center p-12 lg:p-24 relative overflow-hidden">
-        <div className="max-w-5xl w-full relative z-10">
-          <div className="text-center mb-16">
-            <h1 className="text-5xl font-extrabold mb-6">Seamless Integrations</h1>
-            <p className="text-xl text-slate-400 max-w-2xl mx-auto">Connect UdyamMitra with the tools you already use. Sync your data effortlessly with banks and other business software.</p>
+      <main className="flex flex-1 justify-center px-5 py-12 sm:px-12">
+        <div className="w-full max-w-4xl space-y-6">
+          <h1 className="text-4xl font-extrabold">Integrations</h1>
+          <div className="grid gap-4 md:grid-cols-3">
+            <section className="space-y-2 rounded-2xl border border-white/10 bg-[#111] p-5">
+              <h2 className="text-lg font-bold">Spreadsheet imports</h2>
+              <p className="text-sm text-zinc-400">Import items from CSV or Excel after reviewing the preview.</p>
+              <Link href="/inventory/import" className="inline-block text-emerald-300 underline">Open item imports</Link>
+            </section>
+            <section className="space-y-2 rounded-2xl border border-white/10 bg-[#111] p-5">
+              <h2 className="text-lg font-bold">Bank and cash balances</h2>
+              <p className="text-sm text-zinc-400">Record and manage account balances in your workspace.</p>
+              <Link href="/banking" className="inline-block text-emerald-300 underline">Open Banking</Link>
+            </section>
+            <section className="space-y-2 rounded-2xl border border-white/10 bg-[#111] p-5">
+              <h2 className="text-lg font-bold">WhatsApp reminders</h2>
+              <p className="text-sm text-zinc-400">Prepare a customer reminder in Reports and send it from WhatsApp.</p>
+              <Link href="/reports" className="inline-block text-emerald-300 underline">Open Reports</Link>
+            </section>
           </div>
-          
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-16">
-            <div className="bg-[#111] p-8 border border-white/10 rounded-2xl shadow-sm">
-              <Cpu className="w-8 h-8 text-emerald-400 mb-4" />
-              <h3 className="text-xl font-bold mb-2">Tally ERP Migration</h3>
-              <p className="text-sm text-slate-400">Easily import your existing data, ledgers, and inventory settings from Tally so you can get started with UdyamMitra in minutes.</p>
-            </div>
-            <div className="bg-[#111] p-8 border border-white/10 rounded-2xl shadow-sm">
-              <Database className="w-8 h-8 text-emerald-400 mb-4" />
-              <h3 className="text-xl font-bold mb-2">Banking Integration</h3>
-              <p className="text-sm text-slate-400">Connect securely with major banks (ICICI, HDFC, SBI) to automatically track and reconcile your payments and receipts.</p>
-            </div>
-            <div className="bg-[#111] p-8 border border-white/10 rounded-2xl shadow-sm">
-              <Smartphone className="w-8 h-8 text-emerald-400 mb-4" />
-              <h3 className="text-xl font-bold mb-2">WhatsApp Reminders</h3>
-              <p className="text-sm text-slate-400">Send friendly, automated payment reminders and invoice PDFs directly to your customers on WhatsApp.</p>
-            </div>
-          </div>
-
-          <div className="bg-[#18181b] p-10 rounded-3xl border border-white/10 flex flex-col md:flex-row items-center justify-between gap-8 shadow-sm">
-            <div>
-              <h2 className="text-3xl font-bold mb-3 flex items-center gap-3"><Workflow className="text-emerald-400" /> Need custom integrations?</h2>
-              <p className="text-slate-400">Our enterprise team can help build custom connections to match your specific business workflows.</p>
-            </div>
-            <Link href="/" className="px-8 py-4 bg-emerald-500 text-zinc-950 rounded-xl font-bold hover:bg-emerald-400 transition whitespace-nowrap shadow-sm">
-              Contact Enterprise Sales
-            </Link>
-          </div>
+          <Link href="/support" className="inline-block text-emerald-300 underline">Request an integration</Link>
         </div>
       </main>
     </div>
