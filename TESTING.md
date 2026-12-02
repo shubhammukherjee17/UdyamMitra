@@ -258,4 +258,11 @@ This checkpoint uses the existing Firestore read permissions and needs no new ru
 4. Stock valuation uses current on-hand quantities and purchase prices. The item filter applies. The Rice fixture has 8 kg at ₹30.00 and a stock value of ₹240.00.
 5. Review the rows before publishing a saved snapshot. An enabled public link exposes the saved report to anyone with the link. The existing Firestore report permissions and publication flow apply.
 
-GST filing JSON remains a draft and continues in checkpoint 19.
+### GSTR-1 draft review
+
+1. In Business Settings, enter the test workspace's regular GSTIN. Open Reports → GST Summary. Select a filing month from August 2024 onward and the preceding financial year's turnover band. Change the report's party, item, and date filters and verify that the review keeps the full filing month.
+2. Expand a posted sale. Confirm the place of supply and buyer registration. For a registered buyer, check the suggested party GSTIN against the original invoice. Enter the HSN/SAC and GST unit for each line. Check that four digits are insufficient when the six-digit turnover band applies and that the download identifies invoices with missing data.
+3. Review one intra-state and one inter-state invoice with mixed rates. Reconcile taxable values and taxes with the saved invoices. The review allocates the odd paise from an intra-state line to CGST. Verify that an inter-state sale to an unregistered buyer appears in B2CL only when the invoice value is above ₹1 lakh. Smaller unregistered supplies are grouped by rate and place of supply. HSN/SAC is grouped separately for B2B and B2C.
+4. Download the draft and check its supplier GSTIN, `MMYYYY` filing period, invoice counts, exceptions and section totals. Verify that an invalid supplier GSTIN blocks the download and a month with no posted sales produces empty tables. Review entries are temporary and clear when you leave GST Summary.
+
+The download uses UdyamMitra's `udyammitra-gstr1-review-v1` schema and is for accountant review. GSTIN checks are local. Confirm registration and HSN/SAC master entries separately. The review covers monthly regular domestic taxable invoices. Nil or exempt supplies, exports, SEZ, reverse charge, cess, notes, amendments and other filing tables require separate treatment. GST Portal upload compatibility remains open. [GST Portal guide](https://tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm)

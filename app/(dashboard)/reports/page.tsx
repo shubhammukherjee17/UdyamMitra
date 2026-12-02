@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { format, parseISO, startOfMonth, endOfMonth } from 'date-fns';
+import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import {
   Download, FileText, PieChart, TrendingUp, Users, Package, Filter, Save, ChevronLeft, ChevronRight,
@@ -19,8 +19,8 @@ import { useBankStore } from '@/store/useBankStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { buildFinancialReports, type ReportFilters } from '@/lib/reports/financial';
 import { createReportDataset, reportCellText, reportExportRows, type ReportTab } from '@/lib/reports/datasets';
-import { cashDay } from '@/lib/transactions/cashFlow';
 import { ReportTable } from '@/components/reports/ReportTable';
+import { Gstr1Review } from '@/components/reports/Gstr1Review';
 import { downloadPDF, downloadCSV, downloadXLSX, downloadJSON } from '@/utils/export';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
 
@@ -54,7 +54,7 @@ const inputClass = 'rounded-lg border border-white/10 bg-[#111] px-3 py-2 text-x
 
 export default function ReportsPage() {
   const { profile, user, businessId } = useAuth();
-  const { transactions, isLoading: txLoading } = useTransactionStore();
+  const { transactions, access: transactionAccess, isLoading: txLoading } = useTransactionStore();
   const { items, isLoading: inventoryLoading, dataReady, canViewInventory, canViewParties } = useMasterDataStore();
   const { parties } = usePartyBalances();
   const { expenses, expensesReady, isLoading: expensesLoading } = useExpenseStore();
@@ -220,31 +220,6 @@ export default function ReportsPage() {
     setShowExport(false);
   }
 
-  function exportGstJson() {
-    const gstinFor = (id: string) => parties.find(party => party.id === id)?.gstin;
-    const b2b = model.sales.flatMap(row => {
-      const gstin = gstinFor(row.partyId);
-      return gstin ? [{ ctin: gstin, inv: [{ inum: row.number, idt: format(parseISO(cashDay(row.date)), 'dd-MM-yyyy'),
-        val: row.grandTotal, pos: '27', rchrg: 'N', inv_typ: 'R', itms: row.items.map((line, index) => ({
-          num: index + 1, itm_det: { txval: line.netAmount, rt: line.taxRate, iamt: line.taxAmount },
-        })) }] }] : [];
-    });
-    const hsnItems = new Map<string, { quantity: number; revenue: number }>();
-    for (const line of model.sales.flatMap(row => row.items ?? [])) {
-      const entry = hsnItems.get(line.itemId) ?? { quantity: 0, revenue: 0 };
-      hsnItems.set(line.itemId, { quantity: entry.quantity + line.quantity, revenue: entry.revenue + line.totalAmount });
-    }
-    downloadJSON(`gstr1_returns_${applied.start}_to_${applied.end}`, {
-      gstin: '27AABCU9603R1ZM', fp: cashDay(applied.end).slice(5, 7) + '2026', gt: model.taxableSales, cur_gt: model.taxableSales, b2b,
-      b2cs: [{ sply_ty: 'INTRA', rt: 18, txval: model.sales.filter(row => !gstinFor(row.partyId)).reduce((sum, row) => sum + row.subTotal, 0),
-        iamt: model.outputGST }],
-      hsn: { data: [...hsnItems.values()].map((item, index) => ({
-        num: index + 1, hsn_sc: '8471', uqc: 'NOS', qty: item.quantity, val: item.revenue, txval: item.revenue, iamt: item.revenue * 0.18,
-      })) },
-    });
-    setShowExport(false);
-  }
-
   return (
     <div className="mx-auto max-w-[1400px] space-y-6 pb-12 pt-4">
       <header className="flex flex-wrap items-start justify-between gap-4 print:hidden">
@@ -310,7 +285,6 @@ export default function ReportsPage() {
                 <div><h2 className="text-xl font-heading font-semibold text-white">{dataset.title}</h2>
                   <p className="mt-1 text-xs text-zinc-400">{dataset.scope}</p>
                   {scopeNote && <p className="mt-1 text-xs text-zinc-500">{scopeNote}</p>}</div>
-                {activeTab === 'gst' && <button onClick={exportGstJson} className="flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300"><FileCode className="h-4 w-4" /> Download draft GSTN JSON</button>}
                 {activeTab === 'party_ledger' && applied.partyId === 'all' && (
                   <select aria-label="Ledger party" className={inputClass} value={resolvedParty} onChange={event => { setLedgerParty(event.target.value); setPage(1); }}>
                     {parties.filter(row => row.balanceAvailable !== false).map(row => <option key={row.id} value={row.id}>{row.name} ({row.type.toUpperCase()})</option>)}
@@ -332,6 +306,11 @@ export default function ReportsPage() {
                 </div>
               </div>}
             </section>
+          )}
+          {activeTab === 'gst' && !txLoading && businessId && (
+            availability.sales && transactionAccess?.businessId === businessId
+              ? <Gstr1Review key={businessId} initialMonth={applied.end.slice(0, 7)} transactions={transactions} parties={parties} />
+              : <p className="text-sm text-zinc-400">Posted sales records are unavailable for GSTR-1 review.</p>
           )}
 
           {!isLoading && activeTab === 'pnl' && availability.sales && availability.expenses && (

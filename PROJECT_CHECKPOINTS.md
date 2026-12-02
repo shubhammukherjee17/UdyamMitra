@@ -142,9 +142,11 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   - **Acceptance test.** Compare P&L, balance sheet, cash flow and selected reports against expected totals. Compare screen, PDF, CSV, and spreadsheet data for the same filters.
   - All 168 automated tests and the production Webpack build passed. Edge checked P&L, balance sheet, cash flow, both registers, receivables aging, party ledger, and stock valuation against the fixed ledger in PDF, CSV, and Excel. Filters, empty export headers, rendered PDFs, and saved snapshot rows were verified.
   - Aging uses the selected end date. The balance sheet and stock valuation show current recorded balances. This checkpoint uses the existing Firestore rules. [Retest steps](TESTING.md#financial-statement-and-export-parity)
-- [ ] **19. GST export data**
+- [x] **19. GST export data**
   Replace fixed identifiers, filing year, place of supply and HSN with validated data. Label incomplete output as draft until the supported filing format is verified.
   - **Acceptance test.** Test different business profiles and periods, intra-state/inter-state fixtures, missing required fields, and the supported schema.
+  - Reports → GST Summary now reviews the full selected month of regular domestic taxable invoices and validates supplier and buyer GSTIN format, place of supply, HSN/SAC length, unit codes, and reconciliation to recorded amounts. Drafts identify invoices needing review or excluded from the totals.
+  - All 175 automated tests, the production Webpack build, and Edge verification passed. The versioned UdyamMitra review schema is tested. GST Portal upload compatibility remains open. This checkpoint requires no Firestore rules changes. [Retest steps](TESTING.md#gstr-1-draft-review)
 - [ ] **20. Cloud AI and OCR behavior**
   Validate responses, preserve user review before saving extracted records, and handle provider or file failures.
   - **Acceptance test.** Test purchase and inventory previews with supported and unreadable inputs. Cover malformed responses, timeouts, local chat fallback, and a test-provider smoke check.
@@ -229,4 +231,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 19 covers GST export data. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 20 covers cloud AI and OCR behavior. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
