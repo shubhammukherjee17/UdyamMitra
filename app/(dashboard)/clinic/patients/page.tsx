@@ -17,6 +17,7 @@ import {
   Plus
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
+import { clinicNetPaid } from '@/lib/clinic/settlement';
 import { usePermission } from '@/hooks/useAuth';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { AddPatientModal } from '@/components/clinic/AddPatientModal';
@@ -254,7 +255,7 @@ export default function ClinicPatientsPage() {
                             <td className="p-2.5 text-[#9A9C97]">{new Date(b.date).toLocaleDateString()}</td>
                             <td className="p-2.5 text-[#9A9C97]">{b.doctorName}</td>
                             <td className="p-2.5 text-right font-mono font-bold text-white">₹{b.grandTotal.toFixed(2)}</td>
-                            <td className="p-2.5 text-right font-mono text-[#54D68C]">₹{b.amountPaid.toFixed(2)}</td>
+                            <td className="p-2.5 text-right font-mono text-[#54D68C]">₹{clinicNetPaid(b).toFixed(2)}</td>
                             <td className="p-2.5 text-center">
                               <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-white/5 text-white">
                                 {b.paymentStatus}

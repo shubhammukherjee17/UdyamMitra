@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { X, PackagePlus, PackageMinus, RefreshCw } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
 import { ClinicInventoryItem } from '@/types/clinic';
@@ -12,50 +12,51 @@ interface StockAdjustmentModalProps {
 }
 
 export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentModalProps) {
-  const { adjustStock } = useClinicStore();
+  const { recordOperation } = useClinicStore();
 
   const [type, setType] = useState<'add' | 'reduce'>('reduce');
   const [quantity, setQuantity] = useState<number | string>(1);
   const [reason, setReason] = useState<'Damaged' | 'Expired' | 'Audit Correction' | 'Purchase' | 'Return' | 'Other'>('Expired');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const requestId = useRef<string | null>(null);
 
   if (!isOpen || !item) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setError('');
     const numQty = Number(quantity) || 0;
     if (numQty <= 0) {
-      alert('Please enter a valid adjustment quantity');
+      setError('Please enter a valid adjustment quantity');
       return;
     }
     if (type === 'reduce' && numQty > item.currentStock) {
-      alert(`Cannot reduce more than current stock (${item.currentStock})`);
+      setError(`Cannot reduce more than current stock (${item.currentStock})`);
       return;
     }
 
     setIsSubmitting(true);
     try {
-      await adjustStock({
-        itemId: item.id,
-        itemName: item.name,
-        batchNumber: item.batchNumber,
-        type,
-        quantity: numQty,
-        reason,
-        notes: notes.trim() || undefined
+      requestId.current ??= crypto.randomUUID();
+      const saved = await recordOperation({
+        operation: 'adjustment', requestId: requestId.current,
+        data: { itemId: item.id, type, quantity: numQty, reason, notes: notes.trim() || undefined },
       });
+      if (!saved) return;
+      requestId.current = null;
       onClose();
     } catch (err) {
-      console.error(err);
-      alert('Failed to adjust stock');
+      setError(err instanceof Error ? err.message : 'Could not adjust stock.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div role="dialog" aria-modal="true" aria-label="Adjust Stock Level" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
       <div className="w-full max-w-md bg-[#171916] border border-white/10 rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08] bg-[#1c1f1a]">
           <div className="flex items-center gap-2.5">
@@ -67,12 +68,13 @@ export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentM
               <p className="text-[11px] text-[#9A9C97]">{item.name} (Batch: {item.batchNumber})</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 text-[#9A9C97] hover:text-white rounded-full">
+          <button type="button" disabled={isSubmitting} onClick={onClose} className="p-1.5 text-[#9A9C97] hover:text-white rounded-full">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {error && <p role="alert" className="text-red-400">{error}</p>}
           <div className="p-3 rounded-xl bg-black/30 border border-white/5 flex justify-between items-center">
             <div>
               <span className="text-[#9A9C97] block">Current Available Stock</span>
@@ -119,7 +121,8 @@ export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentM
               <label className="text-[11px] text-[#9A9C97] block mb-1">Quantity ({item.unit}) *</label>
               <input
                 type="number"
-                min="1"
+                min="0.000001"
+                step="0.000001"
                 placeholder="1"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value === '' ? '' : Number(e.target.value))}
@@ -159,6 +162,7 @@ export function StockAdjustmentModal({ item, isOpen, onClose }: StockAdjustmentM
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-white/10">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
               className="px-4 py-2 text-xs text-[#9A9C97] hover:text-white"
             >

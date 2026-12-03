@@ -1,31 +1,36 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import {
-  IndianRupee,
-  Plus,
-  Search,
-  Filter,
-  Trash2,
-  TrendingDown,
-  Calendar,
-  PieChart as PieIcon,
-  Tag
-} from 'lucide-react';
+import { Plus, Search, Trash2 } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts';
 import { useClinicStore } from '@/store/useClinicStore';
+import { usePermission } from '@/hooks/useAuth';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { RecordExpenseModal } from '@/components/clinic/RecordExpenseModal';
 
+const COLORS = ['#54D68C', '#FFB871', '#AEC6FF', '#FFB4AB', '#FFDCB8', '#9A9C97', '#D9E5FF'];
+
 export default function ClinicExpensesPage() {
+  const canEdit = usePermission('clinic', 'edit');
   const { expenses, deleteExpense } = useClinicStore();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Category Colors
-  const COLORS = ['#54D68C', '#FFB871', '#AEC6FF', '#FFB4AB', '#FFDCB8', '#9A9C97', '#D9E5FF'];
+  async function removeExpense(id: string) {
+    setSaveError('');
+    setDeletingId(id);
+    try {
+      await deleteExpense(id);
+    } catch {
+      setSaveError('Could not delete the expense. Try again.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   // Category totals
   const categoryTotals = useMemo(() => {
@@ -61,6 +66,7 @@ export default function ClinicExpensesPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <ClinicNav />
+      {saveError && <p role="alert" className="text-red-400">{saveError}</p>}
 
       {/* Top Header & Metrics */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -71,6 +77,7 @@ export default function ClinicExpensesPage() {
               <p className="text-xs text-[#9A9C97]">Track supply purchases, doctor payouts, staff salaries & utilities</p>
             </div>
             <button
+              disabled={!canEdit}
               onClick={() => setIsExpenseModalOpen(true)}
               className="flex items-center gap-1.5 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2 rounded-full transition-all shadow-md"
             >
@@ -201,7 +208,8 @@ export default function ClinicExpensesPage() {
                     </td>
                     <td className="py-3 px-3 text-right">
                       <button
-                        onClick={() => deleteExpense(exp.id)}
+                        onClick={() => void removeExpense(exp.id)}
+                        disabled={!canEdit || deletingId !== null}
                         className="text-[#9A9C97] hover:text-red-400 p-1 hover:bg-red-500/10 rounded transition-colors"
                         title="Delete Entry"
                       >
@@ -216,7 +224,7 @@ export default function ClinicExpensesPage() {
         </div>
       </div>
 
-      <RecordExpenseModal isOpen={isExpenseModalOpen} onClose={() => setIsExpenseModalOpen(false)} />
+      {isExpenseModalOpen && <RecordExpenseModal isOpen onClose={() => setIsExpenseModalOpen(false)} />}
     </div>
   );
 }

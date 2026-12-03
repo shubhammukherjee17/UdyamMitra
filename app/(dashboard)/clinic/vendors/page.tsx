@@ -13,11 +13,13 @@ import {
   ClockAlert
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
+import { usePermission } from '@/hooks/useAuth';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { AddSupplierModal } from '@/components/clinic/AddSupplierModal';
 import { PurchaseBillModal } from '@/components/clinic/PurchaseBillModal';
 
 export default function ClinicVendorsPage() {
+  const canEdit = usePermission('clinic', 'edit');
   const { suppliers, purchaseBills } = useClinicStore();
 
   const [activeTab, setActiveTab] = useState<'suppliers' | 'purchases'>('suppliers');
@@ -67,6 +69,7 @@ export default function ClinicVendorsPage() {
 
           {activeTab === 'suppliers' ? (
             <button
+              disabled={!canEdit}
               onClick={() => setIsAddSupplierOpen(true)}
               className="flex items-center gap-1.5 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2 rounded-full transition-all shadow-md"
             >
@@ -75,6 +78,7 @@ export default function ClinicVendorsPage() {
             </button>
           ) : (
             <button
+              disabled={!canEdit}
               onClick={() => setIsPurchaseOpen(true)}
               className="flex items-center gap-1.5 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2 rounded-full transition-all shadow-md"
             >
@@ -115,11 +119,11 @@ export default function ClinicVendorsPage() {
                 <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-white/5 text-xs">
                   <div className="p-2 rounded-lg bg-black/30 border border-white/5">
                     <span className="text-[10px] text-[#9A9C97] block">Total Purchases</span>
-                    <strong className="font-mono text-white text-sm">₹{(sup.totalPurchases || 0).toFixed(0)}</strong>
+                    <strong className="font-mono text-white text-sm">₹{(sup.totalPurchases ?? 0).toFixed(2)}</strong>
                   </div>
                   <div className="p-2 rounded-lg bg-black/30 border border-white/5">
                     <span className="text-[10px] text-[#9A9C97] block">Payable Balance</span>
-                    <strong className="font-mono text-[#FFB871] text-sm">₹{sup.outstandingBalance.toFixed(0)}</strong>
+                    <strong className="font-mono text-[#FFB871] text-sm">₹{(sup.outstandingBalance ?? 0).toFixed(2)}</strong>
                   </div>
                 </div>
 
@@ -195,7 +199,7 @@ export default function ClinicVendorsPage() {
 
       {/* Modals */}
       <AddSupplierModal isOpen={isAddSupplierOpen} onClose={() => setIsAddSupplierOpen(false)} />
-      <PurchaseBillModal isOpen={isPurchaseOpen} onClose={() => setIsPurchaseOpen(false)} />
+      {isPurchaseOpen && <PurchaseBillModal isOpen onClose={() => setIsPurchaseOpen(false)} />}
     </div>
   );
 }

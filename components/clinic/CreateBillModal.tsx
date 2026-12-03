@@ -1,8 +1,10 @@
 'use client';
 
 import { workspaceRevision } from '@/lib/workspace/revision';
+import { clinicBillInput, clinicBillLine, clinicBillPayment, clinicBillTotals, type ClinicBillInput } from '@/lib/clinic/bill';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { format } from 'date-fns';
 import {
   X,
   Plus,
@@ -16,7 +18,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
-import { ClinicBillItem, ClinicPaymentMethod, ClinicBill } from '@/types/clinic';
+import type { ClinicPaymentMethod, ClinicBill } from '@/types/clinic';
 import { AnimatedNumber, NumberFlowGroup } from '@/components/ui/AnimatedNumber';
 
 interface CreateBillModalProps {
@@ -25,263 +27,151 @@ interface CreateBillModalProps {
   onBillCreated?: (createdBill: ClinicBill) => void;
 }
 
-export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillModalProps) {
-  const { patients, doctors, services, inventory, settings, addBill, addPatient } = useClinicStore();
+export function CreateBillModal({ isOpen, ...props }: CreateBillModalProps) {
+  return isOpen ? <ClinicBillForm {...props} /> : null;
+}
 
-  const [selectedPatientId, setSelectedPatientId] = useState<string>('');
+type DraftLine = ClinicBillInput['items'][number];
+
+function newLine(): DraftLine {
+  return { id: crypto.randomUUID(), name: '', type: 'service', quantity: 1, unitPrice: 0, discount: 0, taxRate: 0 };
+}
+
+function previewLine(item: DraftLine) {
+  try {
+    const { net, tax } = clinicBillLine(item);
+    return `₹${((net + tax) / 100).toFixed(2)}`;
+  } catch {
+    return '—';
+  }
+}
+
+function ClinicBillForm({ onClose, onBillCreated }: Omit<CreateBillModalProps, 'isOpen'>) {
+  const { patients, doctors, services, inventory, addBill } = useClinicStore();
+  const activeDoctors = doctors.filter(doctor => doctor.isActive !== false);
+  const [patientId, setSelectedPatientId] = useState('');
   const [patientSearch, setPatientSearch] = useState('');
   const [isAddingNewPatient, setIsAddingNewPatient] = useState(false);
   const [newPatientName, setNewPatientName] = useState('');
   const [newPatientPhone, setNewPatientPhone] = useState('');
   const [newPatientAge, setNewPatientAge] = useState<number | string>(30);
   const [newPatientGender, setNewPatientGender] = useState<'Male' | 'Female' | 'Other'>('Male');
-
-  const [selectedDoctorId, setSelectedDoctorId] = useState<string>(doctors[0]?.id || '');
-  const [billDate, setBillDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [selectedDoctorId, setSelectedDoctorId] = useState(activeDoctors[0]?.id ?? '');
+  const [billDate, setBillDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [paymentMethod, setPaymentMethod] = useState<ClinicPaymentMethod>('Cash');
   const [transactionRef, setTransactionRef] = useState('');
   const [notes, setNotes] = useState('');
   const [overallDiscount, setOverallDiscount] = useState<number | string>(0);
-
-  // Line items
-  const [items, setItems] = useState<ClinicBillItem[]>([
-    {
-      id: '1',
-      name: 'General Consultation',
-      type: 'service',
-      quantity: 1,
-      unitPrice: 500,
-      discount: 0,
-      taxRate: 0,
-      taxAmount: 0,
-      totalAmount: 500
-    }
+  const [items, setItems] = useState<DraftLine[]>(() => [
+    { ...newLine(), name: 'General Consultation', unitPrice: 500 },
   ]);
-
-  const [amountPaidInput, setAmountPaidInput] = useState<string>('');
+  const [amountPaidInput, setAmountPaidInput] = useState('');
   const [isFullPayment, setIsFullPayment] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const submitting = useRef(false);
+  const requestId = useRef<string | null>(null);
 
-  // Filtered patients
   const filteredPatients = useMemo(() => {
-    if (!patientSearch.trim()) return patients.slice(0, 8);
-    const q = patientSearch.toLowerCase();
-    return patients.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.phone.includes(q) ||
-        p.uhid.toLowerCase().includes(q)
-    );
+    const query = patientSearch.trim().toLowerCase();
+    if (!query) return patients.slice(0, 8);
+    return patients.filter(patient => patient.name.toLowerCase().includes(query) ||
+      patient.phone?.includes(query) || patient.uhid?.toLowerCase().includes(query));
   }, [patients, patientSearch]);
 
-  const selectedPatient = useMemo(() => {
-    return patients.find((p) => p.id === selectedPatientId);
-  }, [patients, selectedPatientId]);
+  function handleItemChange<K extends keyof DraftLine>(index: number, field: K, value: DraftLine[K]) {
+    setItems(current => current.map((item, i) => i === index ? { ...item, [field]: value } : item));
+  }
 
-  const selectedDoctor = useMemo(() => {
-    return doctors.find((d) => d.id === selectedDoctorId);
-  }, [doctors, selectedDoctorId]);
+  function addItemRow() {
+    setItems(current => [...current, newLine()]);
+  }
 
-  // Handle line item updates
-  const handleItemChange = (index: number, field: keyof ClinicBillItem, value: unknown) => {
-    const updated = [...items];
-    const item = { ...updated[index], [field]: value };
+  function removeItemRow(index: number) {
+    setItems(current => current.filter((_, i) => i !== index));
+  }
 
-    // Recalculate item totals
-    const qty = Number(item.quantity) || 1;
-    const price = Number(item.unitPrice) || 0;
-    const disc = Number(item.discount) || 0;
-    const taxRate = Number(item.taxRate) || 0;
-
-    const baseAmount = Math.max(0, qty * price - disc);
-    const taxAmt = Number(((baseAmount * taxRate) / 100).toFixed(2));
-    const totalAmt = Number((baseAmount + taxAmt).toFixed(2));
-
-    item.taxAmount = taxAmt;
-    item.totalAmount = totalAmt;
-    updated[index] = item;
-    setItems(updated);
-  };
-
-  const addItemRow = () => {
-    setItems([
-      ...items,
-      {
-        id: String(Date.now()),
-        name: '',
-        type: 'service',
-        quantity: 1,
-        unitPrice: 0,
-        discount: 0,
-        taxRate: 0,
-        taxAmount: 0,
-        totalAmount: 0
-      }
-    ]);
-  };
-
-  const removeItemRow = (index: number) => {
-    if (items.length <= 1) return;
-    setItems(items.filter((_, i) => i !== index));
-  };
-
-  const handleSelectCatalogItem = (index: number, itemId: string, itemType: 'service' | 'medicine') => {
-    if (itemType === 'service') {
-      const srv = services.find((s) => s.id === itemId);
-      if (!srv) return;
-      handleItemChange(index, 'name', srv.name);
-      handleItemChange(index, 'type', 'service');
-      handleItemChange(index, 'itemId', srv.id);
-      handleItemChange(index, 'unitPrice', srv.defaultPrice);
-      handleItemChange(index, 'taxRate', srv.taxRate);
-    } else {
-      const med = inventory.find((m) => m.id === itemId);
-      if (!med) return;
-      handleItemChange(index, 'name', `${med.name} (${med.unit})`);
-      handleItemChange(index, 'type', 'medicine');
-      handleItemChange(index, 'itemId', med.id);
-      handleItemChange(index, 'unitPrice', med.sellingPrice);
-      handleItemChange(index, 'taxRate', med.taxRate);
-      handleItemChange(index, 'batchNumber', med.batchNumber);
-      handleItemChange(index, 'expiryDate', med.expiryDate);
+  function handleSelectCatalogItem(value: string) {
+    const [type, id] = value.split(':');
+    const service = services.find(record => type === 'service' && record.id === id);
+    const medicine = inventory.find(record => type === 'medicine' && record.id === id);
+    if (service) {
+      setItems(current => [...current, { ...newLine(), itemId: service.id, name: service.name, unitPrice: service.defaultPrice, taxRate: service.taxRate }]);
+    } else if (medicine) {
+      setItems(current => [...current, {
+        ...newLine(), itemId: medicine.id, name: medicine.name,
+        type: medicine.category === 'Consumables' ? 'consumable' : 'medicine',
+        unitPrice: medicine.sellingPrice, taxRate: medicine.taxRate,
+      }]);
     }
-  };
+  }
 
-  // Summary Totals
-  const subtotal = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.quantity) || 1) * (Number(item.unitPrice) || 0), 0);
-  }, [items]);
+  const preview = useMemo(() => {
+    try {
+      return clinicBillTotals(items, Number(overallDiscount));
+    } catch {
+      return null;
+    }
+  }, [items, overallDiscount]);
+  const { subtotal = 0, discountTotal: totalDiscount = 0, taxTotal = 0, grandTotal = 0 } = preview?.amounts ?? {};
+  const amountPaid = isFullPayment ? 'full' : Number(amountPaidInput);
+  const displayPaid = amountPaid === 'full' ? grandTotal : amountPaid;
+  const balanceDue = Math.max(0, Math.round((grandTotal - displayPaid) * 100) / 100);
 
-  const itemDiscounts = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.discount) || 0), 0);
-  }, [items]);
-
-  const totalDiscount = useMemo(() => {
-    return itemDiscounts + (Number(overallDiscount) || 0);
-  }, [itemDiscounts, overallDiscount]);
-
-  const taxTotal = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.taxAmount) || 0), 0);
-  }, [items]);
-
-  const grandTotal = useMemo(() => {
-    const raw = subtotal - totalDiscount + taxTotal;
-    return Math.max(0, Number(raw.toFixed(2)));
-  }, [subtotal, totalDiscount, taxTotal]);
-
-  const amountPaid = useMemo(() => {
-    if (isFullPayment) return grandTotal;
-    return Math.min(grandTotal, Math.max(0, Number(amountPaidInput) || 0));
-  }, [isFullPayment, grandTotal, amountPaidInput]);
-
-  const balanceDue = useMemo(() => {
-    return Math.max(0, Number((grandTotal - amountPaid).toFixed(2)));
-  }, [grandTotal, amountPaid]);
-
-  const handleSubmit = async (andPrint: boolean = false) => {
+  const handleSubmit = async () => {
+    if (submitting.current) return;
     const isCurrent = workspaceRevision.capture();
-    let patId = selectedPatientId;
-    let patName = selectedPatient?.name || '';
-    let patPhone = selectedPatient?.phone || '';
-    let patUhid = selectedPatient?.uhid || '';
-
-    // If new patient was typed inline
-    if (isAddingNewPatient || !patId) {
-      if (!newPatientName.trim() || !newPatientPhone.trim()) {
-        alert('Please provide patient name and phone number');
-        return;
-      }
-      const newUhid = `UHID-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-      patId = await addPatient({
-        uhid: newUhid,
-        name: newPatientName.trim(),
-        phone: newPatientPhone.trim(),
-        age: Number(newPatientAge) || 0,
-        gender: newPatientGender,
-        bloodGroup: 'Unknown',
-        allergies: [],
-        chronicConditions: []
+    setError('');
+    try {
+      requestId.current ??= crypto.randomUUID();
+      const parsed = clinicBillInput.safeParse({
+        requestId: requestId.current, date: billDate,
+        patient: isAddingNewPatient ? {
+          name: newPatientName, phone: newPatientPhone, age: Number(newPatientAge), gender: newPatientGender,
+        } : { id: patientId },
+        doctorId: selectedDoctorId || undefined,
+        items, overallDiscount: Number(overallDiscount), amountPaid, paymentMethod,
+        transactionRef, notes,
       });
-      patName = newPatientName.trim();
-      patPhone = newPatientPhone.trim();
-      patUhid = newUhid;
+      if (!parsed.success) {
+        const field = parsed.error.issues[0].path[0];
+        throw new Error(field === 'patient' ? 'Choose a patient or enter the new patient’s details.' :
+          'Check the bill date, line descriptions, quantities, prices, and payment.');
+      }
+      if (items.some(line => line.type !== 'service' && !line.itemId)) {
+        throw new Error('Add medicines and consumables from the pharmacy catalog so the correct stock is deducted.');
+      }
+      clinicBillPayment(amountPaid, clinicBillTotals(items, Number(overallDiscount)).totalCents);
+      submitting.current = true;
+      setIsSaving(true);
+      const posted = await addBill(parsed.data);
+      if (!posted || !isCurrent()) return;
+      onBillCreated?.(posted);
+      onClose();
+    } catch (cause) {
+      if (isCurrent()) setError(cause instanceof Error ? cause.message : 'Could not confirm the bill. Retry this form.');
+    } finally {
+      submitting.current = false;
+      if (isCurrent()) setIsSaving(false);
     }
-
-    const billNumber = `${settings.billPrefix || 'CLN'}-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-
-    const cgst = Number((taxTotal / 2).toFixed(2));
-    const sgst = Number((taxTotal / 2).toFixed(2));
-
-    const sanitizedItems: ClinicBillItem[] = items.map((item) => ({
-      ...item,
-      quantity: Number(item.quantity) || 1,
-      unitPrice: Number(item.unitPrice) || 0,
-      discount: Number(item.discount) || 0,
-      taxRate: Number(item.taxRate) || 0,
-      taxAmount: Number(item.taxAmount) || 0,
-      totalAmount: Number(item.totalAmount) || 0
-    }));
-
-    const billData: Omit<ClinicBill, 'id'> = {
-      billNumber,
-      date: new Date(billDate).toISOString(),
-      patientId: patId,
-      patientName: patName,
-      patientPhone: patPhone,
-      patientUhid: patUhid,
-      doctorId: selectedDoctor?.id,
-      doctorName: selectedDoctor?.name || 'Clinic General',
-      items: sanitizedItems,
-      subtotal,
-      discountTotal: totalDiscount,
-      taxTotal,
-      cgstTotal: cgst,
-      sgstTotal: sgst,
-      igstTotal: 0,
-      grandTotal,
-      amountPaid,
-      balanceDue,
-      paymentMethod,
-      paymentStatus: balanceDue === 0 ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'pending',
-      transactionRef: transactionRef.trim() || undefined,
-      notes: notes.trim() || undefined,
-      createdAt: new Date().toISOString(),
-      createdBy: settings.activeRole
-    };
-
-    if (!isCurrent()) return;
-    const newDocId = await addBill(billData);
-    if (!isCurrent()) return;
-    const created = { id: newDocId, ...billData };
-
-    if (onBillCreated) {
-      onBillCreated(created);
-    }
-
-    onClose();
   };
 
-  // Keyboard shortcut listener within modal
   useEffect(() => {
-    if (!isOpen) return;
-
-    const handleModalKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'F2' || (e.ctrlKey && e.key === 'Enter') || (e.metaKey && e.key === 'Enter')) {
-        e.preventDefault();
-        handleSubmit(false);
+    const handleModalKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!submitting.current) onClose();
+      } else if (event.key === 'F2' || ((event.ctrlKey || event.metaKey) && event.key === 'Enter')) {
+        event.preventDefault();
+        void handleSubmit();
       }
     };
-
     window.addEventListener('keydown', handleModalKeyDown);
     return () => window.removeEventListener('keydown', handleModalKeyDown);
-  }, [isOpen, handleSubmit, onClose]);
-
-  if (!isOpen) return null;
+  }, [handleSubmit, onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-labelledby="clinic-bill-title" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
       <div className="relative w-full max-w-4xl bg-[#141613] border border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08] bg-[#1a1c18]">
@@ -290,12 +180,14 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
               <Receipt className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-heading font-bold text-lg text-white">Create Patient Bill & Receipt</h2>
+              <h2 id="clinic-bill-title" className="font-heading font-bold text-lg text-white">Create Patient Bill & Receipt</h2>
               <p className="text-xs text-[#9A9C97]">Instant reception billing with live GST and stock updates</p>
             </div>
           </div>
           <button
             onClick={onClose}
+            disabled={isSaving}
+            aria-label="Close bill form"
             className="p-2 text-[#9A9C97] hover:text-white hover:bg-white/[0.05] rounded-full transition-colors"
           >
             <X className="w-5 h-5" />
@@ -303,7 +195,8 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6 layout-scrollbar">
+        {error && <p role="alert" className="px-6 py-3 bg-red-500/10 text-sm text-red-200">{error}</p>}
+        <fieldset disabled={isSaving} className="min-w-0 flex-1 overflow-y-auto p-6 space-y-6 layout-scrollbar">
           {/* Section 1: Patient & Doctor Selection */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
             {/* Patient Picker */}
@@ -335,7 +228,8 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                     />
                   </div>
                   <select
-                    value={selectedPatientId}
+                    aria-label="Patient"
+                    value={patientId}
                     onChange={(e) => {
                       setSelectedPatientId(e.target.value);
                       setIsAddingNewPatient(false);
@@ -398,7 +292,8 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                   onChange={(e) => setSelectedDoctorId(e.target.value)}
                   className="w-full bg-[#1c1f1a] border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#54D68C]"
                 >
-                  {doctors.map((d) => (
+                  <option value="">Clinic General</option>
+                  {activeDoctors.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name} ({d.specialization}) - Fee: ₹{d.consultationFee}
                     </option>
@@ -443,21 +338,14 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
               <div className="flex items-center gap-2">
                 {/* Fast catalog presets */}
                 <select
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      const [type, id] = e.target.value.split(':');
-                      addItemRow();
-                      setTimeout(() => {
-                        handleSelectCatalogItem(items.length, id, type as 'service' | 'medicine');
-                      }, 50);
-                      e.target.value = '';
-                    }
-                  }}
+                  aria-label="Add from catalog"
+                  value=""
+                  onChange={event => handleSelectCatalogItem(event.target.value)}
                   className="bg-[#1f221c] border border-white/10 text-[11px] text-[#54D68C] rounded-lg px-2.5 py-1 focus:outline-none cursor-pointer"
                 >
                   <option value="">+ Add From Catalog...</option>
                   <optgroup label="Clinic Services">
-                    {services.map((s) => (
+                    {services.filter(service => service.isActive !== false).map((s) => (
                       <option key={s.id} value={`service:${s.id}`}>
                         {s.name} (₹{s.defaultPrice})
                       </option>
@@ -504,6 +392,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                         <input
                           type="text"
                           value={item.name}
+                          readOnly={Boolean(item.itemId && item.type !== 'service')}
                           onChange={(e) => handleItemChange(idx, 'name', e.target.value)}
                           placeholder="Service or medicine name"
                           className="w-full bg-transparent border-b border-transparent hover:border-white/20 focus:border-[#54D68C] px-1 py-1 text-white focus:outline-none"
@@ -512,7 +401,8 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                       <td className="p-2">
                         <select
                           value={item.type}
-                          onChange={(e) => handleItemChange(idx, 'type', e.target.value)}
+                          disabled={Boolean(item.itemId)}
+                          onChange={(e) => handleItemChange(idx, 'type', e.target.value as DraftLine['type'])}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-[11px] text-white focus:outline-none"
                         >
                           <option value="service">Service</option>
@@ -523,9 +413,11 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                       <td className="p-2">
                         <input
                           type="number"
-                          min="1"
-                          value={item.quantity}
-                          onChange={(e) => handleItemChange(idx, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
+                          aria-label={`Line ${idx + 1} quantity`}
+                          min="0.000001"
+                          step="any"
+                          value={Number.isFinite(item.quantity) ? item.quantity : ''}
+                          onChange={(e) => handleItemChange(idx, 'quantity', e.target.valueAsNumber)}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-center text-white focus:outline-none"
                         />
                       </td>
@@ -533,8 +425,9 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                         <input
                           type="number"
                           min="0"
-                          value={item.unitPrice}
-                          onChange={(e) => handleItemChange(idx, 'unitPrice', e.target.value === '' ? '' : Number(e.target.value))}
+                          step="0.01"
+                          value={Number.isFinite(item.unitPrice) ? item.unitPrice : ''}
+                          onChange={(e) => handleItemChange(idx, 'unitPrice', e.target.valueAsNumber)}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-right text-white focus:outline-none"
                         />
                       </td>
@@ -542,8 +435,9 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                         <input
                           type="number"
                           min="0"
-                          value={item.discount}
-                          onChange={(e) => handleItemChange(idx, 'discount', e.target.value === '' ? '' : Number(e.target.value))}
+                          step="0.01"
+                          value={Number.isFinite(item.discount) ? item.discount : ''}
+                          onChange={(e) => handleItemChange(idx, 'discount', Number(e.target.value))}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-right text-white focus:outline-none"
                         />
                       </td>
@@ -560,7 +454,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
                         </select>
                       </td>
                       <td className="p-2 text-right font-mono font-semibold text-white">
-                        ₹{item.totalAmount.toFixed(2)}
+                        {previewLine(item)}
                       </td>
                       <td className="p-2 text-center">
                         <button
@@ -691,7 +585,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
               </div>
             </NumberFlowGroup>
           </div>
-        </div>
+        </fieldset>
 
         {/* Modal Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-white/[0.08] bg-[#1a1c18]">
@@ -699,6 +593,7 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
             <button
               type="button"
               onClick={onClose}
+              disabled={isSaving}
               className="px-4 py-2 text-xs font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05] rounded-full transition-colors cursor-pointer"
             >
               Cancel <span className="text-[10px] text-[#7D807B] font-mono ml-1">[Esc]</span>
@@ -710,11 +605,12 @@ export function CreateBillModal({ isOpen, onClose, onBillCreated }: CreateBillMo
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => handleSubmit(false)}
+              disabled={isSaving}
+              onClick={() => void handleSubmit()}
               className="px-5 py-2 rounded-full bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs transition-all active:scale-[0.98] shadow-md shadow-[#54D68C]/15 flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Generate Bill & Receipt</span>
+              <span>{isSaving ? 'Posting bill…' : 'Generate Bill & Receipt'}</span>
             </button>
           </div>
         </div>

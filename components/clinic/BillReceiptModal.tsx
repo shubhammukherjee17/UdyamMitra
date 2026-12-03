@@ -17,6 +17,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { ClinicBill } from '@/types/clinic';
 import { useClinicStore } from '@/store/useClinicStore';
+import { clinicBalanceDue, clinicNetPaid } from '@/lib/clinic/settlement';
 
 interface BillReceiptModalProps {
   bill: ClinicBill | null;
@@ -35,8 +36,9 @@ export function BillReceiptModal({ bill, isOpen, onClose }: BillReceiptModalProp
     window.print();
   };
 
-  const upiPayUrl = settings.upiId
-    ? `upi://pay?pa=${encodeURIComponent(settings.upiId)}&pn=${encodeURIComponent(settings.clinicName)}&am=${bill.balanceDue > 0 ? bill.balanceDue : bill.grandTotal}&cu=INR&tn=${encodeURIComponent(`Bill ${bill.billNumber}`)}`
+  const balanceDue = clinicBalanceDue(bill);
+  const upiPayUrl = settings.upiId && balanceDue > 0
+    ? `upi://pay?pa=${encodeURIComponent(settings.upiId)}&pn=${encodeURIComponent(settings.clinicName)}&am=${balanceDue}&cu=INR&tn=${encodeURIComponent(`Bill ${bill.billNumber}`)}`
     : '';
 
   const handleShareWhatsApp = () => {
@@ -46,8 +48,8 @@ export function BillReceiptModal({ bill, isOpen, onClose }: BillReceiptModalProp
       `Doctor: ${bill.doctorName}%0A` +
       `Date: ${new Date(bill.date).toLocaleDateString()}%0A` +
       `Total: ₹${bill.grandTotal.toFixed(2)}%0A` +
-      `Paid: ₹${bill.amountPaid.toFixed(2)}%0A` +
-      `Balance Due: ₹${bill.balanceDue.toFixed(2)}%0A` +
+      `Net paid: ₹${clinicNetPaid(bill).toFixed(2)}%0A` +
+      `Balance Due: ₹${balanceDue.toFixed(2)}%0A` +
       `Thank you for visiting Aarogya Mitra Clinic.`;
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
@@ -227,13 +229,18 @@ export function BillReceiptModal({ bill, isOpen, onClose }: BillReceiptModalProp
                   <span className="font-mono">₹{bill.grandTotal.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-gray-700 font-medium">
-                  <span>Amount Paid:</span>
-                  <span className="font-mono text-green-800">₹{bill.amountPaid.toFixed(2)}</span>
+                  <span>Net paid:</span>
+                  <span className="font-mono text-green-800">₹{clinicNetPaid(bill).toFixed(2)}</span>
                 </div>
+                {Boolean(bill.refundAmount) && (
+                  <div className="flex justify-between text-gray-700">
+                    <span>Refunded:</span><span className="font-mono">₹{bill.refundAmount?.toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-bold text-xs pt-1 border-t border-gray-200">
-                  <span className={bill.balanceDue > 0 ? 'text-amber-800' : 'text-gray-700'}>Balance Due:</span>
-                  <span className={bill.balanceDue > 0 ? 'font-mono text-amber-800' : 'font-mono text-green-800'}>
-                    ₹{bill.balanceDue.toFixed(2)}
+                  <span className={balanceDue > 0 ? 'text-amber-800' : 'text-gray-700'}>Balance Due:</span>
+                  <span className={balanceDue > 0 ? 'font-mono text-amber-800' : 'font-mono text-green-800'}>
+                    ₹{balanceDue.toFixed(2)}
                   </span>
                 </div>
               </div>

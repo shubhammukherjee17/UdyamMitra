@@ -15,6 +15,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
+import { usePermission } from '@/hooks/useAuth';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { AddInventoryItemModal } from '@/components/clinic/AddInventoryItemModal';
 import { StockAdjustmentModal } from '@/components/clinic/StockAdjustmentModal';
@@ -22,6 +23,7 @@ import { PurchaseBillModal } from '@/components/clinic/PurchaseBillModal';
 import { ClinicInventoryItem } from '@/types/clinic';
 
 export default function ClinicInventoryPage() {
+  const canEdit = usePermission('clinic', 'edit');
   const { inventory, stockAdjustments } = useClinicStore();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -142,12 +144,14 @@ export default function ClinicInventoryPage() {
 
           <div className="flex items-center gap-2">
             <button
+              disabled={!canEdit}
               onClick={() => setIsPurchaseOpen(true)}
               className="flex items-center gap-1.5 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold px-3.5 py-2 rounded-full transition-all"
             >
               <span>+ Record Supplier Bill</span>
             </button>
             <button
+              disabled={!canEdit}
               onClick={() => setIsAddItemOpen(true)}
               className="flex items-center gap-1.5 bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] font-heading font-bold text-xs px-4 py-2 rounded-full transition-all shadow-md"
             >
@@ -229,6 +233,7 @@ export default function ClinicInventoryPage() {
                       </td>
                       <td className="py-3 px-3 text-right">
                         <button
+                          disabled={!canEdit}
                           onClick={() => setSelectedAdjustItem(item)}
                           className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white text-[11px] font-medium transition-colors inline-flex items-center gap-1"
                         >
@@ -264,12 +269,12 @@ export default function ClinicInventoryPage() {
 
       {/* Modals */}
       <AddInventoryItemModal isOpen={isAddItemOpen} onClose={() => setIsAddItemOpen(false)} />
-      <StockAdjustmentModal
+      {selectedAdjustItem && <StockAdjustmentModal
         item={selectedAdjustItem}
-        isOpen={!!selectedAdjustItem}
+        isOpen
         onClose={() => setSelectedAdjustItem(null)}
-      />
-      <PurchaseBillModal isOpen={isPurchaseOpen} onClose={() => setIsPurchaseOpen(false)} />
+      />}
+      {isPurchaseOpen && <PurchaseBillModal isOpen onClose={() => setIsPurchaseOpen(false)} />}
     </div>
   );
 }

@@ -110,6 +110,64 @@ test('Clinic directories require a clinic industry and the appropriate staff per
   await assertFails(getManagerDb().collection('businesses/biz_main/clinic_patients').get());
 });
 
+test('new clinic bills and their request receipts cannot be created directly by clinic editors', async () => {
+  const bills = 'businesses/biz_clinic/clinic_bills';
+  const requests = 'businesses/biz_clinic/_clinicBillRequests';
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc(`${bills}/posted`).set({ paymentStatus: 'paid' });
+  });
+  for (const user of ['clinic_owner', 'clinic_staff']) {
+    const scoped = testEnv.authenticatedContext(user).firestore();
+    await assertSucceeds(scoped.doc(`${bills}/posted`).get());
+    await assertFails(scoped.doc(`${bills}/unposted`).set({ paymentStatus: 'paid' }));
+    await assertFails(scoped.doc(`${requests}/private`).get());
+    await assertFails(scoped.doc(`${requests}/forged`).set({ signature: 'synthetic' }));
+  }
+});
+
+test('clinic settlement records and patient financial totals are server-written', async () => {
+  const root = 'businesses/biz_clinic';
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await db.doc(`${root}/clinic_bills/settlement-fixture`).set({ balanceDue: 5 });
+    await db.doc(`${root}/clinic_payments/payment-fixture`).set({ amount: 5 });
+  });
+  const clinical = testEnv.authenticatedContext('clinic_staff').firestore();
+  const patient = clinical.doc(`${root}/clinic_patients/patient_fixture`);
+  await assertSucceeds(patient.update({ phone: '5550001' }));
+  await assertFails(patient.update({ outstandingBalance: 99 }));
+  await assertFails(clinical.doc(`${root}/clinic_patients/forged`).set({ name: 'Synthetic', totalSpent: 99 }));
+  await assertFails(clinical.doc(`${root}/clinic_bills/settlement-fixture`).update({ balanceDue: 0 }));
+  await assertSucceeds(clinical.doc(`${root}/clinic_payments/payment-fixture`).get());
+  await assertFails(clinical.doc(`${root}/clinic_payments/payment-fixture`).delete());
+  await assertFails(clinical.doc(`${root}/clinic_payments/forged`).set({ amount: 5 }));
+  await assertFails(clinical.doc(`${root}/_clinicSettlementRequests/private`).get());
+  await assertFails(clinical.doc(`${root}/_clinicSettlementRequests/forged`).set({ signature: 'synthetic' }));
+  await assertSucceeds(clinical.doc(`${root}/clinic_audits/directory-entry`).set({ action: 'updated_doctor' }));
+  await assertFails(clinical.doc(`${root}/clinic_audits/fake-refund`).set({ action: 'issued_refund' }));
+  await assertFails(clinical.doc(`${root}/clinic_audits/settlement-reserved`).set({ action: 'updated_doctor' }));
+});
+
+test('clinic editors can maintain directories but cannot bypass the supplier, stock or expense transactions', async () => {
+  const root = 'businesses/biz_clinic';
+  const clinic = testEnv.authenticatedContext('clinic_staff').firestore();
+  const stock = clinic.doc(`${root}/clinic_inventory/operation-stock`);
+  const supplier = clinic.doc(`${root}/clinic_suppliers/operation-supplier`);
+  await assertSucceeds(stock.set({ currentStock: 3, name: 'Synthetic stock' }));
+  await assertSucceeds(supplier.set({ name: 'Synthetic supplier', outstandingBalance: 4, totalPurchases: 0 }));
+  await assertSucceeds(stock.update({ name: 'Updated stock' }));
+  await assertSucceeds(supplier.update({ name: 'Updated supplier' }));
+  await assertFails(stock.update({ currentStock: 10 }));
+  await assertFails(supplier.update({ outstandingBalance: 10 }));
+  await assertFails(supplier.update({ totalPurchases: 10 }));
+  for (const collection of ['clinic_purchases', 'clinic_stock_adjustments', 'clinic_expenses', '_clinicOperationRequests', '_clinicPurchaseNumbers']) {
+    await assertFails(clinic.doc(`${root}/${collection}/forged`).set({ amount: 5 }));
+  }
+  for (const action of ['recorded_purchase', 'recorded_expense', 'adjusted_stock']) {
+    await assertFails(clinic.doc(`${root}/clinic_audits/forged`).set({ action }));
+  }
+});
+
 test('Expense viewers can read categories and expenses, while only editors can write categories', async () => {
   const root = 'businesses/biz_main';
   const viewer = testEnv.authenticatedContext('expense_viewer').firestore();

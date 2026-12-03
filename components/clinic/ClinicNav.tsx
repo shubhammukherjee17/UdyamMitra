@@ -24,8 +24,9 @@ import {
 import { cn } from '@/lib/utils';
 import { useClinicStore } from '@/store/useClinicStore';
 import { usePermission } from '@/hooks/useAuth';
-import { ClinicRole } from '@/types/clinic';
+import type { ClinicBill, ClinicRole } from '@/types/clinic';
 import { CreateBillModal } from '@/components/clinic/CreateBillModal';
+import { BillReceiptModal } from '@/components/clinic/BillReceiptModal';
 
 interface ClinicNavProps {
   onOpenNewBill?: () => void;
@@ -60,6 +61,7 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
   const pathname = usePathname();
   const { settings, setActiveRole } = useClinicStore();
   const [internalBillOpen, setInternalBillOpen] = useState(false);
+  const [postedBill, setPostedBill] = useState<ClinicBill | null>(null);
 
   const handleOpenBill = () => {
     if (onOpenNewBill) {
@@ -183,8 +185,10 @@ export function ClinicNav({ onOpenNewBill }: ClinicNavProps) {
         <CreateBillModal
           isOpen={internalBillOpen}
           onClose={() => setInternalBillOpen(false)}
+          onBillCreated={setPostedBill}
         />
       )}
+      <BillReceiptModal bill={postedBill} isOpen={Boolean(postedBill)} onClose={() => setPostedBill(null)} />
     </div>
   );
 }

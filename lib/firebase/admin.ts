@@ -1,4 +1,5 @@
 import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { isLocalReleaseTest } from '@/lib/firebase/releaseTest';
 
 export function getFirebaseAdmin() {
   const name = 'udyammitra-server';
@@ -8,7 +9,7 @@ export function getFirebaseAdmin() {
   const projectId = process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   if (!projectId) throw new Error('Firebase project ID is missing.');
 
-  const localEmulators = process.env.NODE_ENV !== 'production'
+  const localEmulators = (process.env.NODE_ENV !== 'production' || isLocalReleaseTest())
     && /^demo-/.test(projectId)
     && /^127\.0\.0\.1:\d+$/.test(process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '')
     && /^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '');

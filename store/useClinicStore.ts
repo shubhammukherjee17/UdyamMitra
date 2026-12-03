@@ -1,7 +1,10 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { create } from 'zustand';
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, query, where } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
+import { auth, db } from '@/lib/firebase/config';
+import type { ClinicOperationInput, ClinicOperationResult } from '@/lib/clinic/operations';
+import type { ClinicBillInput, ClinicBillResult } from '@/lib/clinic/bill';
+import { reconcileClinicBills, type ClinicSettlementInput, type ClinicSettlementResult } from '@/lib/clinic/settlement';
 import {
   Patient,
   ClinicDoctor,
@@ -20,6 +23,39 @@ import {
 } from '@/types/clinic';
 import { getCollection, getDocument, setDocument, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
 import { workspaceRevision } from '@/lib/workspace/revision';
+
+function upsertRecords<T extends { id: string }>(records: T[], saved: T[]) {
+  const ids = new Set(saved.map(record => record.id));
+  return [...saved, ...records.filter(record => !ids.has(record.id))];
+}
+
+async function submitClinicTransaction<T extends { bill: ClinicBill } | ClinicOperationResult>(
+  endpoint: 'bill' | 'settlement' | 'operations', businessId: string | null, input: ClinicBillInput | ClinicSettlementInput | ClinicOperationInput,
+  isCurrent: () => boolean,
+) {
+  const user = auth.currentUser;
+  if (!businessId || !user) throw new Error('Open an authorized clinic workspace first.');
+  const message = 'Could not confirm the save. Retry this form with the same details.';
+  let response;
+  try {
+    const token = await user.getIdToken();
+    if (!isCurrent()) return null;
+    response = await fetch(`/api/clinic/${endpoint}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, businessId }),
+    });
+  } catch {
+    throw new Error(message);
+  }
+  const result = await response.json().catch(() => null) as (T & { error?: string }) | null;
+  if (!isCurrent() || auth.currentUser !== user) return null;
+  if (!response.ok || !result || typeof result !== 'object' ||
+    !(endpoint === 'operations' ? 'audit' in result : 'bill' in result)) {
+    throw new Error(result?.error || message);
+  }
+  return result;
+}
 
 async function directoryDocumentId(path: string, id: string) {
   const saved = await getDocFromServer(doc(db, path, id));
@@ -70,11 +106,8 @@ interface ClinicState {
   fetchClinicData: () => Promise<void>;
 
   // Billing Actions
-  addBill: (bill: Omit<ClinicBill, 'id'>) => Promise<string>;
-  updateBill: (id: string, updates: Partial<ClinicBill>) => Promise<void>;
-  collectPayment: (payment: Omit<ClinicPaymentRecord, 'id'>) => Promise<string>;
-  issueRefund: (billId: string, refundAmount: number, reason: string) => Promise<void>;
-  cancelBill: (billId: string, reason: string) => Promise<void>;
+  addBill: (input: ClinicBillInput) => Promise<ClinicBill | null>;
+  settleBill: (input: ClinicSettlementInput) => Promise<boolean>;
 
   // Patient Actions
   addPatient: (patient: Omit<Patient, 'id' | 'createdAt' | 'updatedAt'>) => Promise<string>;
@@ -93,15 +126,13 @@ interface ClinicState {
   // Inventory Actions
   addInventoryItem: (item: Omit<ClinicInventoryItem, 'id' | 'createdAt'>) => Promise<string>;
   updateInventoryItem: (id: string, updates: Partial<ClinicInventoryItem>) => Promise<void>;
-  adjustStock: (adjustment: Omit<ClinicStockAdjustment, 'id' | 'date' | 'recordedBy'>) => Promise<void>;
+  recordOperation: (input: ClinicOperationInput) => Promise<boolean>;
 
   // Supplier & Purchase Actions
   addSupplier: (supplier: Omit<ClinicSupplier, 'id' | 'createdAt'>) => Promise<string>;
   updateSupplier: (id: string, updates: Partial<ClinicSupplier>) => Promise<void>;
-  addPurchaseBill: (bill: Omit<ClinicPurchaseBill, 'id'>) => Promise<string>;
 
   // Expense Actions
-  addExpense: (expense: Omit<ClinicExpense, 'id' | 'createdAt'>) => Promise<string>;
   deleteExpense: (id: string) => Promise<void>;
 
   // Settings & Role Actions
@@ -172,7 +203,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
       if (!isCurrent()) return;
 
       set({
-        bills: billsData,
+        bills: reconcileClinicBills(billsData, paymentsData),
         patients: patientsData,
         doctors: doctorsData,
         services: servicesData,
@@ -209,227 +240,35 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
     }
   },
 
-  addBill: async (billData) => {
-    const { businessId, bills, inventory, patients, settings, logAudit } = get();
-    const docId = `bill-${Date.now()}`;
-    const newBill: ClinicBill = { id: docId, ...billData };
-
-    // 1. Auto-deduct stock for sold medicines & consumables
-    const updatedInventory = [...inventory];
-    for (const item of billData.items) {
-      if (item.type === 'medicine' || item.type === 'consumable') {
-        const invIndex = updatedInventory.findIndex(
-          (inv) => (item.itemId && inv.id === item.itemId) || inv.name.toLowerCase() === item.name.toLowerCase()
-        );
-        if (invIndex >= 0) {
-          const prevStock = updatedInventory[invIndex].currentStock;
-          updatedInventory[invIndex] = {
-            ...updatedInventory[invIndex],
-            currentStock: Math.max(0, prevStock - item.quantity)
-          };
-        }
-      }
-    }
-
-    // 2. Update patient lifetime spend & outstanding balance
-    const updatedPatients = patients.map((pat) => {
-      if (pat.id === billData.patientId || pat.name.toLowerCase() === billData.patientName.toLowerCase()) {
-        return {
-          ...pat,
-          totalSpent: (pat.totalSpent || 0) + billData.grandTotal,
-          outstandingBalance: (pat.outstandingBalance || 0) + billData.balanceDue,
-          lastVisitDate: billData.date
-        };
-      }
-      return pat;
-    });
-
-    // 3. If initial payment was made, add payment record
-    const updatedPayments = [...get().payments];
-    if (billData.amountPaid > 0) {
-      const payId = `pay-${Date.now()}`;
-      const payRecord: ClinicPaymentRecord = {
-        id: payId,
-        billId: docId,
-        billNumber: billData.billNumber,
-        patientId: billData.patientId,
-        patientName: billData.patientName,
-        amount: billData.amountPaid,
-        paymentMethod: billData.paymentMethod,
-        transactionRef: billData.transactionRef,
-        paymentDate: billData.date,
-        recordedBy: settings.activeRole,
-        notes: 'Initial billing payment'
-      };
-      updatedPayments.unshift(payRecord);
-    }
-
-    set({
-      bills: [newBill, ...bills],
-      inventory: updatedInventory,
-      patients: updatedPatients,
-      payments: updatedPayments
-    });
-
-    logAudit({
-      actorName: settings.activeRole,
-      actorRole: settings.activeRole,
-      action: 'created_bill',
-      resource: 'Billing',
-      details: `Generated Bill #${billData.billNumber} for ${billData.patientName} (₹${billData.grandTotal.toFixed(2)})`
-    });
-
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_bills`, newBill).catch(console.error);
-    }
-
-    return docId;
+  addBill: async (input) => {
+    const { businessId } = get();
+    const isCurrent = workspaceRevision.capture();
+    const result = await submitClinicTransaction<ClinicBillResult>('bill', businessId, input, isCurrent);
+    if (!result) return null;
+    const balances = new Map(result.inventory.map(item => [item.id, item.currentStock]));
+    set(state => ({
+      bills: upsertRecords(state.bills, [result.bill]),
+      patients: result.patient ? upsertRecords(state.patients, [result.patient]) : state.patients,
+      inventory: state.inventory.map(item => balances.has(item.id) ? { ...item, currentStock: balances.get(item.id)! } : item),
+      payments: result.payment ? upsertRecords(state.payments, [result.payment]) : state.payments,
+      stockAdjustments: upsertRecords(state.stockAdjustments, result.movements),
+      auditLogs: result.audit ? upsertRecords(state.auditLogs, [result.audit]) : state.auditLogs,
+    }));
+    return result.bill;
   },
 
-  updateBill: async (id, updates) => {
-    const { businessId, bills, settings, logAudit } = get();
-    const updatedBills = bills.map((b) => (b.id === id ? { ...b, ...updates } : b));
-    set({ bills: updatedBills });
-
-    logAudit({
-      actorName: settings.activeRole,
-      actorRole: settings.activeRole,
-      action: 'updated_bill',
-      resource: 'Billing',
-      details: `Updated Bill #${id}`
-    });
-
-    if (businessId) {
-      updateDocument(`businesses/${businessId}/clinic_bills`, id, updates).catch(console.error);
-    }
-  },
-
-  collectPayment: async (paymentData) => {
-    const { businessId, payments, bills, patients, settings, logAudit } = get();
-    const payId = `pay-${Date.now()}`;
-    const newPayment: ClinicPaymentRecord = { id: payId, ...paymentData };
-
-    // 1. Update bill amounts
-    const targetBill = bills.find((b) => b.id === paymentData.billId || b.billNumber === paymentData.billNumber);
-    let updatedBills = [...bills];
-    if (targetBill) {
-      const newAmountPaid = targetBill.amountPaid + paymentData.amount;
-      const newBalanceDue = Math.max(0, targetBill.grandTotal - newAmountPaid);
-      const newStatus = newBalanceDue <= 0 ? 'paid' : 'partially_paid';
-
-      updatedBills = bills.map((b) =>
-        b.id === targetBill.id
-          ? {
-              ...b,
-              amountPaid: newAmountPaid,
-              balanceDue: newBalanceDue,
-              paymentStatus: newStatus
-            }
-          : b
-      );
-    }
-
-    // 2. Reduce patient outstanding balance
-    const updatedPatients = patients.map((p) => {
-      if (p.id === paymentData.patientId || p.name.toLowerCase() === paymentData.patientName.toLowerCase()) {
-        return {
-          ...p,
-          outstandingBalance: Math.max(0, (p.outstandingBalance || 0) - paymentData.amount)
-        };
-      }
-      return p;
-    });
-
-    set({
-      payments: [newPayment, ...payments],
-      bills: updatedBills,
-      patients: updatedPatients
-    });
-
-    logAudit({
-      actorName: settings.activeRole,
-      actorRole: settings.activeRole,
-      action: 'collected_payment',
-      resource: 'Payment',
-      details: `Collected ₹${paymentData.amount.toFixed(2)} for Bill #${paymentData.billNumber} from ${paymentData.patientName} via ${paymentData.paymentMethod}`
-    });
-
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_payments`, newPayment).catch(console.error);
-    }
-
-    return payId;
-  },
-
-  issueRefund: async (billId, refundAmount, reason) => {
-    const { bills, settings, logAudit, businessId } = get();
-    const bill = bills.find((b) => b.id === billId);
-    if (!bill) return;
-
-    const updatedBills = bills.map((b) =>
-      b.id === billId
-        ? {
-            ...b,
-            refundAmount,
-            refundReason: reason,
-            refundDate: new Date().toISOString(),
-            paymentStatus: (refundAmount >= b.amountPaid ? 'refunded' : b.paymentStatus) as ClinicBill['paymentStatus']
-          }
-        : b
-    );
-
-    set({ bills: updatedBills });
-
-    logAudit({
-      actorName: settings.activeRole,
-      actorRole: settings.activeRole,
-      action: 'issued_refund',
-      resource: 'Billing',
-      details: `Issued refund of ₹${refundAmount.toFixed(2)} on Bill #${bill.billNumber}. Reason: ${reason}`
-    });
-
-    if (businessId) {
-      updateDocument(`businesses/${businessId}/clinic_bills`, billId, {
-        refundAmount,
-        refundReason: reason,
-        refundDate: new Date().toISOString()
-      }).catch(console.error);
-    }
-  },
-
-  cancelBill: async (billId, reason) => {
-    const { bills, settings, logAudit, businessId } = get();
-    const bill = bills.find((b) => b.id === billId);
-    if (!bill) return;
-
-    const updatedBills = bills.map((b) =>
-      b.id === billId
-        ? {
-            ...b,
-            paymentStatus: 'cancelled' as ClinicBill['paymentStatus'],
-            cancelledAt: new Date().toISOString(),
-            cancelledReason: reason
-          }
-        : b
-    );
-
-    set({ bills: updatedBills });
-
-    logAudit({
-      actorName: settings.activeRole,
-      actorRole: settings.activeRole,
-      action: 'cancelled_bill',
-      resource: 'Billing',
-      details: `Cancelled Bill #${bill.billNumber}. Reason: ${reason}`
-    });
-
-    if (businessId) {
-      updateDocument(`businesses/${businessId}/clinic_bills`, billId, {
-        paymentStatus: 'cancelled',
-        cancelledAt: new Date().toISOString(),
-        cancelledReason: reason
-      }).catch(console.error);
-    }
+  settleBill: async (input) => {
+    const { businessId } = get();
+    const isCurrent = workspaceRevision.capture();
+    const result = await submitClinicTransaction<ClinicSettlementResult>('settlement', businessId, input, isCurrent);
+    if (!result) return false;
+    set(state => ({
+      bills: upsertRecords(state.bills, [result.bill]),
+      patients: upsertRecords(state.patients, [result.patient]),
+      payments: result.payment ? upsertRecords(state.payments, [result.payment]) : state.payments,
+      auditLogs: upsertRecords(state.auditLogs, [result.audit]),
+    }));
+    return true;
   },
 
   addPatient: async (patientData) => {
@@ -549,203 +388,71 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
     if (isCurrent()) set(state => ({ services: state.services.filter(record => record.id !== id) }));
   },
 
-  addInventoryItem: async (itemData) => {
-    const { inventory, businessId } = get();
-    const itemId = `med-${Date.now()}`;
-    const newItem: ClinicInventoryItem = {
-      ...itemData,
-      id: itemId,
-      createdAt: new Date().toISOString()
-    };
-    set({ inventory: [...inventory, newItem] });
-
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_inventory`, newItem).catch(console.error);
-    }
-
-    return itemId;
+  addInventoryItem: async (data) => {
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const id = `med-${crypto.randomUUID()}`;
+    const record: ClinicInventoryItem = { ...data, id, createdAt: new Date().toISOString() };
+    await setDocument(`businesses/${businessId}/clinic_inventory`, id,
+      Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)));
+    if (isCurrent()) set(state => ({ inventory: upsertRecords(state.inventory, [record]) }));
+    return id;
   },
 
   updateInventoryItem: async (id, updates) => {
-    const { inventory, businessId } = get();
-    set({ inventory: inventory.map((i) => (i.id === id ? { ...i, ...updates } : i)) });
-
-    if (businessId) {
-      updateDocument(`businesses/${businessId}/clinic_inventory`, id, updates).catch(console.error);
-    }
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const path = `businesses/${businessId}/clinic_inventory`;
+    await updateDocument(path, await directoryDocumentId(path, id), updates);
+    if (isCurrent()) set(state => ({ inventory: state.inventory.map(record => record.id === id ? { ...record, ...updates } : record) }));
   },
 
-  adjustStock: async (adjData) => {
-    const { inventory, stockAdjustments, settings, logAudit, businessId } = get();
-    const adjId = `adj-${Date.now()}`;
-    const record: ClinicStockAdjustment = {
-      ...adjData,
-      id: adjId,
-      date: new Date().toISOString(),
-      recordedBy: settings.activeRole
-    };
-
-    const updatedInv = inventory.map((item) => {
-      if (item.id === adjData.itemId) {
-        const newStock =
-          adjData.type === 'add'
-            ? item.currentStock + adjData.quantity
-            : Math.max(0, item.currentStock - adjData.quantity);
-        return { ...item, currentStock: newStock };
-      }
-      return item;
-    });
-
-    set({
-      inventory: updatedInv,
-      stockAdjustments: [record, ...stockAdjustments]
-    });
-
-    logAudit({
-      actorName: settings.activeRole,
-      actorRole: settings.activeRole,
-      action: 'adjusted_stock',
-      resource: 'Inventory',
-      details: `${adjData.type === 'add' ? 'Added' : 'Reduced'} ${adjData.quantity} of ${adjData.itemName}. Reason: ${adjData.reason}`
-    });
-
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_stock_adjustments`, record).catch(console.error);
-    }
-  },
-
-  addSupplier: async (supData) => {
-    const { suppliers, businessId } = get();
-    const supId = `sup-${Date.now()}`;
-    const newSup: ClinicSupplier = {
-      totalPurchases: 0,
-      ...supData,
-      id: supId,
-      createdAt: new Date().toISOString()
-    };
-    set({ suppliers: [...suppliers, newSup] });
-
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_suppliers`, newSup).catch(console.error);
-    }
-
-    return supId;
+  addSupplier: async (data) => {
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const id = `sup-${crypto.randomUUID()}`;
+    const record: ClinicSupplier = { ...data, totalPurchases: 0, id, createdAt: new Date().toISOString() };
+    await setDocument(`businesses/${businessId}/clinic_suppliers`, id,
+      Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)));
+    if (isCurrent()) set(state => ({ suppliers: upsertRecords(state.suppliers, [record]) }));
+    return id;
   },
 
   updateSupplier: async (id, updates) => {
-    const { suppliers, businessId } = get();
-    set({ suppliers: suppliers.map((s) => (s.id === id ? { ...s, ...updates } : s)) });
-
-    if (businessId) {
-      updateDocument(`businesses/${businessId}/clinic_suppliers`, id, updates).catch(console.error);
-    }
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const path = `businesses/${businessId}/clinic_suppliers`;
+    await updateDocument(path, await directoryDocumentId(path, id), updates);
+    if (isCurrent()) set(state => ({ suppliers: state.suppliers.map(record => record.id === id ? { ...record, ...updates } : record) }));
   },
 
-  addPurchaseBill: async (billData) => {
-    const { purchaseBills, suppliers, inventory, settings, logAudit, businessId } = get();
-    const pbId = `pb-${Date.now()}`;
-    const newPB: ClinicPurchaseBill = { id: pbId, ...billData };
-
-    // 1. Increment inventory stocks
-    const updatedInventory = [...inventory];
-    for (const pItem of billData.items) {
-      const matchIdx = updatedInventory.findIndex(
-        (i) => (pItem.itemId && i.id === pItem.itemId) || i.name.toLowerCase() === pItem.itemName.toLowerCase()
-      );
-      if (matchIdx >= 0) {
-        updatedInventory[matchIdx] = {
-          ...updatedInventory[matchIdx],
-          currentStock: updatedInventory[matchIdx].currentStock + pItem.quantity,
-          batchNumber: pItem.batchNumber || updatedInventory[matchIdx].batchNumber,
-          expiryDate: pItem.expiryDate || updatedInventory[matchIdx].expiryDate,
-          purchasePrice: pItem.unitPrice || updatedInventory[matchIdx].purchasePrice
-        };
-      } else {
-        // Create new item in inventory
-        updatedInventory.push({
-          id: `med-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-          name: pItem.itemName,
-          sku: `SKU-${pItem.itemName.substring(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`,
-          category: pItem.category,
-          batchNumber: pItem.batchNumber,
-          expiryDate: pItem.expiryDate,
-          purchasePrice: pItem.unitPrice,
-          sellingPrice: Math.round(pItem.unitPrice * 1.4),
-          currentStock: pItem.quantity,
-          reorderLevel: 20,
-          supplierName: billData.supplierName,
-          taxRate: pItem.taxRate,
-          unit: pItem.unit || 'Strip',
-          createdAt: new Date().toISOString()
-        });
-      }
-    }
-
-    // 2. Update supplier outstanding balance & purchase total
-    const updatedSuppliers = suppliers.map((s) => {
-      if (s.id === billData.supplierId || s.name.toLowerCase() === billData.supplierName.toLowerCase()) {
-        return {
-          ...s,
-          outstandingBalance: s.outstandingBalance + billData.balanceDue,
-          totalPurchases: (s.totalPurchases || 0) + billData.grandTotal
-        };
-      }
-      return s;
-    });
-
-    set({
-      purchaseBills: [newPB, ...purchaseBills],
-      inventory: updatedInventory,
-      suppliers: updatedSuppliers
-    });
-
-    logAudit({
-      actorName: settings.activeRole,
-      actorRole: settings.activeRole,
-      action: 'recorded_purchase',
-      resource: 'Purchases',
-      details: `Recorded purchase bill #${billData.invoiceNumber} from ${billData.supplierName} (₹${billData.grandTotal.toFixed(2)})`
-    });
-
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_purchases`, newPB).catch(console.error);
-    }
-
-    return pbId;
-  },
-
-  addExpense: async (expData) => {
-    const { expenses, settings, logAudit, businessId } = get();
-    const expId = `exp-${Date.now()}`;
-    const newExp: ClinicExpense = {
-      ...expData,
-      id: expId,
-      createdAt: new Date().toISOString()
-    };
-    set({ expenses: [newExp, ...expenses] });
-
-    logAudit({
-      actorName: settings.activeRole,
-      actorRole: settings.activeRole,
-      action: 'recorded_expense',
-      resource: 'Expenses',
-      details: `Recorded expense ₹${expData.amount.toFixed(2)} under ${expData.category} (Paid to: ${expData.paidTo})`
-    });
-
-    if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_expenses`, newExp).catch(console.error);
-    }
-
-    return expId;
+  recordOperation: async (input) => {
+    const { businessId } = get();
+    const isCurrent = workspaceRevision.capture();
+    const result = await submitClinicTransaction<ClinicOperationResult>('operations', businessId, input, isCurrent);
+    if (!result) return false;
+    set(state => ({
+      inventory: upsertRecords(state.inventory, result.inventory),
+      stockAdjustments: upsertRecords(state.stockAdjustments, result.movements),
+      suppliers: result.supplier ? upsertRecords(state.suppliers, [result.supplier]) : state.suppliers,
+      purchaseBills: result.purchase ? upsertRecords(state.purchaseBills, [result.purchase]) : state.purchaseBills,
+      expenses: result.expense ? upsertRecords(state.expenses, [result.expense]) : state.expenses,
+      auditLogs: upsertRecords(state.auditLogs, [result.audit]),
+    }));
+    return true;
   },
 
   deleteExpense: async (id) => {
-    const { expenses, businessId } = get();
-    set({ expenses: expenses.filter((e) => e.id !== id) });
-
-    if (businessId) {
-      deleteDocument(`businesses/${businessId}/clinic_expenses`, id).catch(console.error);
-    }
+    const { businessId } = get();
+    if (!businessId) throw new Error('Open an authorized clinic workspace first.');
+    const isCurrent = workspaceRevision.capture();
+    const path = `businesses/${businessId}/clinic_expenses`;
+    await deleteDocument(path, await directoryDocumentId(path, id));
+    if (isCurrent()) set(state => ({ expenses: state.expenses.filter(record => record.id !== id) }));
   },
 
   updateSettings: async (updates) => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import {
   Receipt,
   Plus,
@@ -23,9 +23,13 @@ import { BillReceiptModal } from '@/components/clinic/BillReceiptModal';
 import { CollectPaymentModal } from '@/components/clinic/CollectPaymentModal';
 import { ClinicBill, ClinicPaymentStatus, ClinicPaymentMethod } from '@/types/clinic';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
+import { usePermission } from '@/hooks/useAuth';
+import { clinicBalanceDue, clinicCents, clinicNetPaid, clinicNetTotal, clinicPaymentMethod } from '@/lib/clinic/settlement';
+import { workspaceRevision } from '@/lib/workspace/revision';
 
 export default function ClinicBillingPage() {
-  const { bills, doctors, cancelBill, issueRefund } = useClinicStore();
+  const { bills, doctors, settleBill } = useClinicStore();
+  const canEdit = usePermission('clinic', 'edit');
 
   const [isNewBillOpen, setIsNewBillOpen] = useState(false);
   const [selectedReceiptBill, setSelectedReceiptBill] = useState<ClinicBill | null>(null);
@@ -42,9 +46,28 @@ export default function ClinicBillingPage() {
   const [refundBillId, setRefundBillId] = useState<string | null>(null);
   const [refundAmount, setRefundAmount] = useState<number>(0);
   const [refundReason, setRefundReason] = useState<string>('');
+  const [refundMethod, setRefundMethod] = useState<ClinicPaymentMethod>('Cash');
 
   const [cancelBillId, setCancelBillId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState<string>('');
+  const [settlementError, setSettlementError] = useState('');
+  const [settlementSaving, setSettlementSaving] = useState(false);
+  const settlementRequest = useRef<string | null>(null);
+  const submitting = useRef(false);
+
+  function openReversal(bill: ClinicBill, action: 'refund' | 'cancel') {
+    settlementRequest.current = null;
+    setSettlementError('');
+    if (action === 'refund') {
+      setRefundBillId(bill.id);
+      setRefundAmount(clinicNetPaid(bill));
+      setRefundMethod(bill.paymentMethod);
+      setRefundReason('');
+    } else {
+      setCancelBillId(bill.id);
+      setCancelReason('');
+    }
+  }
 
   // Filtered bills
   const filteredBills = useMemo(() => {
@@ -82,24 +105,41 @@ export default function ClinicBillingPage() {
   }, [bills, searchTerm, statusFilter, doctorFilter, methodFilter, dateFilter]);
 
   // Aggregate stats
-  const totalBilled = filteredBills.reduce((acc, b) => acc + (b.paymentStatus === 'cancelled' ? 0 : b.grandTotal), 0);
-  const totalCollected = filteredBills.reduce((acc, b) => acc + (b.paymentStatus === 'cancelled' ? 0 : b.amountPaid), 0);
-  const totalDue = filteredBills.reduce((acc, b) => acc + (b.paymentStatus === 'cancelled' ? 0 : b.balanceDue), 0);
+  const totalBilled = filteredBills.reduce((sum, bill) => sum + clinicNetTotal(bill), 0);
+  const totalCollected = filteredBills.reduce((sum, bill) => sum + clinicNetPaid(bill), 0);
+  const totalDue = filteredBills.reduce((sum, bill) => sum + clinicBalanceDue(bill), 0);
 
-  const handleConfirmRefund = async () => {
-    if (!refundBillId || refundAmount <= 0) return;
-    await issueRefund(refundBillId, refundAmount, refundReason || 'Patient request');
-    setRefundBillId(null);
-    setRefundAmount(0);
-    setRefundReason('');
-  };
-
-  const handleConfirmCancel = async () => {
-    if (!cancelBillId) return;
-    await cancelBill(cancelBillId, cancelReason || 'Billing error');
-    setCancelBillId(null);
-    setCancelReason('');
-  };
+  async function confirmReversal(action: 'refund' | 'cancel') {
+    if (submitting.current || !canEdit) return;
+    const id = action === 'refund' ? refundBillId : cancelBillId;
+    const bill = bills.find(record => record.id === id);
+    if (!bill) return;
+    const isCurrent = workspaceRevision.capture();
+    setSettlementError('');
+    try {
+      const reason = (action === 'refund' ? refundReason : cancelReason).trim();
+      if (!reason) throw new Error('Enter a reason.');
+      if (action === 'refund' && (!clinicCents(refundAmount) || refundAmount > clinicNetPaid(bill))) {
+        throw new Error(`Enter a refund from ₹0.01 to ₹${clinicNetPaid(bill).toFixed(2)}.`);
+      }
+      submitting.current = true;
+      setSettlementSaving(true);
+      settlementRequest.current ??= crypto.randomUUID();
+      const common = { billId: bill.id, requestId: settlementRequest.current, reason };
+      const saved = await settleBill(action === 'refund' ? {
+        ...common, action, amount: refundAmount, paymentMethod: refundMethod,
+      } : { ...common, action });
+      if (saved && isCurrent()) {
+        setRefundBillId(null);
+        setCancelBillId(null);
+      }
+    } catch (error) {
+      if (isCurrent()) setSettlementError(error instanceof Error ? error.message : 'Could not confirm the change.');
+    } finally {
+      submitting.current = false;
+      if (isCurrent()) setSettlementSaving(false);
+    }
+  }
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -264,10 +304,10 @@ export default function ClinicBillingPage() {
                       ₹{bill.grandTotal.toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono text-[#54D68C]">
-                      ₹{bill.amountPaid.toFixed(2)}
+                      ₹{clinicNetPaid(bill).toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-semibold text-[#FFB871]">
-                      ₹{bill.balanceDue.toFixed(2)}
+                      ₹{clinicBalanceDue(bill).toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-center">
                       <span
@@ -295,7 +335,7 @@ export default function ClinicBillingPage() {
                       </button>
 
                       {/* Collect Due Button */}
-                      {bill.balanceDue > 0 && bill.paymentStatus !== 'cancelled' && (
+                      {canEdit && clinicBalanceDue(bill) > 0 && (
                         <button
                           onClick={() => setSelectedPaymentBill(bill)}
                           title="Collect Due Payment"
@@ -306,12 +346,9 @@ export default function ClinicBillingPage() {
                       )}
 
                       {/* Refund Trigger */}
-                      {bill.amountPaid > 0 && bill.paymentStatus !== 'cancelled' && (
+                      {canEdit && clinicNetPaid(bill) > 0 && bill.paymentStatus !== 'cancelled' && (
                         <button
-                          onClick={() => {
-                            setRefundBillId(bill.id);
-                            setRefundAmount(bill.amountPaid);
-                          }}
+                          onClick={() => openReversal(bill, 'refund')}
                           title="Issue Refund / Credit Note"
                           className="p-1.5 rounded-lg bg-white/5 hover:bg-amber-500/20 text-[#FFB871] transition-colors"
                         >
@@ -320,9 +357,9 @@ export default function ClinicBillingPage() {
                       )}
 
                       {/* Cancel Trigger */}
-                      {bill.paymentStatus !== 'cancelled' && (
+                      {canEdit && clinicNetPaid(bill) === 0 && bill.paymentStatus !== 'cancelled' && bill.paymentStatus !== 'refunded' && (
                         <button
-                          onClick={() => setCancelBillId(bill.id)}
+                          onClick={() => openReversal(bill, 'cancel')}
                           title="Cancel Invoice"
                           className="p-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 text-red-400 transition-colors"
                         >
@@ -340,18 +377,30 @@ export default function ClinicBillingPage() {
 
       {/* Refund Prompt Modal */}
       {refundBillId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-labelledby="clinic-refund-title" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
           <div className="w-full max-w-sm bg-[#171916] border border-white/10 rounded-2xl p-5 space-y-4 text-xs">
-            <h3 className="font-heading font-bold text-sm text-white">Issue Refund / Credit Note</h3>
+            <h3 id="clinic-refund-title" className="font-heading font-bold text-sm text-white">Issue Refund / Credit Note</h3>
+            <p className="text-[#9A9C97]">Record money already returned to the patient. The same amount is credited against the bill.</p>
+            {settlementError && <p role="alert" className="text-red-300">{settlementError}</p>}
+            <fieldset disabled={settlementSaving} className="space-y-4">
             <div>
-              <label className="text-[11px] text-[#9A9C97] block mb-1">Refund Amount (₹)</label>
+              <label htmlFor="clinic-refund-amount" className="text-[11px] text-[#9A9C97] block mb-1">Refund Amount (₹)</label>
               <input
                 type="number"
+                id="clinic-refund-amount"
+                min="0.01"
+                step="0.01"
                 value={refundAmount}
                 onChange={(e) => setRefundAmount(Number(e.target.value))}
                 className="w-full bg-[#111310] border border-white/10 rounded-lg px-3 py-2 text-white font-mono"
               />
             </div>
+            <label className="grid gap-1 text-[11px] text-[#9A9C97]">
+              Refund method
+              <select value={refundMethod} onChange={event => setRefundMethod(clinicPaymentMethod.parse(event.target.value))} className="rounded-lg bg-[#111310] px-3 py-2 text-white border border-white/10">
+                {clinicPaymentMethod.options.map(method => <option key={method}>{method}</option>)}
+              </select>
+            </label>
             <div>
               <label className="text-[11px] text-[#9A9C97] block mb-1">Refund Reason</label>
               <input
@@ -370,22 +419,25 @@ export default function ClinicBillingPage() {
                 Cancel
               </button>
               <button
-                onClick={handleConfirmRefund}
+                onClick={() => void confirmReversal('refund')}
                 className="px-4 py-1.5 rounded-lg bg-[#FFB871] text-black font-bold text-xs"
               >
-                Confirm Refund
+                {settlementSaving ? 'Recording…' : 'Confirm Refund'}
               </button>
             </div>
+            </fieldset>
           </div>
         </div>
       )}
 
       {/* Cancel Bill Prompt Modal */}
       {cancelBillId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-labelledby="clinic-cancel-title" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
           <div className="w-full max-w-sm bg-[#171916] border border-white/10 rounded-2xl p-5 space-y-4 text-xs">
-            <h3 className="font-heading font-bold text-sm text-red-400">Cancel Invoice Audit</h3>
-            <p className="text-[#9A9C97]">Are you sure you want to cancel this bill? This action is permanently audited.</p>
+            <h3 id="clinic-cancel-title" className="font-heading font-bold text-sm text-red-400">Cancel Invoice Audit</h3>
+            <p className="text-[#9A9C97]">Cancellation removes the balance due. Record any returned goods through pharmacy stock adjustments.</p>
+            {settlementError && <p role="alert" className="text-red-300">{settlementError}</p>}
+            <fieldset disabled={settlementSaving} className="space-y-4">
             <div>
               <label className="text-[11px] text-[#9A9C97] block mb-1">Cancellation Reason</label>
               <input
@@ -404,12 +456,13 @@ export default function ClinicBillingPage() {
                 Go Back
               </button>
               <button
-                onClick={handleConfirmCancel}
+                onClick={() => void confirmReversal('cancel')}
                 className="px-4 py-1.5 rounded-lg bg-red-500 text-white font-bold text-xs"
               >
-                Cancel Bill
+                {settlementSaving ? 'Cancelling…' : 'Cancel Bill'}
               </button>
             </div>
+            </fieldset>
           </div>
         </div>
       )}

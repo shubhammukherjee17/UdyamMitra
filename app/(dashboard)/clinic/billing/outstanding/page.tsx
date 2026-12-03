@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { format, parseISO } from 'date-fns';
 import {
   ClockAlert,
   Search,
@@ -19,31 +20,24 @@ import { CollectPaymentModal } from '@/components/clinic/CollectPaymentModal';
 import { BillReceiptModal } from '@/components/clinic/BillReceiptModal';
 import { ClinicBill } from '@/types/clinic';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
+import { usePermission } from '@/hooks/useAuth';
+import { clinicBalanceDue, clinicBillAge, clinicNetPaid } from '@/lib/clinic/settlement';
 
 export default function ClinicOutstandingPage() {
   const { bills, settings } = useClinicStore();
+  const canEdit = usePermission('clinic', 'edit');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [agingFilter, setAgingFilter] = useState<'all' | 'under7' | '7to30' | 'over30'>('all');
   const [selectedPaymentBill, setSelectedPaymentBill] = useState<ClinicBill | null>(null);
   const [selectedReceiptBill, setSelectedReceiptBill] = useState<ClinicBill | null>(null);
 
-  // Aging classification
-  const now = new Date().getTime();
-  const getDaysDiff = (dateStr: string) => {
-    const diffTime = Math.abs(now - new Date(dateStr).getTime());
-    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  };
-
-  // Filter bills with balanceDue > 0
+  const today = format(new Date(), 'yyyy-MM-dd');
   const outstandingBills = useMemo(() => {
-    return bills
-      .filter((b) => b.balanceDue > 0 && b.paymentStatus !== 'cancelled')
-      .map((b) => ({
-        ...b,
-        ageDays: getDaysDiff(b.date)
-      }));
-  }, [bills]);
+    const referenceDate = parseISO(today);
+    return bills.filter(bill => clinicBalanceDue(bill) > 0)
+      .map(bill => ({ ...bill, ageDays: clinicBillAge(bill.date, referenceDate) }));
+  }, [bills, today]);
 
   const agingTotals = useMemo(() => {
     let under7 = 0;
@@ -51,7 +45,7 @@ export default function ClinicOutstandingPage() {
     let over30 = 0;
 
     outstandingBills.forEach((b) => {
-      const days = getDaysDiff(b.date);
+      const days = b.ageDays;
       if (days <= 7) under7 += b.balanceDue;
       else if (days <= 30) b7to30 += b.balanceDue;
       else over30 += b.balanceDue;
@@ -75,7 +69,7 @@ export default function ClinicOutstandingPage() {
         b.patientPhone.includes(q) ||
         (b.patientUhid && b.patientUhid.toLowerCase().includes(q));
 
-      const days = getDaysDiff(b.date);
+      const days = b.ageDays;
       let matchAging = true;
       if (agingFilter === 'under7') matchAging = days <= 7;
       else if (agingFilter === '7to30') matchAging = days > 7 && days <= 30;
@@ -134,7 +128,7 @@ export default function ClinicOutstandingPage() {
                 : 'bg-[#171916] border-white/[0.08] hover:border-white/20'
             }`}
           >
-            <div className="text-[11px] font-medium text-[#54D68C] mb-1">&lt; 7 Days (Current)</div>
+            <div className="text-[11px] font-medium text-[#54D68C] mb-1">0–7 Days (Current)</div>
             <div className="font-mono text-xl font-bold text-[#54D68C] flex items-center">
               <AnimatedNumber value={agingTotals.under7} prefix="₹" format="decimal" />
             </div>
@@ -149,7 +143,7 @@ export default function ClinicOutstandingPage() {
                 : 'bg-[#171916] border-white/[0.08] hover:border-white/20'
             }`}
           >
-            <div className="text-[11px] font-medium text-[#FFB871] mb-1">7 - 30 Days (Follow Up)</div>
+            <div className="text-[11px] font-medium text-[#FFB871] mb-1">8–30 Days (Follow Up)</div>
             <div className="font-mono text-xl font-bold text-[#FFB871] flex items-center">
               <AnimatedNumber value={agingTotals.b7to30} prefix="₹" format="decimal" />
             </div>
@@ -235,7 +229,7 @@ export default function ClinicOutstandingPage() {
                       ₹{bill.grandTotal.toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono text-[#54D68C]">
-                      ₹{bill.amountPaid.toFixed(2)}
+                      ₹{clinicNetPaid(bill).toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-bold text-[#FFB871]">
                       ₹{bill.balanceDue.toFixed(2)}
@@ -254,12 +248,12 @@ export default function ClinicOutstandingPage() {
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right space-x-1.5 whitespace-nowrap">
-                      <button
+                      {canEdit && <button
                         onClick={() => setSelectedPaymentBill(bill)}
                         className="px-3 py-1 rounded-lg bg-[#54D68C] hover:bg-[#43c47a] text-[#062E1B] text-xs font-bold transition-colors shadow-sm"
                       >
                         Collect Payment
-                      </button>
+                      </button>}
                       <button
                         onClick={() => handleSendReminder(bill)}
                         title="Send WhatsApp Reminder"

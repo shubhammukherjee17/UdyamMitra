@@ -47,6 +47,30 @@ The browser suite also signs into a pharmacy workspace with clinic edit access, 
 
 The Firestore emulator tests exercise the same industry and staff permission checks on direct database reads and writes. The [Firestore rules](firestore.rules) must be published to the configured project before releasing this checkpoint.
 
+### Clinic bill and stock posting
+
+In **Clinic → Billing**, post a service-only bill and confirm the receipt appears after the save and pharmacy stock stays the same. Then add a pharmacy line from the catalog. The signed-in browser fixture adds 2.5 units at ₹20 with 5% GST to a ₹500 consultation. It checks the ₹552.50 receipt and the stock change from 9 to 6.5 from a second account.
+
+The test deliberately blocks a stock-movement write. The form stays open and the failed attempt leaves the bill, stock, and related records unchanged. Retrying the same form creates one bill, one initial payment when applicable, and one stock movement per affected item. The Auth emulator suite also checks inline patient registration, concurrent stock changes, and repeated requests after a successful commit.
+
+Deploy the app with the new posting endpoint, then publish the [updated Firestore rules](firestore.rules). The rules prevent direct bill creation, and the endpoint uses the same Firebase Admin configuration as sales and purchases.
+
+### Clinic payments, refunds, and cancellations
+
+Open **Clinic → Outstanding AR** with a ₹100 unpaid bill older than 30 days. Record ₹40 and reload to confirm that ₹60 remains in the same aging band. Record the remaining ₹60 and confirm the bill leaves the aging view. The signed-in browser fixture blocks the first write and verifies that the same form can be retried without recording the collection twice.
+
+In **Clinic → Billing**, record refunds of ₹30 and ₹70 against the paid bill. Confirm that the net paid amount drops to ₹70 after the first refund, the second refund changes the status to **Refunded**, and neither refund creates an amount due. Cancel a separate ₹25 unpaid bill and reload from a second account to confirm it is absent from aging. Check the patient ledger balance and audit entries. A refund records money already returned and credits the bill by the same amount. Cancellation requires a zero net payment and leaves pharmacy stock adjustments to the stock workflow.
+
+The Auth emulator checks legacy bills with separately saved collections, rejected amounts, repeated operations, and a failed audit write. Publish the [Firestore rules](firestore.rules) after deploying the settlement endpoint. The rules reserve bill, payment, patient financial totals, and financial audit writes for server transactions.
+
+### Clinic supplier stock and expenses
+
+In **Clinic → Suppliers → Purchase Invoices**, record a supplier invoice with 2.5 units at ₹12 and 5% GST. With no payment, the purchase total and supplier payable both increase by ₹31.50. Choose a saved stock entry to receive into that batch, or choose **New stock entry** to add a separate batch.
+
+In **Clinic → Inventory**, verify a starting quantity of 4 increases to 6.5. Reduce the same item by 1.25 and confirm that 5.25 remains. In **Clinic → Expenses**, save a ₹175.25 expense. Sign in from another session and verify the invoice, supplier totals, remaining stock, expense, and audit entries. A read-only clinic user should be able to see these records with write controls disabled.
+
+The emulator tests force an audit write to fail and confirm the purchase, stock movements, inventory, and supplier totals all roll back. Retry the same request and verify it posts once. Publish the [Firestore rules](firestore.rules) after deploying the clinic bill, settlement, and operations endpoints. The rules reserve new clinic transaction records and the related stock, supplier balance, and audit updates for the server.
+
 ### Report snapshot checks
 
 The [report-sharing suite](tests/firestore-rules/report-sharing.test.mjs) checks private document reads and scoped lists, owner-only publishing, anonymous access by active link, and atomic revocation and deletion.

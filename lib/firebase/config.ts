@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from "firebase/app";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+import { releaseTestProject, releaseTestRequested } from '@/lib/firebase/releaseTest';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -19,8 +20,8 @@ const app = existingApp ?? initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
-if (!existingApp && typeof window !== 'undefined' && process.env.NODE_ENV === 'development'
-  && process.env.NEXT_PUBLIC_RELEASE_TEST === '1' && firebaseConfig.projectId === 'demo-udyammitra-release') {
+if (!existingApp && typeof window !== 'undefined' && window.location.hostname === '127.0.0.1'
+  && releaseTestRequested && firebaseConfig.projectId === releaseTestProject) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
 }

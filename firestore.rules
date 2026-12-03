@@ -459,13 +459,26 @@ service cloud.firestore {
 
       match /clinic_bills/{billId} {
         allow read: if hasClinicPermission('view');
-        allow write: if hasClinicPermission('edit');
+        // Posting, changes, and reversals use atomic server transactions.
+      }
+
+      match /_clinicBillRequests/{requestId} {
+        allow read, write: if false;
+      }
+
+      match /_clinicSettlementRequests/{requestId} {
+        allow read, write: if false;
       }
 
       // Patient master medical records (Sensitive PHI)
       match /clinic_patients/{patientId} {
         allow read: if hasClinicPermission('view');
-        allow write: if hasClinicPermission('edit');
+        allow create: if hasClinicPermission('edit')
+          && request.resource.data.get('totalSpent', 0) == 0
+          && request.resource.data.get('outstandingBalance', 0) == 0
+          && !('lastVisitDate' in request.resource.data);
+        allow update: if hasClinicPermission('edit')
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['totalSpent', 'outstandingBalance', 'lastVisitDate']);
       }
 
       // Doctor directory & commission tariff rules
@@ -483,37 +496,41 @@ service cloud.firestore {
       // Pharmacy & clinical inventory
       match /clinic_inventory/{itemId} {
         allow read: if hasClinicPermission('view');
-        allow write: if hasClinicPermission('edit');
+        allow create: if hasClinicPermission('edit')
+          && request.resource.data.currentStock is number
+          && request.resource.data.currentStock >= 0;
+        allow update: if hasClinicPermission('edit')
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['currentStock', 'id']);
       }
 
       // Medical suppliers & distributors
       match /clinic_suppliers/{supplierId} {
         allow read: if hasClinicPermission('view');
-        allow write: if hasClinicPermission('edit');
+        allow create: if hasClinicPermission('edit')
+          && request.resource.data.get('totalPurchases', 0) == 0;
+        allow update: if hasClinicPermission('edit')
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['outstandingBalance', 'totalPurchases', 'id']);
       }
 
       // Clinic operational expenses
       match /clinic_expenses/{expenseId} {
         allow read: if hasClinicPermission('view');
-        allow write: if hasClinicPermission('edit');
+        allow delete: if hasClinicPermission('edit');
       }
 
       // Purchase invoices (Medical suppliers)
       match /clinic_purchases/{purchaseId} {
         allow read: if hasClinicPermission('view');
-        allow write: if hasClinicPermission('edit');
       }
 
       // Payments & settlements
       match /clinic_payments/{paymentId} {
         allow read: if hasClinicPermission('view');
-        allow write: if hasClinicPermission('edit');
       }
 
       // Stock damage / expiry / audit adjustments
       match /clinic_stock_adjustments/{adjustmentId} {
         allow read: if hasClinicPermission('view');
-        allow write: if hasClinicPermission('edit');
       }
 
       // IMMUTABLE CLINICAL & FINANCIAL AUDIT LOG
@@ -521,8 +538,10 @@ service cloud.firestore {
         // Authorized clinic viewers can read audit records.
         allow read: if hasClinicPermission('view');
 
-        // Authorized clinic users can append an audit event.
-        allow create: if hasClinicPermission('edit');
+        // Financial audit events are created alongside the server transaction.
+        allow create: if hasClinicPermission('edit')
+          && !(request.resource.data.get('action', '') in ['created_bill', 'collected_payment', 'issued_refund', 'cancelled_bill', 'recorded_purchase', 'adjusted_stock', 'recorded_expense'])
+          && !auditId.matches('^(bill|settlement|purchase|adjustment|expense)-.*$');
 
         // Audit records are strictly append-only and IMMUTABLE.
         allow update: if false;

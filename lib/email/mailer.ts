@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { isLocalReleaseTest } from '@/lib/firebase/releaseTest';
 
 export interface SendInviteEmailParams {
   to: string;
@@ -12,7 +13,7 @@ export interface SendInviteEmailParams {
  * In production, it guarantees that no 'localhost' URL is ever sent to recipients.
  */
 export function resolveBaseUrl(): string {
-  const isProd = process.env.NODE_ENV === 'production' || !!process.env.VERCEL;
+  const isProd = (process.env.NODE_ENV === 'production' && !isLocalReleaseTest()) || !!process.env.VERCEL;
   const canonicalProdUrl = 'https://udyammitra.vercel.app';
 
   const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;

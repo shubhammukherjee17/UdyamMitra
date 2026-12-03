@@ -14,6 +14,7 @@ import {
   Receipt
 } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
+import { clinicBalanceDue, clinicNetPaid, clinicNetTotal, clinicPaymentValue } from '@/lib/clinic/settlement';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 
 export default function ClinicReportsPage() {
@@ -25,10 +26,10 @@ export default function ClinicReportsPage() {
   // Day End Computations
   const dayEndStats = useMemo(() => {
     const dayBills = bills.filter((b) => b.date.startsWith(selectedDate) && b.paymentStatus !== 'cancelled');
-    const totalRev = dayBills.reduce((sum, b) => sum + b.grandTotal, 0);
+    const totalRev = dayBills.reduce((sum, b) => sum + clinicNetTotal(b), 0);
     const dayPayments = payments.filter((p) => p.paymentDate.startsWith(selectedDate));
-    const totalColl = dayPayments.reduce((sum, p) => sum + p.amount, 0);
-    const totalDue = dayBills.reduce((sum, b) => sum + b.balanceDue, 0);
+    const totalColl = dayPayments.reduce((sum, p) => sum + clinicPaymentValue(p), 0);
+    const totalDue = dayBills.reduce((sum, b) => sum + clinicBalanceDue(b), 0);
     const dayExp = expenses.filter((e) => e.date.startsWith(selectedDate));
     const totalExp = dayExp.reduce((sum, e) => sum + e.amount, 0);
     const netCash = totalColl - totalExp;
@@ -72,8 +73,8 @@ export default function ClinicReportsPage() {
           b.patientName,
           b.doctorName || 'Clinic General',
           b.grandTotal.toFixed(2),
-          b.amountPaid.toFixed(2),
-          b.balanceDue.toFixed(2),
+          clinicNetPaid(b).toFixed(2),
+          clinicBalanceDue(b).toFixed(2),
           b.paymentStatus
         ])
       ];
@@ -228,8 +229,8 @@ export default function ClinicReportsPage() {
                           <td className="p-2.5">{b.patientName}</td>
                           <td className="p-2.5 text-[#9A9C97]">{b.doctorName}</td>
                           <td className="p-2.5 text-right font-mono font-bold text-white">₹{b.grandTotal.toFixed(2)}</td>
-                          <td className="p-2.5 text-right font-mono text-[#54D68C]">₹{b.amountPaid.toFixed(2)}</td>
-                          <td className="p-2.5 text-right font-mono text-[#FFB871]">₹{b.balanceDue.toFixed(2)}</td>
+                          <td className="p-2.5 text-right font-mono text-[#54D68C]">₹{clinicNetPaid(b).toFixed(2)}</td>
+                          <td className="p-2.5 text-right font-mono text-[#FFB871]">₹{clinicBalanceDue(b).toFixed(2)}</td>
                           <td className="p-2.5 text-center">
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-white/5">
                               {b.paymentStatus}

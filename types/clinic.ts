@@ -134,6 +134,7 @@ export interface ClinicBill {
   refundDate?: string;
   cancelledAt?: string;
   cancelledReason?: string;
+  settlementVersion?: 1;
 }
 
 export interface ClinicPaymentRecord {
@@ -143,6 +144,7 @@ export interface ClinicPaymentRecord {
   patientId: string;
   patientName: string;
   amount: number;
+  kind?: 'payment' | 'refund';
   paymentMethod: ClinicPaymentMethod;
   transactionRef?: string;
   paymentDate: string; // ISO
@@ -274,7 +276,7 @@ export interface ClinicAuditLog {
   id: string;
   timestamp: string; // ISO
   actorName: string;
-  actorRole: ClinicRole;
+  actorRole: ClinicRole | 'Clinic staff';
   action: 'created_bill' | 'updated_bill' | 'collected_payment' | 'issued_refund' | 'cancelled_bill' | 'adjusted_stock' | 'recorded_purchase' | 'recorded_expense' | 'updated_doctor' | 'updated_settings' | 'added_patient';
   resource: 'Billing' | 'Payment' | 'Inventory' | 'Purchases' | 'Expenses' | 'Doctors' | 'Patients' | 'Settings';
   details: string;

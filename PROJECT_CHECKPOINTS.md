@@ -184,15 +184,21 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   Verify and repair industry gating, clinical access and the patient, doctor, service and settings workflows.
   - **Acceptance test.** Authorized staff can save and reload synthetic records. General-business users and staff without clinic access are denied.
   - Clinic directory writes now wait for Firestore confirmation. Chromium verified patient, doctor, service, and settings persistence, legacy doctor removal, and viewer, retail, and restricted staff access. All 199 automated tests, both Chromium journeys, and the production Webpack build passed locally. Publish the updated rules before rollout. [Retest steps](TESTING.md#clinic-access-and-directories)
-- [ ] **27. Clinic bill and stock posting**
+- [x] **27. Clinic bill and stock posting**
   Save the bill and pharmacy stock changes consistently and surface persistence failures.
   - **Acceptance test.** Test a service-only bill, a mixed pharmacy bill, a failed stock write, and a retry. Confirm the receipt and exact stock from a second session.
-- [ ] **28. Clinic payment, refund and cancellation**
+  - All 205 automated tests, three Chromium journeys, and the production Webpack build passed locally. Chromium verified rollback and retry, then confirmed the ₹552.50 receipt and 6.5 units remaining from a second account.
+  - Deploy the app with the new bill endpoint, then publish the updated Firestore rules. The rules prevent direct creation so posting goes through the server transaction. [Retest steps](TESTING.md#clinic-bill-and-stock-posting)
+- [x] **28. Clinic payment, refund and cancellation**
   Reconcile collection and reversal records with the bill and patient balance.
   - **Acceptance test.** Test partial/full payment, refund, cancellation, invalid and repeated actions, failed writes, aging and audit record consistency.
-- [ ] **29. Clinic supplier stock and expenses**
+  - All 211 automated tests, four Chromium journeys, lint, TypeScript, and the production Webpack build passed. A second signed-in session confirmed aging and audit entries after a failed collection, retry, partial and full settlement, refunds, and cancellation.
+  - Deploy the settlement endpoint, then publish the updated Firestore rules. Bill, payment, patient financial totals, and financial audit writes are reserved for server transactions. [Retest steps](TESTING.md#clinic-payments-refunds-and-cancellations)
+- [x] **29. Clinic supplier stock and expenses**
   Coordinate supplier purchases, stock receipts, adjustments and expense recording.
   - **Acceptance test.** Verify a purchase, adjustment and expense against the expected stock, vendor totals and saved records. Confirm failed writes surface clearly.
+  - All 214 automated tests and the Node.js 24 production build passed locally. The signed-in browser verified an interrupted purchase save and retry, exact supplier payables, fractional stock changes, the expense record, and related audit entries in a second session.
+  - Deploy the clinic bill, settlement, and operations endpoints before publishing the updated [Firestore rules](firestore.rules). [Retest steps](TESTING.md#clinic-supplier-stock-and-expenses)
 - [ ] **30. Clinic finance and release checks**
   Verify clinical cash flow, doctor payout summaries, GST and reports, and audit attribution. Add a signed-in clinic journey to CI.
   - **Acceptance test.** Compare exports and summaries with a known clinic day. Run the full journey from patient registration and billing through payment and reporting.
@@ -244,4 +250,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 27 covers clinic bill and stock posting. The first hosted run from checkpoint 25 and the clinic rules rollout remain pending. Checkpoint 30 closes the initial release. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 30 covers clinic finance and release checks. The first hosted run from checkpoint 25 and the clinic deployment and rules rollout remain pending. Checkpoints 31–44 cover subsequent releases as selected.

@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { X, Plus, Trash2, Truck, CheckCircle2 } from 'lucide-react';
+import { clinicInventoryCategory, clinicPurchaseAmounts } from '@/lib/clinic/operations';
 import { useClinicStore } from '@/store/useClinicStore';
 import {
   ClinicPurchaseBillItem,
-  ClinicInventoryCategory,
   ClinicPaymentMethod
 } from '@/types/clinic';
 
@@ -14,20 +14,15 @@ interface PurchaseBillModalProps {
   onClose: () => void;
 }
 
-const categories: ClinicInventoryCategory[] = [
-  'Tablets',
-  'Capsules',
-  'Syrups',
-  'Injections',
-  'Ointments',
-  'Consumables',
-  'Equipment',
-  'Diagnostics',
-  'Other'
-];
+const categories = clinicInventoryCategory.options;
+type PurchaseLine = Omit<ClinicPurchaseBillItem, 'taxAmount' | 'totalAmount'>;
+const emptyLine: PurchaseLine = {
+  id: '1', itemName: '', category: 'Tablets', batchNumber: '', expiryDate: '',
+  quantity: 1, unit: 'Strip', unitPrice: 0, taxRate: 0,
+};
 
 export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
-  const { suppliers, addPurchaseBill } = useClinicStore();
+  const { suppliers, inventory, recordOperation } = useClinicStore();
 
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>(suppliers[0]?.id || '');
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -38,79 +33,40 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [items, setItems] = useState<ClinicPurchaseBillItem[]>([
-    {
-      id: '1',
-      itemName: 'Paracetamol 650mg',
-      category: 'Tablets',
-      batchNumber: `BAT-${Math.floor(1000 + Math.random() * 9000)}`,
-      expiryDate: '2028-06-30',
-      quantity: 50,
-      unit: 'Strip',
-      unitPrice: 22,
-      taxRate: 12,
-      taxAmount: 132,
-      totalAmount: 1232
-    }
-  ]);
+  const [error, setError] = useState('');
+  const requestId = useRef<string | null>(null);
+  const [items, setItems] = useState<PurchaseLine[]>([emptyLine]);
+  const selectedSupplier = suppliers.find(supplier => supplier.id === selectedSupplierId);
 
-  const selectedSupplier = useMemo(() => {
-    return suppliers.find((s) => s.id === selectedSupplierId);
-  }, [suppliers, selectedSupplierId]);
+  function updateLine(index: number, changes: Partial<PurchaseLine>) {
+    setItems(lines => lines.map((line, position) => position === index ? { ...line, ...changes } : line));
+  }
 
-  const handleItemChange = (index: number, field: keyof ClinicPurchaseBillItem, value: string | number) => {
-    const updated = [...items];
-    const item = { ...updated[index], [field]: value };
+  function selectItem(index: number, itemId: string) {
+    const item = inventory.find(record => record.id === itemId);
+    updateLine(index, item ? {
+      itemId, itemName: item.name, category: item.category, batchNumber: item.batchNumber,
+      expiryDate: item.expiryDate, unit: item.unit, unitPrice: item.purchasePrice, taxRate: item.taxRate,
+    } : { ...emptyLine, id: items[index].id, itemId: undefined });
+  }
 
-    const qty = Number(item.quantity) || 1;
-    const price = Number(item.unitPrice) || 0;
-    const taxRate = Number(item.taxRate) || 0;
-
-    const baseAmount = qty * price;
-    const taxAmt = Number(((baseAmount * taxRate) / 100).toFixed(2));
-    const totalAmt = Number((baseAmount + taxAmt).toFixed(2));
-
-    item.taxAmount = taxAmt;
-    item.totalAmount = totalAmt;
-    updated[index] = item;
-    setItems(updated);
-  };
-
-  const addItemRow = () => {
-    setItems([
-      ...items,
-      {
-        id: String(Date.now()),
-        itemName: '',
-        category: 'Tablets',
-        batchNumber: `BAT-${Math.floor(1000 + Math.random() * 9000)}`,
-        expiryDate: '2027-12-31',
-        quantity: 10,
-        unit: 'Strip',
-        unitPrice: 50,
-        taxRate: 12,
-        taxAmount: 60,
-        totalAmount: 560
-      }
-    ]);
-  };
+  const addItemRow = () => setItems(lines => [...lines, { ...emptyLine, id: crypto.randomUUID() }]);
 
   const removeItemRow = (index: number) => {
     if (items.length <= 1) return;
-    setItems(items.filter((_, i) => i !== index));
+    setItems(lines => lines.filter((_, position) => position !== index));
   };
 
-  const subtotal = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.quantity) || 1) * (Number(item.unitPrice) || 0), 0);
+  const preview = useMemo(() => {
+    try {
+      return clinicPurchaseAmounts(items);
+    } catch {
+      return null;
+    }
   }, [items]);
-
-  const taxTotal = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.taxAmount) || 0), 0);
-  }, [items]);
-
-  const grandTotal = useMemo(() => {
-    return Number((subtotal + taxTotal).toFixed(2));
-  }, [subtotal, taxTotal]);
+  const subtotal = preview?.subTotal ?? 0;
+  const taxTotal = preview?.taxAmountTotal ?? 0;
+  const grandTotal = preview?.grandTotal ?? 0;
 
   const amountPaid = useMemo(() => {
     if (isFullPayment) return grandTotal;
@@ -123,34 +79,29 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!invoiceNumber.trim() || !selectedSupplier) {
-      alert('Please provide supplier and invoice number');
+    if (isSubmitting) return;
+    setError('');
+    if (!invoiceNumber.trim() || !selectedSupplier || !preview) {
+      setError('Check the supplier, invoice number, and line quantities and prices.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      await addPurchaseBill({
-        supplierId: selectedSupplier.id,
-        supplierName: selectedSupplier.name,
-        supplierGstin: selectedSupplier.gstin,
-        invoiceNumber: invoiceNumber.trim(),
-        invoiceDate: new Date(invoiceDate).toISOString(),
-        items,
-        subtotal,
-        taxTotal,
-        grandTotal,
-        amountPaid,
-        balanceDue,
-        status: balanceDue === 0 ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'pending',
-        paymentMethod,
-        notes: notes.trim() || undefined,
-        createdAt: new Date().toISOString()
+      requestId.current ??= crypto.randomUUID();
+      const saved = await recordOperation({
+        operation: 'purchase', requestId: requestId.current,
+        data: {
+          supplierId: selectedSupplier.id, invoiceNumber, invoiceDate, items,
+          amountPaid: isFullPayment ? 'full' : Number(amountPaidInput) || 0,
+          paymentMethod, notes: notes.trim() || undefined,
+        },
       });
+      if (!saved) return;
+      requestId.current = null;
       onClose();
     } catch (err) {
-      console.error(err);
-      alert('Failed to record purchase bill');
+      setError(err instanceof Error ? err.message : 'Could not save the purchase.');
     } finally {
       setIsSubmitting(false);
     }
@@ -159,7 +110,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label="Record Supplier Purchase Invoice" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
       <div className="relative w-full max-w-4xl bg-[#141613] border border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08] bg-[#1a1c18]">
           <div className="flex items-center gap-3">
@@ -171,12 +122,13 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
               <p className="text-xs text-[#9A9C97]">Auto-updates medical inventory stock levels and accounts payable</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-[#9A9C97] hover:text-white rounded-full">
+          <button type="button" disabled={isSubmitting} onClick={onClose} className="p-2 text-[#9A9C97] hover:text-white rounded-full">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5 layout-scrollbar text-xs">
+          {error && <p role="alert" className="text-red-400">{error}</p>}
           {/* Top Info */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
             <div>
@@ -253,19 +205,39 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
                   {items.map((item, idx) => (
                     <tr key={item.id} className="hover:bg-white/[0.02]">
                       <td className="p-2">
+                        <select
+                          aria-label={`Stock item ${idx + 1}`}
+                          value={item.itemId ?? ''}
+                          onChange={e => selectItem(idx, e.target.value)}
+                          className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1 py-1 text-white"
+                        >
+                          <option value="">New stock entry</option>
+                          {inventory.map(record => (
+                            <option key={record.id} value={record.id}>{record.name} · {record.batchNumber || record.sku}</option>
+                          ))}
+                        </select>
                         <input
                           type="text"
                           placeholder="Medicine name"
+                          readOnly={Boolean(item.itemId)}
                           value={item.itemName}
-                          onChange={(e) => handleItemChange(idx, 'itemName', e.target.value)}
+                          onChange={(e) => updateLine(idx, { itemName: e.target.value })}
                           className="w-full bg-transparent border-b border-transparent focus:border-[#54D68C] px-1 py-1 text-white focus:outline-none"
+                          required
+                        />
+                        <input
+                          aria-label={`Unit ${idx + 1}`}
+                          value={item.unit}
+                          readOnly={Boolean(item.itemId)}
+                          onChange={e => updateLine(idx, { unit: e.target.value })}
+                          className="w-full bg-transparent px-1 py-1 text-white"
                           required
                         />
                       </td>
                       <td className="p-2">
                         <select
                           value={item.category}
-                          onChange={(e) => handleItemChange(idx, 'category', e.target.value)}
+                          onChange={(e) => updateLine(idx, { category: clinicInventoryCategory.parse(e.target.value) })}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-[11px] text-white focus:outline-none"
                         >
                           {categories.map((c) => (
@@ -279,7 +251,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
                         <input
                           type="text"
                           value={item.batchNumber}
-                          onChange={(e) => handleItemChange(idx, 'batchNumber', e.target.value)}
+                          onChange={(e) => updateLine(idx, { batchNumber: e.target.value })}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-white font-mono focus:outline-none"
                         />
                       </td>
@@ -287,16 +259,17 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
                         <input
                           type="date"
                           value={item.expiryDate}
-                          onChange={(e) => handleItemChange(idx, 'expiryDate', e.target.value)}
+                          onChange={(e) => updateLine(idx, { expiryDate: e.target.value })}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-white focus:outline-none"
                         />
                       </td>
                       <td className="p-2">
                         <input
                           type="number"
-                          min="1"
+                          min="0.000001"
+                          step="0.000001"
                           value={item.quantity}
-                          onChange={(e) => handleItemChange(idx, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
+                          onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-center text-white focus:outline-none font-mono"
                         />
                       </td>
@@ -304,15 +277,16 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
                         <input
                           type="number"
                           min="0"
+                          step="0.01"
                           value={item.unitPrice}
-                          onChange={(e) => handleItemChange(idx, 'unitPrice', e.target.value === '' ? '' : Number(e.target.value))}
+                          onChange={(e) => updateLine(idx, { unitPrice: Number(e.target.value) })}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-right text-white focus:outline-none font-mono"
                         />
                       </td>
                       <td className="p-2">
                         <select
                           value={item.taxRate}
-                          onChange={(e) => handleItemChange(idx, 'taxRate', Number(e.target.value))}
+                          onChange={(e) => updateLine(idx, { taxRate: Number(e.target.value) })}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1 py-1 text-center text-white focus:outline-none text-[11px]"
                         >
                           <option value="0">0%</option>
@@ -322,7 +296,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
                         </select>
                       </td>
                       <td className="p-2 text-right font-mono font-semibold text-white">
-                        ₹{item.totalAmount.toFixed(2)}
+                        ₹{(((preview?.lines[idx]?.net ?? 0) + (preview?.lines[idx]?.tax ?? 0)) / 100).toFixed(2)}
                       </td>
                       <td className="p-2 text-center">
                         <button
@@ -403,6 +377,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
                   <input
                     type="number"
                     min="0"
+                    step="0.01"
                     max={grandTotal}
                     placeholder="Amount paid now (₹)"
                     value={amountPaidInput}
@@ -422,6 +397,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
               className="px-4 py-2 text-xs text-[#9A9C97] hover:text-white"
             >

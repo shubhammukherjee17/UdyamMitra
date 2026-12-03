@@ -22,6 +22,7 @@ import {
   Legend
 } from 'recharts';
 import { useClinicStore } from '@/store/useClinicStore';
+import { clinicNetPaid } from '@/lib/clinic/settlement';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 
@@ -32,7 +33,7 @@ export default function ClinicCashFlowPage() {
   const totalInflow = useMemo(() => {
     return bills
       .filter((b) => b.paymentStatus !== 'cancelled')
-      .reduce((sum, b) => sum + b.amountPaid, 0);
+      .reduce((sum, b) => sum + clinicNetPaid(b), 0);
   }, [bills]);
 
   // Cash Outflow: Inventory Purchases + Operational Expenses

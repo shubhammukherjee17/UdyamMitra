@@ -47,9 +47,12 @@ import { PurchaseBillModal } from '@/components/clinic/PurchaseBillModal';
 import { ClinicBill } from '@/types/clinic';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import Link from 'next/link';
+import { usePermission } from '@/hooks/useAuth';
+import { clinicBalanceDue, clinicNetPaid, clinicNetTotal, clinicPaymentValue } from '@/lib/clinic/settlement';
 
 export default function ClinicDashboardPage() {
   const { bills, expenses, inventory, payments, doctors, services, settings } = useClinicStore();
+  const canEdit = usePermission('clinic', 'edit');
 
   const [isNewBillOpen, setIsNewBillOpen] = useState(false);
   const [isExpenseOpen, setIsExpenseOpen] = useState(false);
@@ -66,13 +69,13 @@ export default function ClinicDashboardPage() {
   }, [bills, todayStr]);
 
   const todayRevenue = useMemo(() => {
-    return todayBills.reduce((sum, b) => sum + b.grandTotal, 0);
+    return todayBills.reduce((sum, b) => sum + clinicNetTotal(b), 0);
   }, [todayBills]);
 
   const todayCollections = useMemo(() => {
     return payments
       .filter((p) => p.paymentDate.startsWith(todayStr))
-      .reduce((sum, p) => sum + p.amount, 0);
+      .reduce((sum, p) => sum + clinicPaymentValue(p), 0);
   }, [payments, todayStr]);
 
   const todayExpenses = useMemo(() => {
@@ -82,7 +85,7 @@ export default function ClinicDashboardPage() {
   }, [expenses, todayStr]);
 
   const todayPendingPayments = useMemo(() => {
-    return todayBills.reduce((sum, b) => sum + b.balanceDue, 0);
+    return todayBills.reduce((sum, b) => sum + clinicBalanceDue(b), 0);
   }, [todayBills]);
 
   const netTodayCollection = todayCollections - todayExpenses;
@@ -91,10 +94,11 @@ export default function ClinicDashboardPage() {
   const cashFlowByMethod = useMemo(() => {
     const methods = { Cash: 0, UPI: 0, Card: 0, Bank: 0 };
     payments.forEach((p) => {
-      if (p.paymentMethod === 'Cash') methods.Cash += p.amount;
-      else if (p.paymentMethod === 'UPI') methods.UPI += p.amount;
-      else if (p.paymentMethod === 'Credit Card' || p.paymentMethod === 'Debit Card') methods.Card += p.amount;
-      else methods.Bank += p.amount;
+      const movement = clinicPaymentValue(p);
+      if (p.paymentMethod === 'Cash') methods.Cash += movement;
+      else if (p.paymentMethod === 'UPI') methods.UPI += movement;
+      else if (p.paymentMethod === 'Credit Card' || p.paymentMethod === 'Debit Card') methods.Card += movement;
+      else methods.Bank += movement;
     });
     return [
       { name: 'UPI / QR', value: methods.UPI, color: '#54D68C' },
@@ -194,6 +198,7 @@ export default function ClinicDashboardPage() {
         </button>
 
         <button
+          disabled={!canEdit}
           onClick={() => setIsPurchaseOpen(true)}
           className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#141714]/80 hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/15 text-white transition-all text-left group active:scale-[0.99]"
         >
@@ -207,6 +212,7 @@ export default function ClinicDashboardPage() {
         </button>
 
         <button
+          disabled={!canEdit}
           onClick={() => setIsExpenseOpen(true)}
           className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#141714]/80 hover:bg-white/[0.04] border border-white/[0.08] hover:border-white/15 text-white transition-all text-left group active:scale-[0.99]"
         >
@@ -626,10 +632,10 @@ export default function ClinicDashboardPage() {
                       ₹{bill.grandTotal.toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono text-[#54D68C]">
-                      ₹{bill.amountPaid.toFixed(2)}
+                      ₹{clinicNetPaid(bill).toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-semibold text-[#FFB871]">
-                      ₹{bill.balanceDue.toFixed(2)}
+                      ₹{clinicBalanceDue(bill).toFixed(2)}
                     </td>
                     <td className="py-3 px-3 text-center">
                       <span
@@ -654,7 +660,7 @@ export default function ClinicDashboardPage() {
                       >
                         <Printer className="w-3.5 h-3.5" />
                       </button>
-                      {bill.balanceDue > 0 && bill.paymentStatus !== 'cancelled' && (
+                      {canEdit && clinicBalanceDue(bill) > 0 && (
                         <button
                           onClick={() => setSelectedPaymentBill(bill)}
                           title="Collect Due Payment"
@@ -691,9 +697,9 @@ export default function ClinicDashboardPage() {
         onClose={() => setSelectedPaymentBill(null)}
       />
 
-      <RecordExpenseModal isOpen={isExpenseOpen} onClose={() => setIsExpenseOpen(false)} />
+      {isExpenseOpen && <RecordExpenseModal isOpen onClose={() => setIsExpenseOpen(false)} />}
       <AddPatientModal isOpen={isAddPatientOpen} onClose={() => setIsAddPatientOpen(false)} />
-      <PurchaseBillModal isOpen={isPurchaseOpen} onClose={() => setIsPurchaseOpen(false)} />
+      {isPurchaseOpen && <PurchaseBillModal isOpen onClose={() => setIsPurchaseOpen(false)} />}
     </div>
   );
 }

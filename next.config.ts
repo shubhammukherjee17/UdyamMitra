@@ -1,4 +1,9 @@
 import type { NextConfig } from "next";
+import { isLocalReleaseTest, releaseTestRequested } from './lib/firebase/releaseTest';
+
+if (releaseTestRequested && !isLocalReleaseTest()) {
+  throw new Error('The release test build requires the local demo Firebase emulators.');
+}
 
 const securityHeaders = [
   {
@@ -28,7 +33,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  ...(process.env.NEXT_PUBLIC_RELEASE_TEST === '1' ? {
+  ...(releaseTestRequested ? {
     distDir: '.next-release-test',
     typescript: { tsconfigPath: 'tsconfig.release-test.json' },
   } : {}),
