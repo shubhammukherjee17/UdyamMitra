@@ -63,6 +63,9 @@ async function postTransaction(
     invoice?: Transaction; payment?: Transaction; order?: Transaction; alreadyBilled?: boolean; error?: string;
   } | null;
   if (!isCurrent()) return null;
+  if (endpoint === 'sales/invoice' && response.status >= 500 && !body?.error) {
+    throw new Error('The invoice service is unavailable. Your form is still open. Try saving again in a moment.');
+  }
   if (!response.ok || !body?.invoice || (endpoint === 'sales/payment' && !body.payment)) {
     throw new Error(body?.error ?? 'Could not save the transaction. Try again.');
   }

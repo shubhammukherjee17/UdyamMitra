@@ -10,6 +10,7 @@ const customer = 'Release Customer';
 const item = 'Release Widget';
 const billNumber = 'RELEASE-BILL-01';
 const invoiceNumber = 'RELEASE-SALE-01';
+const secondInvoiceNumber = 'RELEASE-SALE-02';
 const authCodes = 'http://127.0.0.1:9099/emulator/v1/projects/demo-udyammitra-release/oobCodes';
 
 const field = (page, name) => page.locator(`[name="${name}"]`);
@@ -133,6 +134,27 @@ test('owner and billing staff complete the core business journey', async ({ page
       await expect(stockCell(owner, 7)).toBeVisible();
     });
 
+    await test.step('Staff issues a second invoice for the same customer and item', async () => {
+      await staff.goto('/sales/new');
+      await field(staff, 'partyId').selectOption({ label: customer });
+      await field(staff, 'number').fill(secondInvoiceNumber);
+      await field(staff, 'items.0.itemId').selectOption({ label: item });
+      await field(staff, 'items.0.quantity').fill('1');
+      await field(staff, 'items.0.rate').fill('100');
+
+      // A hosting-layer error can return an empty response before the invoice endpoint runs.
+      await staff.route('**/api/sales/invoice', route => route.fulfill({ status: 500 }), { times: 1 });
+      const saveInvoice = staff.getByRole('button', { name: 'Save Invoice' });
+      await saveInvoice.click();
+      await expect(staff.getByText(/The invoice service is unavailable/)).toBeVisible();
+      await expect(field(staff, 'number')).toHaveValue(secondInvoiceNumber);
+      await saveInvoice.click();
+      await expect(row(staff, secondInvoiceNumber)).toHaveCount(1);
+      await expect(row(staff, invoiceNumber)).toHaveCount(1);
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 6)).toBeVisible();
+    });
+
     await test.step('Owner downloads and checks the Day Book CSV', async () => {
       await owner.goto('/reports');
       await owner.getByRole('button', { name: 'Day Book', exact: true }).click();
@@ -145,9 +167,10 @@ test('owner and billing staff complete the core business journey', async ({ page
       const csv = await readFile(await download.path(), 'utf8');
       const { data, errors } = Papa.parse(csv, { header: true });
       expect(errors).toEqual([]);
-      expect(data).toHaveLength(3);
+      expect(data).toHaveLength(4);
       expect(data).toEqual(expect.arrayContaining([
         expect.objectContaining({ Type: 'sale invoice', Reference: invoiceNumber, Amount: '236' }),
+        expect.objectContaining({ Type: 'sale invoice', Reference: secondInvoiceNumber, Amount: '118' }),
         expect.objectContaining({ Type: 'purchase invoice', Reference: billNumber, Amount: '236' }),
         expect.objectContaining({ Type: 'payment in', 'Party / Notes': customer, Amount: '236' }),
       ]));

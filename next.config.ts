@@ -32,6 +32,9 @@ const nextConfig: NextConfig = {
     distDir: '.next-release-test',
     typescript: { tsconfigPath: 'tsconfig.release-test.json' },
   } : {}),
+  // Vercel disables CommonJS require() of ES modules by default. Bundle the auth SDK
+  // so jwks-rsa can load its ESM jose dependency without that runtime feature.
+  transpilePackages: ['firebase-admin', 'jwks-rsa', 'jose'],
   serverExternalPackages: ['pdf-parse', '@napi-rs/canvas', 'tesseract.js'],
   images: {
     remotePatterns: [
