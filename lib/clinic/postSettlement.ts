@@ -94,7 +94,7 @@ export async function postClinicSettlement(db: Firestore, user: { uid: string; n
       notes: input.action === 'refund' ? input.reason : input.notes || 'Outstanding payment collection',
     };
     const audit: ClinicAuditLog = {
-      id: auditRef.id, timestamp, actorName: actor, actorRole, resource: input.action === 'cancel' ? 'Billing' : 'Payment',
+      id: auditRef.id, timestamp, actorName: actor, actorUid: user.uid, actorRole, resource: input.action === 'cancel' ? 'Billing' : 'Payment',
       action: input.action === 'collect' ? 'collected_payment' : input.action === 'refund' ? 'issued_refund' : 'cancelled_bill',
       details: input.action === 'cancel' ? `Cancelled bill #${bill.billNumber}. Reason: ${input.reason}` :
         `${input.action === 'collect' ? 'Collected' : 'Refunded'} ₹${(cents / 100).toFixed(2)} on bill #${bill.billNumber}` +

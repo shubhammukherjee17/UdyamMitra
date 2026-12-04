@@ -3,7 +3,7 @@ import { clinicBillRequest } from '@/lib/clinic/bill';
 import { postClinicBill } from '@/lib/clinic/postBill';
 import { getFirebaseAdmin } from '@/lib/firebase/admin';
 import { readBearerToken, verifyRequestToken } from '@/lib/firebase/requestAuth';
-import { readSalesBody, SaleError } from '@/lib/sales/server';
+import { readSalesBody, SaleError, saleErrorResponse } from '@/lib/sales/server';
 
 export const runtime = 'nodejs';
 
@@ -18,8 +18,10 @@ export async function POST(request: Request) {
     if (!input.success) throw new SaleError(400, 'Check the patient, date, and bill line values.');
     return Response.json(await postClinicBill(getFirestore(app), user, input.data));
   } catch (error) {
-    if (error instanceof SaleError) return Response.json({ error: error.message }, { status: error.status });
-    console.error('Clinic bill transaction failed:', (error as { code?: unknown })?.code ?? 'unknown');
-    return Response.json({ error: 'Could not confirm the bill. Retry this form to check whether it was saved.' }, { status: 503 });
+    return saleErrorResponse(
+      error,
+      'Clinic bill transaction failed:',
+      'Could not confirm the bill. Retry this form to check whether it was saved.',
+    );
   }
 }

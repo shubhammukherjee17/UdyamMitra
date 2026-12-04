@@ -3,6 +3,7 @@ import type { Expense, Item, Party, Transaction } from '@/types';
 import type { BankAccount } from '@/lib/banking/accounts';
 import { buildPartyLedger, isPostedTransaction, moneyPaise, partyAging, partyLedgerPeriod } from '@/lib/parties/ledger';
 import { cashDay, cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
+import { isReturnNote } from '@/lib/transactions/returns';
 
 export type ReportFilters = { start: string; end: string; partyId: string; itemId: string };
 export type ReportInputs = {
@@ -18,6 +19,9 @@ export type ReportInputs = {
 const sumMoney = <T,>(rows: T[], amount: (row: T) => number) => rows.reduce((sum, row) => sum + moneyPaise(amount(row)), 0) / 100;
 const decimalMoney = (amount: number) => moneyPaise(amount) / 100;
 const inRange = (day: string, { start, end }: Pick<ReportFilters, 'start' | 'end'>) => Boolean(day && day >= start && day <= end);
+const isSale = (row: Transaction) => row.type === 'sale_invoice' || row.type === 'sales_credit_note';
+const isPurchase = (row: Transaction) => row.type === 'purchase_invoice' || row.type === 'purchase_debit_note';
+const noteSign = (row: Transaction) => isReturnNote(row) ? -1 : 1;
 
 function ledgerEntriesThrough(transactions: Transaction[], end: string) {
   const invoices = new Map(transactions.filter(row => row.type === 'sale_invoice' || row.type === 'purchase_invoice')
@@ -57,7 +61,7 @@ export function selectPeriodEntries(transactions: Transaction[], expenses: Expen
       ((row.linkedInvoiceId && byId.get(row.linkedInvoiceId)?.items) || row.items || []).some(line => line.itemId === filters.itemId)));
   const costs = expenses.filter(row => inRange(cashDay(row.date), filters) && matchParty(row.partyId) &&
     (filters.itemId === 'all' || row.lostItemId === filters.itemId));
-  const invoices = tx.filter(row => row.type === 'sale_invoice' || row.type === 'purchase_invoice').map(row => {
+  const invoices = tx.filter(row => isSale(row) || isPurchase(row)).map(row => {
     if (filters.itemId === 'all') return row;
     const items = row.items.filter(line => line.itemId === filters.itemId);
     const discountTotal = sumMoney(items, line => line.discount);
@@ -68,12 +72,15 @@ export function selectPeriodEntries(transactions: Transaction[], expenses: Expen
       grandTotal: sumMoney(items, line => line.totalAmount),
     };
   });
-  return { tx, costs, sales: invoices.filter(row => row.type === 'sale_invoice'), purchases: invoices.filter(row => row.type === 'purchase_invoice') };
+  return { tx, costs, sales: invoices.filter(isSale), purchases: invoices.filter(isPurchase) };
 }
 
 function profitAndLoss(entries: ReturnType<typeof selectPeriodEntries>) {
-  const revenue = sumMoney(entries.sales, row => row.subTotal - (row.discountTotal ?? 0));
-  const cogs = sumMoney(entries.sales.flatMap(row => row.items ?? []), line => line.quantity * (line.purchasePrice ?? 0));
+  const revenue = sumMoney(entries.sales, row => noteSign(row) * (row.subTotal - (row.discountTotal ?? 0)));
+  const cogs = entries.sales.reduce((sum, row) =>
+    sum + noteSign(row) * (row.items ?? []).reduce((cost, line) => cost + moneyPaise(
+      (isReturnNote(row) ? line.returnedCost : undefined) ?? line.quantity * (line.purchasePrice ?? 0),
+    ), 0), 0) / 100;
   const gross = decimalMoney(revenue - cogs);
   const isLoss = (row: Expense) => row.isInventoryLoss || row.paymentMethod === 'inventory_loss';
   const operating = sumMoney(entries.costs.filter(row => !isLoss(row)), row => row.amount);
@@ -108,9 +115,10 @@ export function buildFinancialReports(input: ReportInputs, filters: ReportFilter
   const receivable = sumMoney(currentLedgers, row => Math.max(0, -row.balance));
   const payable = sumMoney(currentLedgers, row => Math.max(0, row.balance));
   const netTax = (sales: Transaction[], purchases: Transaction[]) =>
-    Math.max(0, decimalMoney(sumMoney(sales, row => row.taxAmountTotal) - sumMoney(purchases, row => row.taxAmountTotal)));
+    Math.max(0, decimalMoney(sumMoney(sales, row => noteSign(row) * row.taxAmountTotal) -
+      sumMoney(purchases, row => noteSign(row) * row.taxAmountTotal)));
   const currentPosted = todayEntries.filter(isPostedTransaction);
-  const gst = netTax(currentPosted.filter(row => row.type === 'sale_invoice'), currentPosted.filter(row => row.type === 'purchase_invoice'));
+  const gst = netTax(currentPosted.filter(isSale), currentPosted.filter(isPurchase));
   const assets = decimalMoney(bank + inventory + receivable);
   const liabilities = decimalMoney(payable + gst);
   const equity = decimalMoney(assets - liabilities);
@@ -146,9 +154,9 @@ export function buildFinancialReports(input: ReportInputs, filters: ReportFilter
   return {
     ...period, pnl, priorProfit, cash, selectedParty, ledger, aging, itemStock, deadStock,
     balance: { bank, inventory, receivable, payable, gst, assets, liabilities, equity },
-    outputGST: sumMoney(period.sales, row => row.taxAmountTotal),
-    inputGST: sumMoney(period.purchases, row => row.taxAmountTotal),
-    taxableSales: pnl.revenue, taxablePurchases: sumMoney(period.purchases, row => row.subTotal - (row.discountTotal ?? 0)),
+    outputGST: sumMoney(period.sales, row => noteSign(row) * row.taxAmountTotal),
+    inputGST: sumMoney(period.purchases, row => noteSign(row) * row.taxAmountTotal),
+    taxableSales: pnl.revenue, taxablePurchases: sumMoney(period.purchases, row => noteSign(row) * (row.subTotal - (row.discountTotal ?? 0))),
     stockValue: sumMoney(itemStock, row => row.value),
   };
 }

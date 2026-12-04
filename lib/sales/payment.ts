@@ -9,7 +9,7 @@ export const paymentRequest = z.object({
 }).strict();
 export type PaymentRequest = z.infer<typeof paymentRequest>;
 
-export function recordedInvoiceAmounts(invoice: Pick<Transaction, 'grandTotal' | 'amountPaid' | 'status'>) {
+export function recordedInvoiceAmounts(invoice: Pick<Transaction, 'grandTotal' | 'amountPaid' | 'status' | 'returnedTotal'>) {
   const toCents = (amount: number) => {
     const value = Math.round((amount + Number.EPSILON) * 100);
     if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(value)) {
@@ -20,10 +20,12 @@ export function recordedInvoiceAmounts(invoice: Pick<Transaction, 'grandTotal' |
   const total = toCents(invoice.grandTotal);
   const paid = toCents(invoice.amountPaid ??
     (invoice.status === 'paid' ? invoice.grandTotal : invoice.status === 'partially_paid' ? NaN : 0));
-  return { total, paid, remaining: Math.max(0, total - paid) };
+  const credited = invoice.returnedTotal === undefined ? 0 : toCents(invoice.returnedTotal);
+  if (credited > total) throw new Error('The return credit exceeds the invoice total.');
+  return { total, paid, remaining: Math.max(0, total - paid - credited), credited };
 }
 
-export function invoiceBalanceDue(invoice: Pick<Transaction, 'grandTotal' | 'amountPaid' | 'status'>) {
+export function invoiceBalanceDue(invoice: Pick<Transaction, 'grandTotal' | 'amountPaid' | 'status' | 'returnedTotal'>) {
   try {
     return recordedInvoiceAmounts(invoice).remaining / 100;
   } catch {

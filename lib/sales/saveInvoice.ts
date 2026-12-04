@@ -1,40 +1,68 @@
 import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
-import { invoiceLine, invoicePayment, invoiceTotals, quantityUnits, type SaleRequest } from '@/lib/sales/invoice';
+import { invoiceLine, invoicePayment, invoiceTotals, quantityUnits, type QuotationConversion, type SaleRequest } from '@/lib/sales/invoice';
 import { planSaleStock, type Allocation } from '@/lib/sales/stock';
 import { requireSalesEdit, SaleError } from '@/lib/sales/server';
 import { invoicePaymentEntry } from '@/lib/sales/payment';
-import { buildPartyLedger, moneyPaise } from '@/lib/parties/ledger';
+import { buildPartyLedger, hasReturns, moneyPaise } from '@/lib/parties/ledger';
 
 type SaleInvoice = Omit<Transaction, 'id'> & { stockPosting?: Record<string, Allocation[]> };
 
-export async function saveInvoice(db: Firestore, uid: string, input: SaleRequest): Promise<{ invoice: Transaction; payment?: Transaction }> {
-  const business = db.collection('businesses').doc(input.businessId);
+export async function saveInvoice(
+  db: Firestore, uid: string, request: SaleRequest | QuotationConversion,
+): Promise<{ invoice: Transaction; payment?: Transaction; quotation?: Transaction }> {
+  const business = db.collection('businesses').doc(request.businessId);
   const invoices = business.collection('transactions');
-  const invoiceRef = invoices.doc(input.invoiceId ?? input.requestId);
-  const receipt = business.collection('_saleRequests').doc(input.requestId);
-  const signature = createHash('sha256').update(JSON.stringify({ uid, ...input })).digest('hex');
+  const receipt = business.collection('_saleRequests').doc(request.requestId);
+  const signature = createHash('sha256').update(JSON.stringify({ uid, ...request })).digest('hex');
   const date = new Date().toISOString();
-  let lineAmounts, totals, payment;
-  try {
-    if (input.dueDate && input.dueDate < input.date) throw new Error('The due date cannot precede the invoice date.');
-    lineAmounts = input.items.map((line, index) => {
-      try {
-        return invoiceLine(line);
-      } catch (error) {
-        throw new Error(`Line ${index + 1}. ${(error as Error).message}`);
-      }
-    });
-    totals = invoiceTotals(lineAmounts);
-    payment = invoicePayment(input.amountPaid, totals.totalCents);
-  } catch (error) {
-    throw new SaleError(400, (error as Error).message);
-  }
-  const { subTotal, discountTotal, taxAmountTotal, grandTotal } = totals;
 
   return db.runTransaction(async (tx) => {
     await requireSalesEdit(tx, business, uid);
+    let input: SaleRequest;
+    let quotation: Transaction | undefined;
+    if ('action' in request) {
+      const quoteDoc = await tx.get(invoices.doc(request.quotationId));
+      quotation = quoteDoc.exists ? { ...quoteDoc.data(), id: quoteDoc.id } as Transaction : undefined;
+      if (quotation?.type !== 'estimate' || !quotation.quotationStatus) throw new SaleError(404, 'Quotation not found.');
+      if (quotation.quotationStatus === 'converted' && quotation.convertedInvoiceId) {
+        const existing = await tx.get(invoices.doc(quotation.convertedInvoiceId));
+        if (existing.get('type') !== 'sale_invoice' || existing.get('sourceQuotationId') !== quotation.id) {
+          throw new SaleError(409, 'The linked invoice is unavailable.');
+        }
+        return { invoice: { ...existing.data(), id: existing.id } as Transaction, quotation };
+      }
+      if (quotation.quotationStatus !== 'accepted') throw new SaleError(409, 'Accept the quotation before converting it.');
+      // GSTR-1 accepts invoice numbers up to 16 characters.
+      const invoiceSuffix = BigInt(`0x${request.requestId.replaceAll('-', '')}`).toString(36).slice(-14).toUpperCase();
+      input = {
+        businessId: request.businessId, requestId: request.requestId, number: `Q-${invoiceSuffix}`,
+        date: request.date, partyId: quotation.partyId, customerName: quotation.partyName,
+        customerPhone: quotation.customerPhone, customerAddress: quotation.customerAddress, amountPaid: 0,
+        items: quotation.items.map(({ itemId, quantity, rate, discount, taxRate }) => ({ itemId, quantity, rate, discount, taxRate })),
+      };
+    } else {
+      input = request;
+    }
+
+    const invoiceRef = invoices.doc(input.invoiceId ?? input.requestId);
+    let lineAmounts, totals, payment;
+    try {
+      if (input.dueDate && input.dueDate < input.date) throw new Error('The due date cannot precede the invoice date.');
+      lineAmounts = input.items.map((line, index) => {
+        try {
+          return invoiceLine(line);
+        } catch (error) {
+          throw new Error(`Line ${index + 1}. ${(error as Error).message}`);
+        }
+      });
+      totals = invoiceTotals(lineAmounts);
+      payment = invoicePayment(input.amountPaid, totals.totalCents);
+    } catch (error) {
+      throw new SaleError(400, (error as Error).message);
+    }
+    const { subTotal, discountTotal, taxAmountTotal, grandTotal } = totals;
 
     const [previousRequest, snapshot] = await tx.getAll(receipt, invoiceRef);
     const previous = snapshot.data() as SaleInvoice | undefined;
@@ -51,6 +79,7 @@ export async function saveInvoice(db: Firestore, uid: string, input: SaleRequest
     }
     if (input.invoiceId) {
       if (!previous || previous.type !== 'sale_invoice') throw new SaleError(404, 'Sales invoice not found.');
+      if (hasReturns(previous)) throw new SaleError(409, 'An invoice with posted returns cannot be edited.');
       if (previous.status === 'paid' || previous.status === 'partially_paid' || previous.status === 'cancelled' || previous.amountPaid > 0) {
         throw new SaleError(409, 'Only unpaid, active sales invoices can be edited.');
       }
@@ -127,7 +156,7 @@ export async function saveInvoice(db: Firestore, uid: string, input: SaleRequest
         });
         for (const move of plan.moves) {
           tx.create(business.collection('stock_adjustments').doc(`${input.requestId}-${movementIndex++}`), {
-            ...move, itemId: doc.id, itemName: item.name, date, reason: 'Sale Invoice',
+            ...move, itemId: doc.id, itemName: item.name ?? 'Item', date, reason: 'Sale Invoice',
             notes: `${input.invoiceId ? 'Edited' : 'Posted'} invoice ${input.number}`, invoiceId: invoiceRef.id,
           });
         }
@@ -137,14 +166,20 @@ export async function saveInvoice(db: Firestore, uid: string, input: SaleRequest
     const invoice: SaleInvoice = {
       ...previous, type: 'sale_invoice', number: input.number, date: new Date(input.date).toISOString(),
       ...(input.dueDate ? { dueDate: new Date(input.dueDate).toISOString() } : {}),
-      partyId: input.partyId, partyName: party?.name ?? (input.customerName || 'Walk-in Customer'),
+      partyId: input.partyId, partyName: party?.name || input.customerName || 'Walk-in Customer',
       customerPhone: party ? '' : input.customerPhone ?? '', customerAddress: party ? '' : input.customerAddress ?? '',
       items: invoiceItems, subTotal, discountTotal, taxAmountTotal, grandTotal, ...payment,
       lastModifiedAt: date, saleRevision: (previous?.saleRevision ?? 0) + 1,
+      ...(quotation ? { sourceQuotationId: quotation.id } : {}),
       ...(!previous || previous.stockPosting ? { stockPosting: Object.fromEntries(allocations) } : {}),
     };
     if (!input.dueDate) delete invoice.dueDate;
     tx.set(invoiceRef, invoice);
+    if (quotation) {
+      const updates = { quotationStatus: 'converted' as const, convertedInvoiceId: invoiceRef.id, lastModifiedAt: date };
+      quotation = { ...quotation, ...updates };
+      tx.update(invoices.doc(quotation.id), updates);
+    }
     const paymentRef = invoices.doc(`pay-${input.requestId}`);
     const initialPayment = payment.amountPaid > 0 ? invoicePaymentEntry(
       invoice, invoiceRef.id, paymentRef.id, payment.amountPaid, previous ? date : invoice.date, 'at_invoice', uid,
@@ -154,6 +189,7 @@ export async function saveInvoice(db: Firestore, uid: string, input: SaleRequest
     return {
       invoice: { ...invoice, id: invoiceRef.id },
       ...(initialPayment ? { payment: { ...initialPayment, id: paymentRef.id } } : {}),
+      ...(quotation ? { quotation } : {}),
     };
   });
 }

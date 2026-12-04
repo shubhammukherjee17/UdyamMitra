@@ -123,7 +123,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
           throw new SaleError(409, `${item.name}. ${(error as Error).message}`);
         }
         tx.create(business.collection('stock_adjustments').doc(`purchase-${input.requestId}-${doc.id}`), {
-          ...change, godownId: null, itemId: doc.id, itemName: item.name, date: now,
+          ...change, godownId: null, itemId: doc.id, itemName: item.name ?? 'Item', date: now,
           reason: 'Purchase Bill', notes: `Received for bill ${input.number}`, invoiceId: billRef.id,
         });
       }
@@ -132,7 +132,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
     const { subTotal, discountTotal, taxAmountTotal, grandTotal } = totals;
     const bill: Bill = {
       ...prior, type: 'purchase_invoice', number: input.number, date: billDate,
-      partyId: input.partyId, partyName: vendor?.name ?? (input.vendorName || 'Walk-in Vendor'),
+      partyId: input.partyId, partyName: vendor?.name || input.vendorName || 'Walk-in Vendor',
       customerPhone: vendor ? '' : input.vendorPhone ?? '', customerAddress: vendor ? '' : input.vendorAddress ?? '',
       items: billItems, subTotal, discountTotal, taxAmountTotal, grandTotal, ...payment,
       linkedPurchaseBillId: orderId ?? null,

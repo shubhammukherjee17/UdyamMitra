@@ -24,6 +24,7 @@ export default function ClinicAuditPage() {
         !searchQuery.trim() ||
         log.details.toLowerCase().includes(searchQuery.toLowerCase()) ||
         log.actorName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        log.actorUid?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         log.action.toLowerCase().includes(searchQuery.toLowerCase());
 
       const matchRes = resourceFilter === 'all' || log.resource === resourceFilter;
@@ -101,7 +102,7 @@ export default function ClinicAuditPage() {
                   <div>
                     <div className="font-medium text-white">{log.details}</div>
                     <div className="flex items-center gap-2 text-[11px] text-[#9A9C97] mt-0.5">
-                      <span className="text-[#FFB871] font-semibold">{log.actorName} ({log.actorRole})</span>
+                      <span className="text-[#FFB871] font-semibold" title={log.actorUid ? `Account ID: ${log.actorUid}` : undefined}>{log.actorName} ({log.actorRole})</span>
                       <span>•</span>
                       <span className="px-1.5 py-0.5 rounded bg-white/5 text-[10px] uppercase font-mono">{log.resource}</span>
                     </div>

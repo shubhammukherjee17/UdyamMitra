@@ -25,12 +25,18 @@ type InvoiceFormData = {
 };
 
 export default function NewSalePage() {
-  const addNotification = useNotificationStore((state) => state.addNotification);
-  const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get('editId');
+  const isQuotation = !editId && searchParams.get('mode') === 'quotation';
+  return <SaleForm key={editId ?? (isQuotation ? 'quotation' : 'invoice')} editId={editId} isQuotation={isQuotation} />;
+}
+
+function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation: boolean }) {
+  const addNotification = useNotificationStore((state) => state.addNotification);
+  const router = useRouter();
   const { parties, items: inventoryItems } = useMasterDataStore();
-  const { transactions, saveSaleInvoice, isLoading } = useTransactionStore();
+  const { transactions, saveSaleInvoice, saveQuotation, isLoading } = useTransactionStore();
+  const documentLabel = isQuotation ? 'Quotation' : 'Invoice';
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saveError, setSaveError] = useState('');
   const submitting = useRef(false);
@@ -45,7 +51,7 @@ export default function NewSalePage() {
       customerName: '',
       customerPhone: '',
       customerAddress: '',
-      number: `INV-${Date.now().toString().slice(-6)}`,
+      number: `${isQuotation ? 'QUO' : 'INV'}-${Date.now().toString().slice(-6)}`,
       date: format(new Date(), 'yyyy-MM-dd'),
       dueDate: '',
       items: [{ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 18, taxAmount: 0, totalAmount: 0, netAmount: 0 }],
@@ -110,7 +116,7 @@ export default function NewSalePage() {
       return;
     }
     if (!data.items.length || data.items.some(({ itemId }) => !itemId)) {
-      setSaveError('Choose an inventory item or service for every invoice line.');
+      setSaveError(`Choose an inventory item or service for every ${documentLabel.toLowerCase()} line.`);
       return;
     }
 
@@ -119,23 +125,32 @@ export default function NewSalePage() {
     setSaveError('');
     try {
       const totals = invoiceTotals(data.items.map(invoiceLine));
-      invoicePayment(data.amountPaid, totals.totalCents);
-      const input: Omit<SaleRequest, 'businessId' | 'requestId'> = {
-        invoiceId: invoiceToEdit?.id,
-        revision: invoiceToEdit ? invoiceToEdit.saleRevision ?? 0 : undefined,
-        number: data.number, date: data.date, dueDate: data.dueDate || undefined,
+      const input: Pick<SaleRequest, 'number' | 'date' | 'partyId' | 'customerName' | 'customerPhone' | 'customerAddress' | 'items'> = {
+        number: data.number, date: data.date,
         partyId: data.partyId, customerName: data.customerName,
         customerPhone: data.customerPhone, customerAddress: data.customerAddress,
         items: data.items.map(({ itemId, quantity, rate, discount, taxRate }) => ({ itemId, quantity, rate, discount, taxRate })),
-        amountPaid: data.amountPaid,
       };
       requestId.current ??= crypto.randomUUID();
-      if (!await saveSaleInvoice({ ...input, requestId: requestId.current })) return;
+      if (isQuotation) {
+        const saved = await saveQuotation({ ...input, action: 'create', requestId: requestId.current });
+        if (!saved) return;
+        requestId.current = null;
+        addNotification('Quotation created successfully.', 'success');
+        router.push(`/sales/quotations/${saved.quotation.id}`);
+        return;
+      }
+      invoicePayment(data.amountPaid, totals.totalCents);
+      if (!await saveSaleInvoice({
+        ...input, requestId: requestId.current, invoiceId: invoiceToEdit?.id,
+        revision: invoiceToEdit ? invoiceToEdit.saleRevision ?? 0 : undefined,
+        dueDate: data.dueDate || undefined, amountPaid: data.amountPaid,
+      })) return;
       requestId.current = null;
       addNotification(editId ? 'Invoice updated successfully.' : 'Invoice created successfully.', 'success');
       router.push('/sales');
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Failed to save invoice.');
+      setSaveError(error instanceof Error ? error.message : `Could not save the ${documentLabel.toLowerCase()}.`);
     } finally {
       submitting.current = false;
       setIsSubmitting(false);
@@ -162,7 +177,7 @@ export default function NewSalePage() {
               <span className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
                 <span className="w-3 h-3 bg-emerald-400 rounded-sm"></span>
               </span>
-              {editId ? 'Edit Sale Invoice' : 'New Sale Invoice'}
+              {isQuotation ? 'New Sales Quotation' : editId ? 'Edit Sale Invoice' : 'New Sale Invoice'}
             </h1>
           </div>
         </div>
@@ -184,7 +199,7 @@ export default function NewSalePage() {
           {saveError}
         </p>
       )}
-      <form id="sales-form" onSubmit={handleSubmit(onSubmit, () => setSaveError('Complete the required invoice fields.'))} className="space-y-6">
+      <form id="sales-form" onSubmit={handleSubmit(onSubmit, () => setSaveError(`Complete the required ${documentLabel.toLowerCase()} fields.`))} className="space-y-6">
         {/* Header Details */}
         <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 relative">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10">
@@ -203,16 +218,18 @@ export default function NewSalePage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Invoice No *</label>
+              <label htmlFor="sale-number" className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">{documentLabel} No *</label>
               <input
+                id="sale-number"
                 {...register("number", { required: true })}
                 className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium placeholder:text-zinc-600"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Invoice Date *</label>
+              <label htmlFor="sale-date" className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">{documentLabel} Date *</label>
               <input
+                id="sale-date"
                 type="date"
                 {...register("date", { required: true })}
                 className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium [color-scheme:dark]"
@@ -220,7 +237,7 @@ export default function NewSalePage() {
             </div>
           </div>
 
-          <div className="mt-4 max-w-xs space-y-2">
+          {!isQuotation && <div className="mt-4 max-w-xs space-y-2">
             <label htmlFor="invoice-due-date" className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Due Date</label>
             <input
               id="invoice-due-date"
@@ -228,7 +245,7 @@ export default function NewSalePage() {
               {...register('dueDate')}
               className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl text-white [color-scheme:dark]"
             />
-          </div>
+          </div>}
 
           {/* Walk-in Customer Custom Details */}
           {watchPartyId === 'walk-in' && (
@@ -372,7 +389,7 @@ export default function NewSalePage() {
 
         {/* Footer Totals */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-20">
-          <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 space-y-4 h-fit relative">
+          {!isQuotation && <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 space-y-4 h-fit relative">
             <h3 className="font-semibold text-white border-b border-zinc-800/80 pb-3 uppercase tracking-wider text-xs">Payment Collection</h3>
             <div className="space-y-3 pt-2">
               <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Amount Received (₹)</label>
@@ -391,7 +408,7 @@ export default function NewSalePage() {
                 <span className="text-white font-semibold"><AnimatedNumber value={Math.max(0, grandTotal - (watchAmountPaid || 0))} format="currency" /></span>
               </p>
             )}
-          </div>
+          </div>}
 
           <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 relative overflow-hidden">
             <div className="space-y-4 text-sm font-medium relative z-10">
@@ -440,7 +457,7 @@ export default function NewSalePage() {
                 className="flex-1 sm:flex-none px-6 sm:px-8 py-2.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold text-zinc-950 bg-emerald-500 rounded-xl hover:bg-emerald-400 disabled:opacity-50 transition-all active:scale-[0.98] shadow-[0_0_20px_rgba(84,214,140,0.25)]"
               >
                 <Save className="h-4 w-4" />
-                {isSubmitting ? 'Saving...' : (editId ? 'Update Invoice' : 'Save Invoice')}
+                {isSubmitting ? 'Saving...' : editId ? 'Update Invoice' : `Save ${documentLabel}`}
               </button>
             </div>
           </div>

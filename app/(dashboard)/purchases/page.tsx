@@ -11,6 +11,7 @@ import { useTransactionStore } from '@/store/useTransactionStore';
 import { usePermission } from '@/hooks/useAuth';
 import { isPostedTransaction, isPurchaseDraft } from '@/lib/parties/ledger';
 import { format, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns';
+import { invoiceBalanceDue } from '@/lib/sales/payment';
 
 export default function PurchasesPage() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -39,7 +40,7 @@ export default function PurchasesPage() {
         expensesMonth += t.grandTotal;
       }
 
-      const balance = t.grandTotal - (t.amountPaid || 0);
+      const balance = invoiceBalanceDue(t) ?? 0;
       if (balance > 0) {
         pending += balance;
         vendorsOwed[t.partyName] = (vendorsOwed[t.partyName] || 0) + balance;
@@ -47,6 +48,11 @@ export default function PurchasesPage() {
 
       // Simplified ITC calculation: assuming all tax paid on purchases is eligible ITC for now
       itc += (t.taxAmountTotal || 0);
+    }
+    for (const note of transactions) {
+      if (note.type !== 'purchase_debit_note' || !isPostedTransaction(note)) continue;
+      if (isWithinInterval(new Date(note.date), { start, end })) expensesMonth -= note.grandTotal;
+      itc -= note.taxAmountTotal;
     }
 
     const filtered = purchaseInvoices.filter(t => {
@@ -60,7 +66,7 @@ export default function PurchasesPage() {
       .slice(0, 3);
 
     return { filteredPurchases: filtered, totalExpensesMonth: expensesMonth, pendingPayments: pending, totalITC: itc, upcomingVendors: upcoming };
-  }, [purchaseInvoices, searchTerm]);
+  }, [purchaseInvoices, searchTerm, transactions]);
 
   return (
     <div className="space-y-6 text-zinc-200 w-full max-w-[1400px] mx-auto pb-8 font-sans pt-4">

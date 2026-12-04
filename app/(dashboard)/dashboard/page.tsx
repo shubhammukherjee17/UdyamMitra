@@ -88,7 +88,7 @@ export default function DashboardPage() {
         let isDebit = false;
         let amount = tx.grandTotal;
 
-        if (tx.type === 'purchase_invoice' || tx.type === 'payment_out') {
+        if (tx.type === 'purchase_invoice' || tx.type === 'payment_out' || tx.type === 'sales_credit_note') {
           isDebit = true;
           amount = tx.grandTotal;
         }
@@ -100,6 +100,8 @@ export default function DashboardPage() {
         else if (tx.type === 'payment_out') txTypeLabel = 'Payment Sent';
         else if (tx.type === 'purchase_order') txTypeLabel = 'Purchase Order';
         else if (tx.type === 'estimate') txTypeLabel = 'Estimate';
+        else if (tx.type === 'sales_credit_note') txTypeLabel = 'Sales Credit Note';
+        else if (tx.type === 'purchase_debit_note') txTypeLabel = 'Purchase Debit Note';
 
         const partyName = tx.partyName || 'Unknown';
         const diffHours = Math.floor((today.getTime() - new Date(tx.date).getTime()) / (1000 * 60 * 60));
@@ -118,7 +120,7 @@ export default function DashboardPage() {
           subtitle: `${txTypeLabel} • ${timeStr}`,
           amount,
           isDebit,
-          statusBadge: isDebit ? 'DEBIT' : 'CREDIT'
+          statusBadge: tx.returnOfId ? 'RETURN' : isDebit ? 'DEBIT' : 'CREDIT'
         };
       });
 

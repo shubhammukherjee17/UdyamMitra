@@ -228,50 +228,45 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         for (const mDoc of memberSnaps.docs) {
           if (!isCurrent()) return;
           const mData = mDoc.data() as BusinessMember;
-          activeMembers.push(mData);
-
           const bizRef = mDoc.ref.parent.parent;
           if (!bizRef) continue;
           const bizId = bizRef.id;
 
           if (!seenBusinessIds.has(bizId)) {
-            seenBusinessIds.add(bizId);
             const b = await getDocument<Business>('businesses', bizId);
-            if (b) {
-              const role = mData.role && mData.role !== 'owner' ? mData.role : 'custom';
-              const permissions = mData.permissions || getDefaultPermissionsForRole(role);
-              items.push({
-                business: b,
-                role,
-                permissions
-              });
-            }
+            if (!b) continue;
+            seenBusinessIds.add(bizId);
+            const role = mData.role && mData.role !== 'owner' ? mData.role : 'custom';
+            const permissions = mData.permissions || getDefaultPermissionsForRole(role);
+            items.push({ business: b, role, permissions });
           }
+          activeMembers.push(mData);
         }
       } catch (err) {
         console.warn('Membership query skipped or returned:', err);
       }
 
-      // 3. Fallback: check profile.businesses array for any existing records
-      if (userProfile?.businesses && userProfile.businesses.length > 0) {
-        for (const pb of userProfile.businesses) {
+      // Recover known workspaces using document reads when membership discovery is unavailable.
+      const knownBusinessIds = new Set(userProfile?.businesses?.map(({ businessId }) => businessId));
+      if (userProfile?.currentBusinessId) knownBusinessIds.add(userProfile.currentBusinessId);
+      for (const id of knownBusinessIds) {
+        if (!isCurrent()) return;
+        if (seenBusinessIds.has(id)) continue;
+        try {
+          const b = await getDocument<Business>('businesses', id);
+          if (!b || !isCurrent()) continue;
+          const isActualOwner = b.ownerId === firebaseUser.uid;
+          const member = isActualOwner ? null : await getActiveMember(id, firebaseUser.uid);
           if (!isCurrent()) return;
-          if (!seenBusinessIds.has(pb.businessId)) {
-            try {
-              const b = await getDocument<Business>('businesses', pb.businessId);
-              if (!b) continue;
-              const isActualOwner = b.ownerId === firebaseUser.uid;
-              const member = isActualOwner ? null : await getActiveMember(b.id, firebaseUser.uid);
-              if (!isActualOwner && !member) continue;
-              const role = isActualOwner ? 'owner'
-                : member?.role && member.role !== 'owner' ? member.role : 'custom';
-              const permissions = isActualOwner ? OWNER_PERMISSIONS : member?.permissions || getDefaultPermissionsForRole(role);
-              seenBusinessIds.add(b.id);
-              items.push({ business: b, role, permissions });
-            } catch {
-              // A revoked workspace can still be listed in the user's older profile.
-            }
-          }
+          if (!isActualOwner && !member) continue;
+          const role = isActualOwner ? 'owner'
+            : member?.role && member.role !== 'owner' ? member.role : 'custom';
+          const permissions = isActualOwner ? OWNER_PERMISSIONS : member?.permissions || getDefaultPermissionsForRole(role);
+          seenBusinessIds.add(id);
+          if (member) activeMembers.push(member);
+          items.push({ business: b, role, permissions });
+        } catch {
+          // A revoked workspace can still be listed in the user's older profile.
         }
       }
 

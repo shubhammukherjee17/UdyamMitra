@@ -29,6 +29,8 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 - [x] **Workspace navigation, search, and in-app alerts.** Verify permitted routes, search destinations, no-results handling, workspace isolation, and tray actions on desktop and mobile. [Dashboard](app/(dashboard)/dashboard/page.tsx) · [Global search](components/ui/GlobalSearchModal.tsx) · [Notification store](store/useNotificationStore.ts)
 - [x] **Sales invoice posting.** Verify discounts, tax rounding, product and service lines, billing staff permissions, and atomic stock posting with rollback and retry. [Sales invoice tests](tests/auth/sales-invoice.test.mjs)
 - [x] **Sales collections.** Initial, partial, and final collections post with linked receipts. Checkpoint 10 covers rollback, concurrent collections, overpayment, and retries. [Invoice and payment tests](tests/auth/sales-invoice.test.mjs)
+- [x] **Sales quotations.** Draft and accept quotations, then convert them into one linked unpaid invoice. Only conversion posts stock and receivables. [Quotation screens](app/(dashboard)/sales/quotations/page.tsx) · [Acceptance tests](tests/auth/sales-invoice.test.mjs)
+- [x] **Sales and purchase returns.** Post linked credit and debit notes for partial and full returns. Verify stock, balances, GST and Day Book adjustments, role restrictions, and retry safety. [Acceptance tests](tests/auth/sales-invoice.test.mjs) · [Retest steps](TESTING.md#sales-and-purchase-returns)
 - [x] **Invoice delivery.** Verify branding, totals, multi-page print and PDF, the download fallback, and the QR payload using a test UPI ID. [Invoice PDF](lib/pdf/generateInvoice.ts) · [Retest steps](TESTING.md#invoice-pdf-and-sharing)
 - [x] **Manual purchase bills and stock receipt.** Post vendor bills, review saved bills, record initial payments, and edit unpaid bills. Stock, bill, payment, and retry records commit together. [Purchase bill tests](tests/auth/sales-invoice.test.mjs) · [Retest steps](TESTING.md#purchase-bills-and-stock-receipt)
 - [x] **Purchase order conversion.** Convert an order into one bill with both links, the full quantities, and a single receipt, including after an interrupted save. [Purchase orders](app/(dashboard)/purchases/orders/page.tsx) · [Retest steps](TESTING.md#purchase-order-conversion)
@@ -49,9 +51,9 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 - [x] **Clinic bill and stock posting.** Verified service-only and mixed bills, initial payments, exact stock deductions, rollback, and retry. A second signed-in session confirmed the receipt and remaining stock. [Retest steps](TESTING.md#clinic-bill-and-stock-posting)
 - [x] **Clinic collections and reversals.** Verified partial and full collections, refunds, cancellation, failed-write rollback, retries, receivables aging, and audit records. [Retest steps](TESTING.md#clinic-payments-refunds-and-cancellations)
 - [x] **Clinic supplier stock and expenses.** Verified supplier invoices, stock receipts and adjustments, expenses, rollback, retries, and persisted audit records. [Retest steps](TESTING.md#clinic-supplier-stock-and-expenses)
-- [ ] **Clinic expiry indicators.** Verify advance expiry warnings and expired batches in the pharmacy views. [Clinic inventory](app/(dashboard)/clinic/inventory/page.tsx)
+- [x] **Clinic expiry indicators.** The pharmacy views distinguish expired batches from batches due within 60 days. The signed-in browser journey checked both statuses and the expiry filter. [Clinic inventory](app/(dashboard)/clinic/inventory/page.tsx)
 - [x] **Clinic access and directories.** Chromium and the Firestore emulator verified directory persistence, read-only access, and denial for general-business and restricted staff accounts. [Retest steps](TESTING.md#clinic-access-and-directories)
-- [ ] **Clinic finance.** Verify expenses, cash flow, doctor payout summaries, GST CSV, reports, and audit entries against known records. [Clinic reports](app/(dashboard)/clinic/reports/page.tsx) · [Clinic cash flow](app/(dashboard)/clinic/cashflow/page.tsx) · [Clinic GST](app/(dashboard)/clinic/gst/page.tsx)
+- [x] **Clinic finance.** The signed-in journey verified collection and expense totals, doctor payout estimates, GST and report CSVs, and authenticated audit attribution with synthetic records. [Retest steps](TESTING.md#clinic-finance-and-release-checks)
 
 ## Fix before expanding the product
 
@@ -63,7 +65,7 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 - [x] **P0 · Keep party balances in sync with the ledger.** Parties, Dashboard, aging, statements, and exports derive amounts from opening balances and posted transactions. Credit checks use the same ledger. [Party ledger](lib/parties/ledger.ts) · [Ledger fixtures](tests/party-balances.test.mjs)
 - [x] **P1 · Clarify demo flows and broken entry points.** Checkout, identity verification, and financing are labeled as demos. Banking opens the actual invoice payment screen. Support confirms a stored ticket with a stable reference. [Banking](app/(dashboard)/banking/page.tsx) · [Landing page](app/page.tsx) · [Support](app/(dashboard)/support/page.tsx)
 - [x] **P1 · Verify core release checks locally.** Lint, the automated suites, the production build, and the signed-in owner and billing executive journey passed. [Team QA guide](TESTING.md#core-release-browser-checks)
-- [ ] **P1 · Confirm hosted release checks.** Verify the first GitHub Actions run and add the clinic browser journey in checkpoint 30. [Core release workflow](.github/workflows/core-release.yml)
+- [x] **P1 · Configure and verify hosted release checks.** Both GitHub Actions jobs passed on `27c5c39`. The checkpoint 30 clinic finance journey uses the existing browser job and passed locally. [Core release workflow](.github/workflows/core-release.yml)
 
 ## Future implementation backlog
 
@@ -71,7 +73,7 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 
 - [x] Add Firebase password recovery. Checkpoint 07 verified reset-link use and returning sign-in locally. [Auth integration suite](tests/auth/onboarding.test.mjs)
 - [x] Add persistent support tickets and requester history.
-- [ ] Add quotations with invoice conversion, credit notes and sales returns, debit notes and purchase returns, and partial purchase-order fulfillment.
+- [ ] Add partial purchase-order fulfillment.
 - [ ] Add bank statement import, transaction matching, and a reconciliation report. Add verified payment links and automatic settlement reconciliation when a payment provider is connected.
 - [ ] Add receipt attachments, recurring invoices and expenses, and approvals for bills and expenses. Extend the clinic audit trail pattern to general business activity.
 - [ ] Add scheduled due-date and low-stock notifications. Keep a delivery history for email, SMS, or WhatsApp reminders.

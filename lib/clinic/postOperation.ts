@@ -71,7 +71,7 @@ export async function postClinicOperation(db: Firestore, user: { uid: string; na
     }
 
     function finish(action: ClinicAuditLog['action'], resource: ClinicAuditLog['resource'], details: string, keys: OperationKeys) {
-      const audit: ClinicAuditLog = { id, timestamp, actorName, actorRole, action, resource, details };
+      const audit: ClinicAuditLog = { id, timestamp, actorName, actorUid: user.uid, actorRole, action, resource, details };
       tx.create(business.collection('clinic_audits').doc(id), audit);
       tx.create(receiptRef, { signature, keys });
       return audit;

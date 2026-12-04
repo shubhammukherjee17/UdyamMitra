@@ -1,11 +1,17 @@
+import { readFile } from 'node:fs/promises';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { expect, test } from '@playwright/test';
+import Papa from 'papaparse';
 
 const projectId = 'demo-udyammitra-release';
 const clinic = 'release-clinic';
 const retail = 'release-shop';
+const financeClinic = 'release-finance';
+const financeDoctor = 'Dr Finance, Test';
+const financePatient = 'Synthetic Finance, Patient';
+const financeDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', dateStyle: 'short' }).format(new Date());
 const password = 'Clinic-release-test-2026!';
 const patient = 'Synthetic Release Patient';
 const doctor = 'Dr Synthetic Release';
@@ -27,6 +33,7 @@ const users = {
   viewer: { business: clinic, level: 'view' },
   restricted: { business: clinic, level: 'none' },
   shop: { business: retail, level: 'edit' },
+  finance: { business: financeClinic, level: 'edit' },
 };
 
 let app;
@@ -41,6 +48,24 @@ test.beforeAll(async () => {
   const batch = db.batch();
   batch.set(db.doc(`businesses/${clinic}`), { ownerId: 'demo-clinic-owner', name: 'Release Clinic', industry: 'pharmacy' });
   batch.set(db.doc(`businesses/${retail}`), { ownerId: 'demo-shop-owner', name: 'Release Shop', industry: 'retail' });
+  batch.set(db.doc(`businesses/${financeClinic}`), { ownerId: 'demo-finance-owner', name: 'Finance Test Clinic', industry: 'pharmacy' });
+  batch.set(db.doc(`businesses/${financeClinic}/clinic_doctors/finance-doctor`), {
+    name: financeDoctor, specialization: 'General Medicine', consultationFee: 200, commissionPercentage: 25, isActive: true,
+  });
+  batch.set(db.doc(`businesses/${financeClinic}/clinic_purchases/finance-purchase`), {
+    invoiceDate: financeDate, amountPaid: 30,
+    items: [{ taxRate: 5, taxAmount: 2.5, totalAmount: 52.5 }],
+  });
+  batch.set(db.doc(`businesses/${financeClinic}/clinic_expenses/finance-expense`), { date: financeDate, amount: 10 });
+  for (const [id, name, expiryDate] of [
+    ['expired', 'Finance Expired Sample', '2000-01-01'],
+    ['expiring', 'Finance Near Expiry Sample', financeDate],
+    ['safe', 'Finance Future Expiry Sample', '2099-01-01'],
+  ]) {
+    batch.set(db.doc(`businesses/${financeClinic}/clinic_inventory/${id}`), {
+      name, expiryDate, unit: 'Pcs', currentStock: 3, purchasePrice: 12, sellingPrice: 20, batchNumber: id, reorderLevel: 1,
+    });
+  }
   batch.set(db.doc(`businesses/${clinic}/clinic_settings/general`), { clinicName: 'Release Clinic', billPrefix: 'CLN' });
   batch.set(db.doc(`businesses/${clinic}/clinic_doctors/legacy-firestore-key`), {
     id: 'doc-old-id', name: legacy, specialization: 'General Medicine', registrationNumber: '',
@@ -364,4 +389,83 @@ test('clinic purchases, adjustments, and expenses are visible from a second sess
   } finally {
     await context.close();
   }
+});
+
+test('clinic finance reconciles a signed-in patient journey, CSVs, expiry, and audit attribution', async ({ page }) => {
+  await signIn(page, 'finance');
+  await page.goto('/clinic/patients');
+  await page.getByRole('button', { name: 'Register Patient' }).click();
+  await page.getByPlaceholder('e.g. Rahul Sharma').fill(financePatient);
+  await page.getByPlaceholder('+91 98765 43210').fill('9876543234');
+  await page.locator('form').getByRole('button', { name: 'Register Patient' }).click();
+  await expect(page.getByText(financePatient, { exact: true })).toBeVisible();
+
+  await page.goto('/clinic/billing');
+  await page.getByRole('button', { name: /^New Bill/ }).click();
+  const bill = page.getByRole('dialog', { name: 'Create Patient Bill & Receipt' });
+  const patientSelect = bill.getByRole('combobox', { name: 'Patient', exact: true });
+  const patientOption = patientSelect.getByRole('option', { name: new RegExp(financePatient) });
+  await patientSelect.selectOption(await patientOption.getAttribute('value'));
+  await bill.locator('input[type="date"]').fill(financeDate);
+  await bill.getByRole('spinbutton', { name: 'Line 1 unit price' }).fill('200');
+  await bill.getByRole('combobox', { name: 'Line 1 GST rate' }).selectOption('5');
+  await bill.getByRole('checkbox', { name: /Full/ }).uncheck();
+  await bill.getByPlaceholder('0.00').fill('50');
+  await bill.getByRole('button', { name: 'Generate Bill & Receipt' }).click();
+  const receipt = page.getByRole('heading', { name: /Bill & Receipt #/ });
+  await expect(receipt).toBeVisible();
+  const number = (await receipt.textContent()).split('#')[1];
+  await page.reload();
+  const row = page.getByRole('row').filter({ hasText: number });
+  await row.getByRole('button', { name: 'Collect Due' }).click();
+  const collect = page.getByRole('dialog', { name: 'Collect Outstanding Payment' });
+  await expect(collect.getByRole('spinbutton', { name: /Collection Amount/ })).toHaveValue('160');
+  await collect.getByRole('button', { name: 'Confirm Payment' }).click();
+  await expect(collect).toHaveCount(0);
+
+  async function csv(buttonName) {
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: buttonName, exact: true }).click();
+    const download = await downloadPromise;
+    const result = Papa.parse(await readFile(await download.path(), 'utf8'), { delimiter: ',', skipEmptyLines: true });
+    expect(result.errors).toEqual([]);
+    return result.data;
+  }
+
+  await page.goto('/clinic/cashflow');
+  await expect(page.getByText('₹170.00', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: financeDoctor })).toContainText('₹50.00');
+
+  await page.goto('/clinic/reports');
+  await page.getByLabel('Clinic report date').fill(financeDate);
+  await expect(page.getByText('₹170.00', { exact: true })).toBeVisible();
+  const dayRows = await csv('Export CSV');
+  expect(dayRows).toEqual(expect.arrayContaining([
+    ['Collections', '210'], ['Refunds', '0'], ['Supplier Payments', '30'], ['Operating Expenses', '10'], ['Net Cash Flow', '170'],
+    [number, financePatient, financeDoctor, '210', '210', '0', 'paid'],
+  ]));
+  await page.getByRole('button', { name: 'Doctor Revenue', exact: true }).click();
+  expect(await csv('Export CSV')).toContainEqual([financeDoctor, 'General Medicine', '1', '25', '200', '50', '150']);
+  await page.getByRole('button', { name: 'Inventory Valuation', exact: true }).click();
+  expect(await csv('Export CSV')).toContainEqual(['Finance Expired Sample', 'expired', '2000-01-01', 'Expired', '3', 'Pcs', '12', '20', '36']);
+
+  await page.goto('/clinic/gst');
+  await page.getByLabel('GST reporting month').fill(financeDate.slice(0, 7));
+  await expect(page.getByRole('table', { name: 'Outward GST' }).getByRole('row').filter({ hasText: '5%' })).toContainText('₹10.00');
+  expect(await csv('Export GST Report (CSV)')).toEqual(expect.arrayContaining([
+    ['Outward GST on invoices', '10'], ['Inward GST on purchases', '2.5'], ['Recorded GST difference', '7.5'],
+    ['5', '200', '10'], ['5', '50', '2.5'],
+  ]));
+
+  await page.goto('/clinic/inventory');
+  await page.getByRole('button', { name: /Expired or Due Within 60 Days/ }).click();
+  const expiryRow = name => page.getByRole('row').filter({ hasText: name });
+  await expect(expiryRow('Finance Expired Sample').getByText('Expired', { exact: true })).toBeVisible();
+  await expect(expiryRow('Finance Near Expiry Sample').getByText('Near Expiry', { exact: true })).toBeVisible();
+  await expect(expiryRow('Finance Future Expiry Sample')).toHaveCount(0);
+
+  await page.goto('/clinic/audit');
+  await expect(page.getByText(`Posted bill #${number}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`Collected ₹160.00 on bill #${number}`, { exact: true })).toBeVisible();
+  await expect(page.getByTitle('Account ID: clinic-release-finance')).toHaveCount(2);
 });

@@ -290,10 +290,10 @@ service cloud.firestore {
         // Keep these type groups aligned with lib/transactions/access.ts.
         function canAccessTransaction(data, level) {
           return (
-            data.type in ['sale_invoice', 'estimate', 'payment_in'] &&
+            data.type in ['sale_invoice', 'estimate', 'payment_in', 'sales_credit_note'] &&
             hasPermission(businessId, 'sales', level)
           ) || (
-            data.type in ['purchase_invoice', 'purchase_order', 'payment_out'] &&
+            data.type in ['purchase_invoice', 'purchase_order', 'payment_out', 'purchase_debit_note'] &&
             hasPermission(businessId, 'purchases', level)
           );
         }
@@ -314,12 +314,21 @@ service cloud.firestore {
               !(data.get('status', '') in ['fully_billed', 'partially_billed']));
         }
 
+        function isManagedQuotation(data) {
+          return data.get('type', null) == 'estimate' && 'quotationStatus' in data;
+        }
+
+        function isManagedReturn(data) {
+          return data.get('type', null) in ['sales_credit_note', 'purchase_debit_note'] ||
+            data.keys().hasAny(['returnOfId', 'returnReason', 'returnedUnits', 'returnedTotal']);
+        }
+
         allow read: if isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'view');
         // Invoice balances and their payment entries are posted together by the server.
         allow create: if request.resource.data.type != 'sale_invoice' && !isLinkedReceipt(request.resource.data) &&
           (request.resource.data.type != 'purchase_invoice' ||
             (isPurchaseDraft(request.resource.data) && request.resource.data.get('linkedPurchaseBillId', null) == null)) &&
-          isUnconvertedOrder(request.resource.data) &&
+          isUnconvertedOrder(request.resource.data) && !isManagedQuotation(request.resource.data) && !isManagedReturn(request.resource.data) &&
           canAccessTransaction(request.resource.data, 'edit');
         allow update: if request.resource.data.get('type', null) == resource.data.get('type', null) &&
           (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit')) &&
@@ -328,9 +337,11 @@ service cloud.firestore {
             (isPurchaseDraft(resource.data) && isPurchaseDraft(request.resource.data) &&
               resource.data.get('linkedPurchaseBillId', null) == request.resource.data.get('linkedPurchaseBillId', null))) &&
           isUnconvertedOrder(resource.data) && isUnconvertedOrder(request.resource.data) &&
-          !isLinkedReceipt(resource.data) && !isLinkedReceipt(request.resource.data);
+          !isLinkedReceipt(resource.data) && !isLinkedReceipt(request.resource.data) &&
+          !isManagedQuotation(resource.data) && !isManagedQuotation(request.resource.data) &&
+          !isManagedReturn(resource.data) && !isManagedReturn(request.resource.data);
         allow delete: if (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit')) &&
-          !isLinkedReceipt(resource.data) &&
+          !isLinkedReceipt(resource.data) && !isManagedQuotation(resource.data) && !isManagedReturn(resource.data) &&
           (resource.data.get('type', null) != 'purchase_invoice' ||
             (isPurchaseDraft(resource.data) && resource.data.get('linkedPurchaseBillId', null) == null)) &&
           isUnconvertedOrder(resource.data) &&
@@ -380,17 +391,17 @@ service cloud.firestore {
         allow write: if hasPermission(businessId, 'inventory', 'edit');
       }
 
-      function isExpenseMovement(adjustmentId, data) {
-        return adjustmentId.matches('expense-.*') || 'expenseId' in data;
+      function isServerStockMovement(adjustmentId, data) {
+        return adjustmentId.matches('(expense|return)-.*') || data.keys().hasAny(['expenseId', 'returnNoteId']);
       }
 
       // Stock adjustments
       match /stock_adjustments/{adjustmentId} {
         allow read: if hasPermission(businessId, 'inventory', 'view');
-        allow create: if hasPermission(businessId, 'inventory', 'edit') && !isExpenseMovement(adjustmentId, request.resource.data);
+        allow create: if hasPermission(businessId, 'inventory', 'edit') && !isServerStockMovement(adjustmentId, request.resource.data);
         allow update: if hasPermission(businessId, 'inventory', 'edit') &&
-          !isExpenseMovement(adjustmentId, resource.data) && !isExpenseMovement(adjustmentId, request.resource.data);
-        allow delete: if hasPermission(businessId, 'inventory', 'edit') && !isExpenseMovement(adjustmentId, resource.data);
+          !isServerStockMovement(adjustmentId, resource.data) && !isServerStockMovement(adjustmentId, request.resource.data);
+        allow delete: if hasPermission(businessId, 'inventory', 'edit') && !isServerStockMovement(adjustmentId, resource.data);
       }
 
       // Completed stock requests are immutable so a retry cannot apply them again.
@@ -540,6 +551,7 @@ service cloud.firestore {
 
         // Financial audit events are created alongside the server transaction.
         allow create: if hasClinicPermission('edit')
+          && !('actorUid' in request.resource.data)
           && !(request.resource.data.get('action', '') in ['created_bill', 'collected_payment', 'issued_refund', 'cancelled_bill', 'recorded_purchase', 'adjusted_stock', 'recorded_expense'])
           && !auditId.matches('^(bill|settlement|purchase|adjustment|expense)-.*$');
 

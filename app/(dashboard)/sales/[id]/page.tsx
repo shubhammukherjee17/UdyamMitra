@@ -12,6 +12,8 @@ import { useInvoiceBusiness } from '@/hooks/useInvoiceBusiness';
 import { invoiceAmount, invoiceFilename, invoicePresentation } from '@/lib/sales/invoicePresentation';
 import { downloadInvoiceFile, shareInvoiceFile } from '@/lib/sales/shareInvoice';
 import { numberToWords } from '@/utils/numberToWords';
+import { ReturnPanel } from '@/components/transactions/ReturnPanel';
+import { hasReturns } from '@/lib/parties/ledger';
 
 const rupees = (amount: number | null) => amount === null ? 'Unavailable' : `₹${invoiceAmount(amount)}`;
 
@@ -64,6 +66,7 @@ export default function InvoiceViewPage() {
     ['GST', rupees(invoice.taxAmountTotal)],
     ['Grand total', rupees(invoice.grandTotal)],
     ['Amount paid', rupees(view.paid)],
+    ...(hasReturns(invoice) ? [['Return credit', rupees(invoice.returnedTotal ?? 0)]] : []),
     ['Balance due', rupees(view.due)],
   ];
 
@@ -89,7 +92,7 @@ export default function InvoiceViewPage() {
           <ArrowLeft className="h-4 w-4" /> Back to Invoices
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-          {canEdit && (invoice.status === 'draft' || invoice.status === 'unpaid') && (
+          {canEdit && !hasReturns(invoice) && (invoice.status === 'draft' || invoice.status === 'unpaid') && (
             <Link href={`/sales/new?editId=${invoice.id}`} className="flex gap-2 rounded-lg bg-[#121c17] px-4 py-2 text-white">
               <Edit className="h-4 w-4" /> Edit
             </Link>
@@ -106,6 +109,11 @@ export default function InvoiceViewPage() {
         </div>
       </div>
       {feedback && <p role="status" className="text-sm text-zinc-300">{feedback}</p>}
+      {invoice.sourceQuotationId && (
+        <Link className="inline-block text-sm font-semibold text-emerald-400 hover:underline" href={`/sales/quotations/${invoice.sourceQuotationId}`}>
+          View source quotation
+        </Link>
+      )}
       {currentPdf && !file && <p role="alert" className="text-sm text-red-300">Could not prepare the invoice PDF. You can still print the invoice.</p>}
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
@@ -210,6 +218,7 @@ export default function InvoiceViewPage() {
           )}
         </aside>
       </div>
+      <ReturnPanel key={invoice.id} source={invoice} canEdit={canEdit} />
     </div>
   );
 }

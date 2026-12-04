@@ -1,10 +1,10 @@
 import type { Transaction } from '@/types';
 
 export const SALES_TRANSACTION_TYPES = [
-  'sale_invoice', 'estimate', 'payment_in',
+  'sale_invoice', 'estimate', 'payment_in', 'sales_credit_note',
 ] as const satisfies readonly Transaction['type'][];
 export const PURCHASE_TRANSACTION_TYPES = [
-  'purchase_invoice', 'purchase_order', 'payment_out',
+  'purchase_invoice', 'purchase_order', 'payment_out', 'purchase_debit_note',
 ] as const satisfies readonly Transaction['type'][];
 
 export type TransactionReadScope = 'owner' | 'sales' | 'purchases' | 'both';

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { X, Receipt } from 'lucide-react';
+import { clinicDate } from '@/lib/clinic/finance';
 import { useClinicStore } from '@/store/useClinicStore';
 import { clinicExpenseCategory } from '@/lib/clinic/operations';
 import { ClinicExpenseCategory, ClinicPaymentMethod } from '@/types/clinic';
@@ -14,7 +15,7 @@ interface RecordExpenseModalProps {
 export function RecordExpenseModal({ isOpen, onClose }: RecordExpenseModalProps) {
   const { recordOperation } = useClinicStore();
 
-  const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(() => clinicDate(new Date()));
   const [category, setCategory] = useState<ClinicExpenseCategory>('Medical Supplies');
   const [amount, setAmount] = useState<number | string>('');
   const [paymentMethod, setPaymentMethod] = useState<ClinicPaymentMethod>('UPI');

@@ -1,19 +1,8 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import {
-  Package,
-  Plus,
-  Search,
-  AlertTriangle,
-  ClockAlert,
-  RefreshCw,
-  IndianRupee,
-  Layers,
-  Filter,
-  CheckCircle2,
-  Trash2
-} from 'lucide-react';
+import { Plus, Search, RefreshCw } from 'lucide-react';
+import { clinicDate, clinicExpiry } from '@/lib/clinic/finance';
 import { useClinicStore } from '@/store/useClinicStore';
 import { usePermission } from '@/hooks/useAuth';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
@@ -32,47 +21,45 @@ export default function ClinicInventoryPage() {
   const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
   const [selectedAdjustItem, setSelectedAdjustItem] = useState<ClinicInventoryItem | null>(null);
 
+  const today = clinicDate(new Date());
+
   // Total valuation & counts
   const inventoryStats = useMemo(() => {
     let totalStockValue = 0;
     let lowStockCount = 0;
     let expiringCount = 0;
-    const today = new Date().getTime();
-    const sixtyDays = 60 * 86400000;
 
     inventory.forEach((item) => {
       totalStockValue += item.currentStock * item.purchasePrice;
       if (item.currentStock <= item.reorderLevel) lowStockCount++;
-      const exp = new Date(item.expiryDate).getTime();
-      if (exp - today <= sixtyDays) expiringCount++;
+      const expiry = clinicExpiry(item.expiryDate, today);
+      if (expiry === 'Expired' || expiry === 'Near Expiry') expiringCount++;
     });
 
     return { totalStockValue, lowStockCount, expiringCount };
-  }, [inventory]);
+  }, [inventory, today]);
 
   // Filtered Items
   const filteredItems = useMemo(() => {
-    const today = new Date().getTime();
-    const sixtyDays = 60 * 86400000;
 
     return inventory.filter((item) => {
       const matchSearch =
         !searchQuery.trim() ||
         item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.batchNumber.toLowerCase().includes(searchQuery.toLowerCase());
+        (item.sku ?? '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (item.batchNumber ?? '').toLowerCase().includes(searchQuery.toLowerCase());
 
       if (filterType === 'low_stock') {
         return matchSearch && item.currentStock <= item.reorderLevel;
       }
       if (filterType === 'expiring_soon') {
-        const exp = new Date(item.expiryDate).getTime();
-        return matchSearch && exp - today <= sixtyDays;
+        const expiry = clinicExpiry(item.expiryDate, today);
+        return matchSearch && (expiry === 'Expired' || expiry === 'Near Expiry');
       }
 
       return matchSearch;
     });
-  }, [inventory, searchQuery, filterType]);
+  }, [inventory, searchQuery, filterType, today]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -122,9 +109,9 @@ export default function ClinicInventoryPage() {
               : 'bg-[#171916] border-white/[0.08] hover:border-white/20'
           }`}
         >
-          <div className="text-[11px] font-medium text-red-400 mb-1">Expiry Radar (&lt;60 Days)</div>
+          <div className="text-[11px] font-medium text-red-400 mb-1">Expired or Due Within 60 Days</div>
           <div className="font-mono text-xl font-bold text-red-400">{inventoryStats.expiringCount}</div>
-          <div className="text-[10px] text-red-400 mt-1">Action before expiry</div>
+          <div className="text-[10px] text-red-400 mt-1">Review these batches</div>
         </button>
       </div>
 
@@ -186,7 +173,8 @@ export default function ClinicInventoryPage() {
               ) : (
                 filteredItems.map((item) => {
                   const isLow = item.currentStock <= item.reorderLevel;
-                  const isExpiring = new Date(item.expiryDate).getTime() - new Date().getTime() <= 60 * 86400000;
+                  const expiry = clinicExpiry(item.expiryDate, today);
+                  const needsExpiryReview = expiry === 'Expired' || expiry === 'Near Expiry';
 
                   return (
                     <tr key={item.id} className="hover:bg-white/[0.02] transition-colors">
@@ -200,8 +188,8 @@ export default function ClinicInventoryPage() {
                       </td>
                       <td className="py-3 px-3 font-mono text-[#54D68C]">{item.batchNumber}</td>
                       <td className="py-3 px-3 font-mono">
-                        <span className={isExpiring ? 'text-red-400 font-bold' : 'text-[#9A9C97]'}>
-                          {item.expiryDate}
+                        <span className={needsExpiryReview ? 'text-red-400 font-bold' : 'text-[#9A9C97]'}>
+                          {item.expiryDate || '—'}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right font-mono text-[#9A9C97]">
@@ -217,15 +205,17 @@ export default function ClinicInventoryPage() {
                         <span className="text-[10px] text-[#9A9C97] ml-1">{item.unit}</span>
                       </td>
                       <td className="py-3 px-3 text-center">
-                        {isLow ? (
+                        {needsExpiryReview && (
+                          <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-300 border border-red-500/30 text-[10px] font-bold">
+                            {expiry}
+                          </span>
+                        )}
+                        {isLow && (
                           <span className="px-2 py-0.5 rounded bg-[#FF8A34]/15 text-[#FFB871] border border-[#FF8A34]/30 text-[10px] font-bold">
                             Low Stock
                           </span>
-                        ) : isExpiring ? (
-                          <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-300 border border-red-500/30 text-[10px] font-bold">
-                            Near Expiry
-                          </span>
-                        ) : (
+                        )}
+                        {!needsExpiryReview && !isLow && (
                           <span className="px-2 py-0.5 rounded bg-[#54D68C]/15 text-[#54D68C] border border-[#54D68C]/30 text-[10px] font-bold">
                             In Stock
                           </span>

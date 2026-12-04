@@ -276,6 +276,7 @@ export interface ClinicAuditLog {
   id: string;
   timestamp: string; // ISO
   actorName: string;
+  actorUid?: string;
   actorRole: ClinicRole | 'Clinic staff';
   action: 'created_bill' | 'updated_bill' | 'collected_payment' | 'issued_refund' | 'cancelled_bill' | 'adjusted_stock' | 'recorded_purchase' | 'recorded_expense' | 'updated_doctor' | 'updated_settings' | 'added_patient';
   resource: 'Billing' | 'Payment' | 'Inventory' | 'Purchases' | 'Expenses' | 'Doctors' | 'Patients' | 'Settings';

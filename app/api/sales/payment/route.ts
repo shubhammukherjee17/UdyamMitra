@@ -3,7 +3,7 @@ import { getFirebaseAdmin } from '@/lib/firebase/admin';
 import { readBearerToken, verifyRequestToken } from '@/lib/firebase/requestAuth';
 import { paymentRequest } from '@/lib/sales/payment';
 import { recordPayment } from '@/lib/sales/recordPayment';
-import { readSalesBody, SaleError } from '@/lib/sales/server';
+import { readSalesBody, SaleError, saleErrorResponse } from '@/lib/sales/server';
 
 export const runtime = 'nodejs';
 
@@ -18,8 +18,6 @@ export async function POST(request: Request) {
     if (!input.success) throw new SaleError(400, 'Check the payment amount and invoice.');
     return Response.json(await recordPayment(getFirestore(app), user.uid, input.data));
   } catch (error) {
-    if (error instanceof SaleError) return Response.json({ error: error.message }, { status: error.status });
-    console.error('Sales payment save failed:', error);
-    return Response.json({ error: 'Could not record the payment. Try again.' }, { status: 503 });
+    return saleErrorResponse(error, 'Sales payment save failed:', 'Could not record the payment. Try again.');
   }
 }

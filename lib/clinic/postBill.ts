@@ -145,7 +145,7 @@ export async function postClinicBill(db: Firestore, user: { uid: string; name?: 
       ...(bill.transactionRef ? { transactionRef: bill.transactionRef } : {}), notes: 'Initial billing payment',
     } : undefined;
     const audit: ClinicAuditLog = {
-      id: auditRef.id, timestamp, actorName: actor, actorRole,
+      id: auditRef.id, timestamp, actorName: actor, actorUid: user.uid, actorRole,
       action: 'created_bill', resource: 'Billing', details: `Posted bill #${billNumber}`,
     };
 

@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { usePermission } from '@/hooks/useAuth';
-import { isEditablePurchaseBill, isPurchaseDraft } from '@/lib/parties/ledger';
+import { hasReturns, isEditablePurchaseBill, isPurchaseDraft } from '@/lib/parties/ledger';
 import { invoiceBalanceDue } from '@/lib/sales/payment';
 import { useTransactionStore } from '@/store/useTransactionStore';
+import { ReturnPanel } from '@/components/transactions/ReturnPanel';
 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
@@ -58,9 +59,11 @@ export default function PurchaseBillPage() {
         <dt>Total</dt><dd className="text-right text-white">{rupees.format(bill.grandTotal)}</dd>
         {!draft && <>
           <dt>Amount paid</dt><dd className="text-right">{rupees.format(bill.amountPaid ?? 0)}</dd>
+          {hasReturns(bill) && <><dt>Return debit</dt><dd className="text-right">{rupees.format(bill.returnedTotal ?? 0)}</dd></>}
           {due !== null && <><dt>Balance due</dt><dd className="text-right">{rupees.format(due)}</dd></>}
         </>}
       </dl>
+      <ReturnPanel key={bill.id} source={bill} canEdit={canEdit} />
     </div>
   );
 }

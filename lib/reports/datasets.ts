@@ -2,6 +2,7 @@ import type { ReportCell, ReportColumn, ReportSnapshot, ReportTableData, Transac
 import { moneyPaise } from '@/lib/parties/ledger';
 import { cashDay } from '@/lib/transactions/cashFlow';
 import type { buildFinancialReports, ReportFilters, ReportInputs } from '@/lib/reports/financial';
+import { isReturnNote } from '@/lib/transactions/returns';
 
 export type ReportTab = Exclude<ReportSnapshot['type'], 'outstanding' | 'sales_item' | 'sales_party'>;
 const formatMoney = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -74,10 +75,11 @@ export function createReportDataset(
     case 'sales_register':
     case 'purchase_register': {
       const sales = tab === 'sales_register';
-      const rows = (sales ? model.sales : model.purchases).map(row => [
-        cashDay(row.date), row.number, row.partyName, (moneyPaise(row.subTotal) - moneyPaise(row.discountTotal)) / 100,
-        row.taxAmountTotal, row.grandTotal,
-      ]);
+      const rows = (sales ? model.sales : model.purchases).map(row => {
+        const sign = isReturnNote(row) ? -1 : 1;
+        return [cashDay(row.date), row.number, row.partyName, sign * (moneyPaise(row.subTotal) - moneyPaise(row.discountTotal)) / 100,
+          sign * row.taxAmountTotal, sign * row.grandTotal];
+      });
       return table(sales ? 'Sales Register' : 'Purchase Register', periodScope,
         [text('Date'), text('Bill No'), text('Party Name'), money('Taxable Value'), money('Tax Amount'), money('Grand Total')],
         rows, sales ? availability.sales : availability.purchases);
@@ -102,8 +104,9 @@ export function createReportDataset(
         rows, availability.parties && (receivables ? availability.sales : availability.purchases));
     }
     case 'day_book': {
-      const tx = model.tx.filter(row => ['sale_invoice', 'purchase_invoice', 'payment_in', 'payment_out'].includes(row.type)).map(row => [
-        cashDay(row.date, row.paymentSource === 'collection'), row.type.replaceAll('_', ' '), row.number, row.partyName, row.grandTotal,
+      const tx = model.tx.filter(row => isReturnNote(row) || ['sale_invoice', 'purchase_invoice', 'payment_in', 'payment_out'].includes(row.type)).map(row => [
+        cashDay(row.date, row.paymentSource === 'collection'), row.type.replaceAll('_', ' '), row.number, row.partyName,
+        isReturnNote(row) ? -row.grandTotal : row.grandTotal,
       ]);
       const costs = model.costs.map(row => [cashDay(row.date), 'expense', row.categoryName, row.notes || '', row.amount]);
       const rows = [...tx, ...costs].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
@@ -125,12 +128,15 @@ export function createReportDataset(
     case 'tax_summary': {
       const rates = new Map<number, number[]>();
       const accumulate = (invoices: Transaction[], offset: number) => {
-        for (const line of invoices.flatMap(row => row.items ?? [])) {
-          const rate = line.taxRate ?? 0;
-          const totals = rates.get(rate) ?? [0, 0, 0, 0];
-          totals[offset] += moneyPaise(line.netAmount);
-          totals[offset + 1] += moneyPaise(line.taxAmount);
-          rates.set(rate, totals);
+        for (const invoice of invoices) {
+          const sign = isReturnNote(invoice) ? -1 : 1;
+          for (const line of invoice.items ?? []) {
+            const rate = line.taxRate ?? 0;
+            const totals = rates.get(rate) ?? [0, 0, 0, 0];
+            totals[offset] += sign * moneyPaise(line.netAmount);
+            totals[offset + 1] += sign * moneyPaise(line.taxAmount);
+            rates.set(rate, totals);
+          }
         }
       };
       accumulate(model.sales, 0);

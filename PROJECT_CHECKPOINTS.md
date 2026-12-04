@@ -172,11 +172,11 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   - **Acceptance test.** Compare margin and markup modes against known inputs, including zero cost, decimal values, and invalid values.
   - All 198 automated tests and the production Webpack build passed. Edge verified pricing modes, scheme estimates, invalid and zero values, and the mobile read-only view.
   - The calculator rounds the pre-GST price up to a paise when needed and uses invoice GST rounding. Applying a catalog price saves the regular pre-GST amount. Edge verified that a new invoice uses the same rate and total. This checkpoint uses the existing Firestore rules. [Retest steps](TESTING.md#margin-calculator)
-- [ ] **25. Core release checks**
+- [x] **25. Core release checks**
   Clear lint errors, add CI for the documented commands, and add browser checks for the signed-in owner and staff journeys.
   - **Acceptance test.** CI passes. A test business completes onboarding, team access, invoice to payment, purchase to stock, and export using the app's normal screens.
   - Local verification passed. A clean install, lint with zero errors, all 198 automated tests, the production build, and the Chromium owner and staff journey succeeded. The browser test checked stock movement from 5 to 9 to 7, a ₹236 invoice and collection, access restrictions, and the exported Day Book amounts. [Retest steps](TESTING.md#core-release-browser-checks)
-  - Pending the first successful GitHub Actions run for the new workflow. The core browser journey passed again after the dependency updates in checkpoint 26. The audit reported zero critical and 12 high findings in the production dependency tree. Checkpoint 25 uses the existing Firestore rules.
+  - Both hosted GitHub Actions jobs passed on commit `27c5c39`. The production dependency audit reported zero critical and 12 high findings, which remain a separate review. Checkpoint 25 uses the existing Firestore rules.
 
 ## D. Clinic workspace
 
@@ -199,20 +199,24 @@ The initial baseline is 42 passing local results, 27 passing Firestore emulator 
   - **Acceptance test.** Verify a purchase, adjustment and expense against the expected stock, vendor totals and saved records. Confirm failed writes surface clearly.
   - All 214 automated tests and the Node.js 24 production build passed locally. The signed-in browser verified an interrupted purchase save and retry, exact supplier payables, fractional stock changes, the expense record, and related audit entries in a second session.
   - Deploy the clinic bill, settlement, and operations endpoints before publishing the updated [Firestore rules](firestore.rules). [Retest steps](TESTING.md#clinic-supplier-stock-and-expenses)
-- [ ] **30. Clinic finance and release checks**
+- [x] **30. Clinic finance and release checks**
   Verify clinical cash flow, doctor payout summaries, GST and reports, and audit attribution. Add a signed-in clinic journey to CI.
   - **Acceptance test.** Compare exports and summaries with a known clinic day. Run the full journey from patient registration and billing through payment and reporting.
+  - All 219 automated tests, six signed-in browser journeys, and the Node.js 24 production build passed locally. Project lint reported zero errors. The browser run verified ₹170 in cash after supplier payments and expenses, ₹50 in estimated doctor payout, the GST and report CSVs, pharmacy expiry statuses, and authenticated audit attribution.
+  - The new journey is included in the existing GitHub Actions browser command. A hosted run, deployment, and publication of the updated Firestore rules remain pending. [Retest steps](TESTING.md#clinic-finance-and-release-checks)
 
 ## E. Future implementation
 
 These checkpoints extend the core and clinic release. Confirm the product scope for each item before starting it, particularly those involving external service providers. Split any item into smaller checkpoints if it needs more than one independently testable change.
 
-- [ ] **31. Sales quotations**
+- [x] **31. Sales quotations**
   Add a quotation and convert an accepted quotation into an invoice.
   - **Acceptance test.** Verify state, linkage, and stock effects only at the appropriate step.
-- [ ] **32. Sales and purchase returns**
+  - **Local verification.** Sales staff can draft and accept quotations without posting stock or receivables. Conversion posts one linked unpaid invoice. The emulator verified permissions, insufficient stock, concurrent conversion, and retries. Edge verified the signed-in flow from draft to linked invoice, including a lost response after posting.
+- [x] **32. Sales and purchase returns**
   Add linked credit and debit notes with explicit stock and tax treatment.
   - **Acceptance test.** Verify a partial and full return in each direction against the original transaction and reports.
+  - **Local verification.** The Auth emulator confirmed stock restoration and reversal, exact cumulative GST and cost amounts, dated ledger and report effects, payment limits, concurrent returns, replay, and insufficient-stock recovery. Edge verified partial and final returns on a sales invoice and a purchase bill, their linked notes, stock, and Day Book entries. The updated rules passed in the emulator and the Node.js 24 production build passed.
 - [ ] **33. Partial purchase fulfillment**
   Track quantities received and outstanding across multiple purchase bills.
   - **Acceptance test.** Convert one order into two receipts and verify cumulative quantity, remaining quantity, and duplicate protection.
@@ -250,4 +254,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 30 covers clinic finance and release checks. The first hosted run from checkpoint 25 and the clinic deployment and rules rollout remain pending. Checkpoints 31–44 cover subsequent releases as selected.
+**Next checkpoint.** Checkpoint 33 covers partial purchase fulfillment. Clinic finance, quotations, and returns are locally verified. The app deployment, Firestore rules rollout, and hosted verification remain pending.

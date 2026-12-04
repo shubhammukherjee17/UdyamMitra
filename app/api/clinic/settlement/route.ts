@@ -3,7 +3,7 @@ import { postClinicSettlement } from '@/lib/clinic/postSettlement';
 import { clinicSettlementRequest } from '@/lib/clinic/settlement';
 import { getFirebaseAdmin } from '@/lib/firebase/admin';
 import { readBearerToken, verifyRequestToken } from '@/lib/firebase/requestAuth';
-import { readSalesBody, SaleError } from '@/lib/sales/server';
+import { readSalesBody, SaleError, saleErrorResponse } from '@/lib/sales/server';
 
 export const runtime = 'nodejs';
 
@@ -18,8 +18,10 @@ export async function POST(request: Request) {
     if (!input.success) throw new SaleError(400, 'Check the amount, payment method, or reason.');
     return Response.json(await postClinicSettlement(getFirestore(app), user, input.data));
   } catch (error) {
-    if (error instanceof SaleError) return Response.json({ error: error.message }, { status: error.status });
-    console.error('Clinic settlement transaction failed:', (error as { code?: unknown })?.code ?? 'unknown');
-    return Response.json({ error: 'Could not confirm the settlement. Retry this form with the same details.' }, { status: 503 });
+    return saleErrorResponse(
+      error,
+      'Clinic settlement transaction failed:',
+      'Could not confirm the settlement. Retry this form with the same details.',
+    );
   }
 }

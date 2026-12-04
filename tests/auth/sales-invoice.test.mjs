@@ -15,9 +15,16 @@ const resolver = registerHooks({
 });
 const { POST } = await import('../../app/api/sales/invoice/route.ts');
 const { POST: POST_PAYMENT } = await import('../../app/api/sales/payment/route.ts');
+const { POST: POST_QUOTATION } = await import('../../app/api/sales/quotation/route.ts');
+const { POST: POST_RETURN } = await import('../../app/api/transactions/return/route.ts');
 const { POST: POST_PURCHASE } = await import('../../app/api/purchases/bill/route.ts');
 const { purchaseCashPayments, salesCashReceipts } = await import('../../lib/sales/payment.ts');
-const { isPostedTransaction } = await import('../../lib/parties/ledger.ts');
+const { buildPartyLedger, isPostedTransaction } = await import('../../lib/parties/ledger.ts');
+const { invoiceBalanceDue } = await import('../../lib/sales/payment.ts');
+const { buildFinancialReports } = await import('../../lib/reports/financial.ts');
+const { createReportDataset } = await import('../../lib/reports/datasets.ts');
+const { cashMovements } = await import('../../lib/transactions/cashFlow.ts');
+const { prepareGstr1Review } = await import('../../lib/reports/gstr1.ts');
 const { getFirebaseAdmin } = await import('../../lib/firebase/admin.ts');
 const { deleteApp } = await import('firebase-admin/app');
 const app = getFirebaseAdmin();
@@ -95,6 +102,71 @@ async function seedInvoice(overrides = {}) {
 }
 
 const linkedReceipts = (invoiceId) => transactions.where('linkedInvoiceId', '==', invoiceId).get();
+
+const postQuotation = (payload, actor = 'billing') => POST_QUOTATION(new Request('http://localhost/api/sales/quotation', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${tokens[actor]}` } : {}) },
+  body: JSON.stringify({ businessId: business.id, ...payload }),
+}));
+
+test('an accepted quotation posts exactly one linked invoice under concurrent conversion and remains outside the ledger until then', async () => {
+  const create = { action: 'create', requestId: randomUUID(), partyId: 'sample', date: '2026-12-01',
+    number: 'QUO-TEST', items: [line('rice', 3, 100, 18, 10), line('delivery', 1, 20, 5)] };
+  for (const [actor, status] of [[null, 401], ['viewer', 403], ['outsider', 403], ['buyer', 403]]) {
+    assert.equal((await postQuotation(create, actor)).status, status);
+  }
+  const created = await postQuotation(create);
+  assert.equal(created.status, 200, await created.clone().text());
+  const { quotation } = await created.json();
+  assert.equal(quotation.quotationStatus, 'draft');
+  assert.equal(quotation.grandTotal, 363.2);
+  assert.equal(isPostedTransaction(quotation), false);
+  const customer = { id: 'sample', openingBalance: 0 };
+  assert.equal(buildPartyLedger(customer, [quotation]).balance, 0);
+  const quotationId = quotation.id;
+  assert.equal((await (await postQuotation(create)).json()).quotation.id, quotationId);
+  assert.equal((await postQuotation({ ...create, number: 'Changed retry' })).status, 409);
+
+  const convert = { action: 'convert', quotationId, requestId: randomUUID(), date: '2026-12-02' };
+  assert.equal((await postQuotation(convert)).status, 409);
+  for (const action of ['accept', 'convert']) {
+    const payload = action === 'accept' ? { action, quotationId } : convert;
+    assert.equal((await postQuotation(payload, 'viewer')).status, 403);
+    assert.equal((await postQuotation(payload, 'outsider')).status, 403);
+  }
+  const accepted = await postQuotation({ action: 'accept', quotationId });
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  const acceptedQuotation = (await accepted.json()).quotation;
+  assert.equal(acceptedQuotation.quotationStatus, 'accepted');
+  assert.equal(buildPartyLedger(customer, [acceptedQuotation]).balance, 0);
+  assert.equal((await transactions.get()).size, 1);
+  assert.equal((await item.get()).get('currentStock'), 10);
+  assert.equal((await movements.get()).size, 0);
+
+  await item.update({ currentStock: 2, stockByGodown: [{ godownId: 'north', quantity: 2 }] });
+  assert.equal((await postQuotation(convert)).status, 409);
+  assert.equal((await transactions.doc(quotationId).get()).get('quotationStatus'), 'accepted');
+  assert.equal((await movements.get()).size, 0);
+  await item.update({ currentStock: 10, stockByGodown: [{ godownId: 'north', quantity: 8 }] });
+  const results = await Promise.all([convert, { ...convert, requestId: randomUUID() }].map(async (payload) => {
+    const response = await postQuotation(payload);
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  }));
+  assert.deepEqual(results[0], results[1]);
+  const { invoice, quotation: converted } = results[0];
+  assert.equal(invoice.sourceQuotationId, quotationId);
+  assert.match(invoice.number, /^Q-[A-Z0-9]{1,14}$/);
+  assert.equal(invoice.grandTotal, quotation.grandTotal);
+  assert.equal(invoice.status, 'unpaid');
+  assert.equal(converted.convertedInvoiceId, invoice.id);
+  assert.equal(converted.quotationStatus, 'converted');
+  assert.equal(isPostedTransaction(converted), false);
+  assert.equal(buildPartyLedger(customer, [invoice, converted]).balance, -363.2);
+  assert.equal((await transactions.get()).size, 2);
+  assert.equal((await item.get()).get('currentStock'), 7);
+  assert.equal((await movements.get()).size, 2);
+  assert.equal((await (await postQuotation(convert)).json()).invoice.id, invoice.id);
+});
 
 test('billing editors can post a rounded taxed invoice with a discount and no service stock deduction', async () => {
   const payload = input({ amountPaid: 1 });
@@ -293,6 +365,117 @@ const postPurchase = (payload, actor = 'buyer') => POST_PURCHASE(new Request('ht
   method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${tokens[actor]}` } : {}) },
   body: JSON.stringify(payload),
 }));
+
+const returnPayload = (side, sourceId, quantity) => ({
+  side, sourceId, businessId: business.id, requestId: randomUUID(), date: '2026-12-02',
+  lines: [{ index: 0, quantity }],
+});
+
+const sendReturn = (payload, actor) => POST_RETURN(new Request('http://localhost/api/transactions/return', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${tokens[actor]}` } : {}) },
+  body: JSON.stringify(payload),
+}));
+
+function verifyReturnReports(rows, partyId) {
+  const available = { sales: true, purchases: true, expenses: true, inventory: true, banking: true, parties: true };
+  const party = { id: partyId, name: partyId, openingBalance: 0 };
+  const reportInput = { transactions: rows, expenses: [], items: [], accounts: [], parties: [party], movements: cashMovements(rows), availability: available };
+  const filters = { start: '2026-12-01', end: '2026-12-02', partyId: 'all', itemId: 'rice' };
+  const asOf = buildFinancialReports(reportInput, filters, filters.end, partyId);
+  const prior = buildFinancialReports(reportInput, { ...filters, end: '2026-12-01' }, '2026-12-01', partyId);
+  return { asOf, prior, dayBook: createReportDataset('day_book', asOf, filters, filters.end, available, {}).rows };
+}
+
+test('partial and full sales returns restore posted godown stock and reverse original money without rounding drift', async () => {
+  await item.update({ purchasePrice: 0.008 });
+  const payload = input({ items: [line('rice', 3, 0.05, 18, 0.01)] });
+  const sale = await post(payload);
+  assert.equal(sale.status, 200, await sale.clone().text());
+  const { invoice } = await sale.json();
+  assert.equal(invoice.grandTotal, 0.17);
+  assert.equal((await item.get()).get('currentStock'), 7);
+  assert.equal((await item.get()).get('stockByGodown')[0].quantity, 7);
+  const first = returnPayload('sales', invoice.id, 1);
+  for (const [actor, status] of [[null, 401], ['viewer', 403], ['buyer', 403], ['outsider', 403]]) {
+    assert.equal((await sendReturn(first, actor)).status, status);
+  }
+  const partial = await sendReturn(first, 'billing');
+  assert.equal(partial.status, 200, await partial.clone().text());
+  const initial = await partial.json();
+  assert.equal(initial.note.type, 'sales_credit_note');
+  assert.equal(initial.note.returnOfId, invoice.id);
+  assert.equal(initial.note.grandTotal, 0.06);
+  assert.equal(initial.note.items[0].returnedCost, 0.01);
+  assert.equal(invoiceBalanceDue(initial.invoice), 0.11);
+  assert.equal((await item.get()).get('stockByGodown')[0].quantity, 8);
+  assert.equal((await (await sendReturn(first, 'billing')).json()).note.id, initial.note.id);
+  assert.equal((await sendReturn({ ...first, lines: [{ index: 0, quantity: 2 }] }, 'billing')).status, 409);
+  assert.equal((await postPayment(invoice.id, 0.12)).status, 409);
+  assert.equal((await post(input({ invoiceId: invoice.id, revision: initial.invoice.saleRevision }), 'billing')).status, 409);
+
+  const attempts = await Promise.all([1, 2].map(() => sendReturn(returnPayload('sales', invoice.id, 2), 'billing')));
+  assert.deepEqual(attempts.map(response => response.status).sort(), [200, 409]);
+  const complete = await attempts.find(response => response.ok).json();
+  assert.equal(complete.note.grandTotal, 0.11);
+  assert.equal(complete.note.items[0].returnedCost, 0.01);
+  assert.equal(complete.invoice.returnedTotal, 0.17);
+  assert.equal(invoiceBalanceDue(complete.invoice), 0);
+  assert.equal((await item.get()).get('currentStock'), 10);
+  assert.equal((await item.get()).get('stockByGodown')[0].quantity, 8);
+
+  const rows = (await transactions.get()).docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  const { asOf, prior, dayBook } = verifyReturnReports(rows, 'sample');
+  assert.equal(asOf.balance.receivable, 0);
+  assert.equal(asOf.taxableSales, 0);
+  assert.equal(asOf.outputGST, 0);
+  assert.equal(asOf.pnl.cogs, 0);
+  assert.equal(prior.balance.receivable, 0.17);
+  assert.equal(prior.outputGST, 0.03);
+  assert.equal(prior.pnl.cogs, 0.02);
+  assert.deepEqual(dayBook.filter(row => row[1] === 'sales credit note').map(row => row[4]).sort(), [-0.06, -0.11].sort());
+  assert.deepEqual(cashMovements(rows), []);
+  assert.match(prepareGstr1Review({ supplierGstin: '', month: '2026-12', minimumHsnDigits: 4, transactions: rows, review: {} }).problems.join(' '), /Table 9B/);
+});
+
+test('purchase returns keep paid amounts intact, reverse GST, and retry safely after insufficient stock', async () => {
+  const payload = purchase({ amountPaid: 10, items: [line('rice', 3, 20, 18, 1)] });
+  const bill = await postPurchase(payload);
+  assert.equal(bill.status, 200, await bill.clone().text());
+  const { invoice } = await bill.json();
+  const first = returnPayload('purchases', invoice.id, 1);
+  assert.equal((await sendReturn(first, 'billing')).status, 403);
+  const result = await sendReturn(first, 'buyer');
+  assert.equal(result.status, 200, await result.clone().text());
+  const partial = await result.json();
+  assert.equal(partial.note.type, 'purchase_debit_note');
+  assert.equal(partial.note.grandTotal, 23.21);
+  assert.equal(invoiceBalanceDue(partial.invoice), 36.41);
+  assert.equal((await item.get()).get('currentStock'), 12);
+  const last = returnPayload('purchases', invoice.id, 2);
+  await item.update({ currentStock: 9 });
+  assert.equal((await sendReturn(last, 'buyer')).status, 409);
+  assert.equal((await transactions.doc(invoice.id).get()).get('returnedTotal'), 23.21);
+  assert.equal((await transactions.get()).size, 3);
+  await item.update({ currentStock: 12 });
+  const response = await sendReturn(last, 'buyer');
+  assert.equal(response.status, 200, await response.clone().text());
+  const complete = await response.json();
+  assert.equal(complete.invoice.returnedTotal, 69.62);
+  assert.equal(complete.invoice.amountPaid, 10);
+  assert.equal(invoiceBalanceDue(complete.invoice), 0);
+  assert.equal((await (await sendReturn(last, 'buyer')).json()).note.id, complete.note.id);
+  assert.equal((await item.get()).get('currentStock'), 10);
+  assert.equal((await item.get()).get('stockByGodown')[0].quantity, 8);
+
+  const rows = (await transactions.get()).docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  const { asOf, prior, dayBook } = verifyReturnReports(rows, 'supplier');
+  assert.equal(asOf.ledger.closingBalance, -10);
+  assert.equal(asOf.taxablePurchases, 0);
+  assert.equal(asOf.inputGST, 0);
+  assert.equal(prior.inputGST, 10.62);
+  assert.equal(asOf.cash.outflows, 10);
+  assert.equal(dayBook.filter(row => row[1] === 'purchase debit note').length, 2);
+});
 
 test('a mixed purchase receives product stock and records its initial payment exactly once', async () => {
   const payload = purchase({

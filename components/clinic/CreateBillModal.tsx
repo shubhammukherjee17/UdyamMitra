@@ -4,7 +4,6 @@ import { workspaceRevision } from '@/lib/workspace/revision';
 import { clinicBillInput, clinicBillLine, clinicBillPayment, clinicBillTotals, type ClinicBillInput } from '@/lib/clinic/bill';
 
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { format } from 'date-fns';
 import {
   X,
   Plus,
@@ -17,6 +16,7 @@ import {
   CheckCircle2,
   AlertCircle
 } from 'lucide-react';
+import { clinicDate } from '@/lib/clinic/finance';
 import { useClinicStore } from '@/store/useClinicStore';
 import type { ClinicPaymentMethod, ClinicBill } from '@/types/clinic';
 import { AnimatedNumber, NumberFlowGroup } from '@/components/ui/AnimatedNumber';
@@ -57,7 +57,7 @@ function ClinicBillForm({ onClose, onBillCreated }: Omit<CreateBillModalProps, '
   const [newPatientAge, setNewPatientAge] = useState<number | string>(30);
   const [newPatientGender, setNewPatientGender] = useState<'Male' | 'Female' | 'Other'>('Male');
   const [selectedDoctorId, setSelectedDoctorId] = useState(activeDoctors[0]?.id ?? '');
-  const [billDate, setBillDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const [billDate, setBillDate] = useState(() => clinicDate(new Date()));
   const [paymentMethod, setPaymentMethod] = useState<ClinicPaymentMethod>('Cash');
   const [transactionRef, setTransactionRef] = useState('');
   const [notes, setNotes] = useState('');
@@ -174,7 +174,7 @@ function ClinicBillForm({ onClose, onBillCreated }: Omit<CreateBillModalProps, '
     <div role="dialog" aria-modal="true" aria-labelledby="clinic-bill-title" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
       <div className="relative w-full max-w-4xl bg-[#141613] border border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08] bg-[#1a1c18]">
+        <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-white/[0.08] bg-[#1a1c18]">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-[#54D68C]/15 border border-[#54D68C]/30 flex items-center justify-center text-[#54D68C]">
               <Receipt className="w-5 h-5" />
@@ -196,7 +196,8 @@ function ClinicBillForm({ onClose, onBillCreated }: Omit<CreateBillModalProps, '
 
         {/* Modal Body */}
         {error && <p role="alert" className="px-6 py-3 bg-red-500/10 text-sm text-red-200">{error}</p>}
-        <fieldset disabled={isSaving} className="min-w-0 flex-1 overflow-y-auto p-6 space-y-6 layout-scrollbar">
+        <div className="min-h-0 flex-1 overflow-y-auto layout-scrollbar">
+        <fieldset disabled={isSaving} className="min-w-0 p-6 space-y-6">
           {/* Section 1: Patient & Doctor Selection */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl bg-white/[0.02] border border-white/[0.06]">
             {/* Patient Picker */}
@@ -424,6 +425,7 @@ function ClinicBillForm({ onClose, onBillCreated }: Omit<CreateBillModalProps, '
                       <td className="p-2">
                         <input
                           type="number"
+                          aria-label={`Line ${idx + 1} unit price`}
                           min="0"
                           step="0.01"
                           value={Number.isFinite(item.unitPrice) ? item.unitPrice : ''}
@@ -443,6 +445,7 @@ function ClinicBillForm({ onClose, onBillCreated }: Omit<CreateBillModalProps, '
                       </td>
                       <td className="p-2">
                         <select
+                          aria-label={`Line ${idx + 1} GST rate`}
                           value={item.taxRate}
                           onChange={(e) => handleItemChange(idx, 'taxRate', Number(e.target.value))}
                           className="w-full bg-[#1c1f1a] border border-white/10 rounded px-1.5 py-1 text-[11px] text-white focus:outline-none text-center"
@@ -564,6 +567,7 @@ function ClinicBillForm({ onClose, onBillCreated }: Omit<CreateBillModalProps, '
                       <input
                         type="number"
                         min="0"
+                        step="0.01"
                         max={grandTotal}
                         placeholder="0.00"
                         value={amountPaidInput}
@@ -586,9 +590,10 @@ function ClinicBillForm({ onClose, onBillCreated }: Omit<CreateBillModalProps, '
             </NumberFlowGroup>
           </div>
         </fieldset>
+        </div>
 
         {/* Modal Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-white/[0.08] bg-[#1a1c18]">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-white/[0.08] bg-[#1a1c18]">
           <div className="flex items-center gap-3">
             <button
               type="button"

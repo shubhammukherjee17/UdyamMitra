@@ -1,102 +1,59 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import {
-  FileText,
-  Printer,
-  Download,
-  Calendar,
-  IndianRupee,
-  CheckCircle2,
-  Stethoscope,
-  Package,
-  TrendingUp,
-  Receipt
-} from 'lucide-react';
+import { Printer, Download } from 'lucide-react';
 import { useClinicStore } from '@/store/useClinicStore';
-import { clinicBalanceDue, clinicNetPaid, clinicNetTotal, clinicPaymentValue } from '@/lib/clinic/settlement';
+import { clinicBalanceDue, clinicNetPaid } from '@/lib/clinic/settlement';
+import { clinicDate, clinicDoctorPayouts, clinicExpiry, clinicFinance } from '@/lib/clinic/finance';
+import { downloadClinicCsv } from '@/lib/export/clinicCsv';
 import { ClinicNav } from '@/components/clinic/ClinicNav';
 
 export default function ClinicReportsPage() {
-  const { bills, payments, expenses, inventory, doctors, settings } = useClinicStore();
+  const { bills, payments, purchaseBills, expenses, inventory, doctors, settings } = useClinicStore();
+  const [reportType, setReportType] = useState<'day_end' | 'doctor_wise' | 'inventory_val'>('day_end');
+  const today = clinicDate(new Date());
+  const [selectedDate, setSelectedDate] = useState(today);
+  const day = useMemo(() => clinicFinance(bills, payments, purchaseBills, expenses, selectedDate),
+    [bills, payments, purchaseBills, expenses, selectedDate]);
+  const doctorRows = useMemo(() => clinicDoctorPayouts(doctors, bills), [doctors, bills]);
+  const metrics = [
+    { label: 'Total Bills', value: day.postedBills.length, count: true },
+    { label: 'Billed Revenue', value: day.revenue },
+    { label: 'Collections', value: day.collections },
+    { label: 'Refunds', value: day.refunds },
+    { label: 'Current Due on These Bills', value: day.due },
+    { label: 'Supplier Payments', value: day.purchaseOutflow },
+    { label: 'Operating Expenses', value: day.expenseOutflow },
+    { label: 'Net Cash Flow', value: day.netCash },
+  ];
 
-  const [reportType, setReportType] = useState<'day_end' | 'doctor_wise' | 'service_sales' | 'inventory_val'>('day_end');
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
-
-  // Day End Computations
-  const dayEndStats = useMemo(() => {
-    const dayBills = bills.filter((b) => b.date.startsWith(selectedDate) && b.paymentStatus !== 'cancelled');
-    const totalRev = dayBills.reduce((sum, b) => sum + clinicNetTotal(b), 0);
-    const dayPayments = payments.filter((p) => p.paymentDate.startsWith(selectedDate));
-    const totalColl = dayPayments.reduce((sum, p) => sum + clinicPaymentValue(p), 0);
-    const totalDue = dayBills.reduce((sum, b) => sum + clinicBalanceDue(b), 0);
-    const dayExp = expenses.filter((e) => e.date.startsWith(selectedDate));
-    const totalExp = dayExp.reduce((sum, e) => sum + e.amount, 0);
-    const netCash = totalColl - totalExp;
-
-    return {
-      billsCount: dayBills.length,
-      totalRev,
-      totalColl,
-      totalDue,
-      totalExp,
-      netCash,
-      dayBills,
-      dayExp
-    };
-  }, [bills, payments, expenses, selectedDate]);
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const handleExportCsv = () => {
-    let rows: (string | number)[][] = [];
-
+  function handleExportCsv() {
+    const rows: (number | string)[][] = [['Clinic', settings.clinicName]];
     if (reportType === 'day_end') {
-      rows = [
-        ['DAY-END CLINIC SUMMARY REPORT', selectedDate],
-        ['Clinic', settings.clinicName],
-        [],
-        ['Metric', 'Value'],
-        ['Total Bills Generated', dayEndStats.billsCount],
-        ['Total Revenue (₹)', dayEndStats.totalRev.toFixed(2)],
-        ['Total Collected (₹)', dayEndStats.totalColl.toFixed(2)],
-        ['Outstanding Due (₹)', dayEndStats.totalDue.toFixed(2)],
-        ['Total Expenses (₹)', dayEndStats.totalExp.toFixed(2)],
-        ['Net Cash Flow (₹)', dayEndStats.netCash.toFixed(2)],
-        [],
-        ['BILLS GENERATED'],
-        ['Bill #', 'Patient', 'Doctor', 'Grand Total', 'Paid', 'Due', 'Status'],
-        ...dayEndStats.dayBills.map((b) => [
-          b.billNumber,
-          b.patientName,
-          b.doctorName || 'Clinic General',
-          b.grandTotal.toFixed(2),
-          clinicNetPaid(b).toFixed(2),
-          clinicBalanceDue(b).toFixed(2),
-          b.paymentStatus
-        ])
-      ];
+      rows.push(['Day-End Clinic Summary', selectedDate], [], ['Metric', 'Value'],
+        ...metrics.map(({ label, value }) => [label, value]),
+        [], ['Bill #', 'Patient', 'Doctor', 'Total', 'Paid to Date', 'Current Due', 'Status'],
+        ...day.postedBills.map(bill => [
+          bill.billNumber, bill.patientName, bill.doctorName || 'Clinic General', bill.grandTotal,
+          clinicNetPaid(bill), clinicBalanceDue(bill), bill.paymentStatus,
+        ]));
+    } else if (reportType === 'doctor_wise') {
+      rows.push(['Doctor Revenue & Estimated Payouts', today], [],
+        ['Doctor', 'Specialization', 'Consultations', 'Share (%)', 'Service Revenue', 'Estimated Payout', 'Clinic Share'],
+        ...doctorRows.map(doctor => [
+          doctor.name, doctor.specialization, doctor.consultations, doctor.sharePercent, doctor.revenue, doctor.payable, doctor.retained,
+        ]));
     } else {
-      rows = [
-        ['CLINIC REPORT', reportType],
-        ['Generated', new Date().toLocaleString()],
-        [],
-        ['Doctor', 'Consultation Fee', 'Share %', 'Total Consultations', 'Revenue Generated'],
-        ...doctors.map((d) => [d.name, d.consultationFee, `${d.commissionPercentage}%`, d.totalConsultations || 0, d.totalRevenueGenerated || 0])
-      ];
+      rows.push(['Inventory Valuation', today], [],
+        ['Item', 'Batch', 'Expiry', 'Expiry status', 'Quantity', 'Unit', 'Purchase Rate', 'Selling Rate', 'Valuation'],
+        ...inventory.map(item => [
+          item.name, item.batchNumber ?? '', item.expiryDate ?? '', clinicExpiry(item.expiryDate, today),
+          item.currentStock, item.unit, item.purchasePrice, item.sellingPrice,
+          Number((item.currentStock * item.purchasePrice).toFixed(2)),
+        ]));
     }
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + rows.map((e) => e.join(',')).join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Clinic_Report_${reportType}_${selectedDate}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+    downloadClinicCsv(`Clinic_Report_${reportType}_${reportType === 'day_end' ? selectedDate : today}.csv`, rows);
+  }
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -120,7 +77,7 @@ export default function ClinicReportsPage() {
                 reportType === 'doctor_wise' ? 'bg-[#54D68C] text-[#062E1B]' : 'text-[#9A9C97] hover:text-white'
               }`}
             >
-              Doctor Collections
+              Doctor Revenue
             </button>
             <button
               onClick={() => setReportType('inventory_val')}
@@ -136,14 +93,15 @@ export default function ClinicReportsPage() {
         <div className="flex items-center gap-2.5">
           {reportType === 'day_end' && (
             <input
+              aria-label="Clinic report date"
               type="date"
               value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
+              onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }}
               className="bg-[#111310] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#54D68C]"
             />
           )}
           <button
-            onClick={handlePrint}
+            onClick={() => window.print()}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-colors"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -178,30 +136,12 @@ export default function ClinicReportsPage() {
         {reportType === 'day_end' && (
           <div className="space-y-6 text-xs">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-black/40 border border-white/5 font-mono">
-              <div>
-                <span className="text-[#9A9C97] text-[11px] block font-sans">Total Bills</span>
-                <strong className="text-white text-lg">{dayEndStats.billsCount}</strong>
-              </div>
-              <div>
-                <span className="text-[#9A9C97] text-[11px] block font-sans">Total Revenue</span>
-                <strong className="text-white text-lg">₹{dayEndStats.totalRev.toFixed(2)}</strong>
-              </div>
-              <div>
-                <span className="text-[#9A9C97] text-[11px] block font-sans">Total Collected</span>
-                <strong className="text-[#54D68C] text-lg">₹{dayEndStats.totalColl.toFixed(2)}</strong>
-              </div>
-              <div>
-                <span className="text-[#9A9C97] text-[11px] block font-sans">Pending Due</span>
-                <strong className="text-[#FFB871] text-lg">₹{dayEndStats.totalDue.toFixed(2)}</strong>
-              </div>
-              <div>
-                <span className="text-[#9A9C97] text-[11px] block font-sans">Today Expenses</span>
-                <strong className="text-red-400 text-lg">₹{dayEndStats.totalExp.toFixed(2)}</strong>
-              </div>
-              <div>
-                <span className="text-[#9A9C97] text-[11px] block font-sans">Net Cash Flow</span>
-                <strong className="text-white text-lg">₹{dayEndStats.netCash.toFixed(2)}</strong>
-              </div>
+              {metrics.map(({ label, value, count }) => (
+                <div key={label}>
+                  <span className="text-[#9A9C97] text-[11px] block font-sans">{label}</span>
+                  <strong className="text-white text-lg">{count ? value : `₹${value.toFixed(2)}`}</strong>
+                </div>
+              ))}
             </div>
 
             <div>
@@ -214,20 +154,20 @@ export default function ClinicReportsPage() {
                       <th className="p-2.5">Patient</th>
                       <th className="p-2.5">Doctor</th>
                       <th className="p-2.5 text-right">Total (₹)</th>
-                      <th className="p-2.5 text-right">Paid (₹)</th>
-                      <th className="p-2.5 text-right">Due (₹)</th>
+                      <th className="p-2.5 text-right">Paid to Date (₹)</th>
+                      <th className="p-2.5 text-right">Current Due (₹)</th>
                       <th className="p-2.5 text-center">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
-                    {dayEndStats.dayBills.length === 0 ? (
+                    {day.postedBills.length === 0 ? (
                       <tr><td colSpan={7} className="text-center py-6 text-[#9A9C97]">No bills generated on this date.</td></tr>
                     ) : (
-                      dayEndStats.dayBills.map((b) => (
+                      day.postedBills.map((b) => (
                         <tr key={b.id}>
                           <td className="p-2.5 font-mono font-bold text-white">{b.billNumber}</td>
                           <td className="p-2.5">{b.patientName}</td>
-                          <td className="p-2.5 text-[#9A9C97]">{b.doctorName}</td>
+                          <td className="p-2.5 text-[#9A9C97]">{b.doctorName || 'Clinic General'}</td>
                           <td className="p-2.5 text-right font-mono font-bold text-white">₹{b.grandTotal.toFixed(2)}</td>
                           <td className="p-2.5 text-right font-mono text-[#54D68C]">₹{clinicNetPaid(b).toFixed(2)}</td>
                           <td className="p-2.5 text-right font-mono text-[#FFB871]">₹{clinicBalanceDue(b).toFixed(2)}</td>
@@ -249,26 +189,31 @@ export default function ClinicReportsPage() {
         {/* Doctor-wise Report View */}
         {reportType === 'doctor_wise' && (
           <div className="overflow-x-auto border border-white/[0.08] rounded-xl text-xs">
+            <p className="px-3 pt-3 text-[#9A9C97]">Estimates use billed services after discounts and refunds, at current doctor rates.</p>
             <table className="w-full text-left">
               <thead>
                 <tr className="border-b border-white/[0.08] text-[#9A9C97] bg-white/[0.02]">
                   <th className="p-3">Doctor</th>
                   <th className="p-3">Specialization</th>
-                  <th className="p-3 text-right">Fee (₹)</th>
+                  <th className="p-3 text-right">Consultations</th>
                   <th className="p-3 text-center">Share %</th>
-                  <th className="p-3 text-right">Total Revenue (₹)</th>
+                  <th className="p-3 text-right">Service Revenue (₹)</th>
+                  <th className="p-3 text-right">Estimated Payout (₹)</th>
+                  <th className="p-3 text-right">Clinic Share (₹)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05]">
-                {doctors.map((d) => (
+                {doctorRows.map((d) => (
                   <tr key={d.id}>
                     <td className="p-3 font-medium text-white">{d.name}</td>
                     <td className="p-3 text-[#9A9C97]">{d.specialization}</td>
-                    <td className="p-3 text-right font-mono">₹{d.consultationFee}</td>
-                    <td className="p-3 text-center font-mono text-[#FFB871]">{d.commissionPercentage}%</td>
+                    <td className="p-3 text-right font-mono">{d.consultations}</td>
+                    <td className="p-3 text-center font-mono text-[#FFB871]">{d.sharePercent}%</td>
                     <td className="p-3 text-right font-mono font-bold text-[#54D68C]">
-                      ₹{(d.totalRevenueGenerated || 0).toFixed(2)}
+                      ₹{d.revenue.toFixed(2)}
                     </td>
+                    <td className="p-3 text-right font-mono">₹{d.payable.toFixed(2)}</td>
+                    <td className="p-3 text-right font-mono">₹{d.retained.toFixed(2)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -294,7 +239,7 @@ export default function ClinicReportsPage() {
                 {inventory.map((inv) => (
                   <tr key={inv.id}>
                     <td className="p-3 font-medium text-white">{inv.name}</td>
-                    <td className="p-3 text-[#9A9C97] font-mono">{inv.batchNumber} • Exp: {inv.expiryDate}</td>
+                    <td className="p-3 text-[#9A9C97] font-mono">{inv.batchNumber} · {inv.expiryDate || "—"} · {clinicExpiry(inv.expiryDate, today)}</td>
                     <td className="p-3 text-center font-mono font-bold text-white">{inv.currentStock} {inv.unit}</td>
                     <td className="p-3 text-right font-mono text-[#9A9C97]">₹{inv.purchasePrice.toFixed(2)}</td>
                     <td className="p-3 text-right font-mono text-white">₹{inv.sellingPrice.toFixed(2)}</td>

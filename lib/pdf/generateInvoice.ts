@@ -104,6 +104,7 @@ export async function generateInvoicePDF(
     ['GST', money(invoice.taxAmountTotal)],
     ['Grand total', money(invoice.grandTotal)],
     ['Amount paid', money(view.paid)],
+    ...(invoice.returnedUnits?.length ? [['Return credit', money(invoice.returnedTotal ?? 0)]] : []),
     ['Balance due', money(view.due)],
   ]) {
     const important = label === 'Grand total' || label === 'Balance due';

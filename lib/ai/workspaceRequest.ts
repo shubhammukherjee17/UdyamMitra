@@ -1,6 +1,7 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { z } from 'zod';
-import { getFirebaseAdmin } from '@/lib/firebase/admin';
+import { FirebaseAdminConfigError, getFirebaseAdmin, isFirebaseCredentialError } from '@/lib/firebase/admin';
+import { FIREBASE_ADMIN_MISSING_MESSAGE } from '@/lib/sales/server';
 import { readBearerToken, verifyRequestToken } from '@/lib/firebase/requestAuth';
 import { hasPermissionLevel, type ModulePermissions } from '@/types/team';
 
@@ -81,8 +82,17 @@ export async function requireAiRequest<T extends { businessId: string }>(
   if (!token) throw new AiRequestError(401, 'Sign in to use workspace AI.');
 
   const policy = routes[route];
-  const app = getFirebaseAdmin();
-  const actor = await verifyRequestToken(app, token);
+  let app, actor;
+  try {
+    app = getFirebaseAdmin();
+    actor = await verifyRequestToken(app, token);
+  } catch (error) {
+    if (error instanceof FirebaseAdminConfigError || isFirebaseCredentialError(error)) {
+      console.error('Workspace AI credentials unavailable:', error instanceof Error ? error.message : error);
+      throw new AiRequestError(503, error instanceof FirebaseAdminConfigError ? error.message : FIREBASE_ADMIN_MISSING_MESSAGE);
+    }
+    throw error;
+  }
   if (!actor) throw new AiRequestError(401, 'Sign in again to use workspace AI.');
   const parsed = schema.safeParse(await boundedJson(request, policy.bytes));
   if (!parsed.success) throw new AiRequestError(400, 'Invalid AI request. Check the input length and format.');

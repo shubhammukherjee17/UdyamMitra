@@ -144,6 +144,7 @@ test('clinic settlement records and patient financial totals are server-written'
   await assertFails(clinical.doc(`${root}/_clinicSettlementRequests/private`).get());
   await assertFails(clinical.doc(`${root}/_clinicSettlementRequests/forged`).set({ signature: 'synthetic' }));
   await assertSucceeds(clinical.doc(`${root}/clinic_audits/directory-entry`).set({ action: 'updated_doctor' }));
+  await assertFails(clinical.doc(`${root}/clinic_audits/forged-actor`).set({ action: 'updated_doctor', actorUid: 'clinic_owner' }));
   await assertFails(clinical.doc(`${root}/clinic_audits/fake-refund`).set({ action: 'issued_refund' }));
   await assertFails(clinical.doc(`${root}/clinic_audits/settlement-reserved`).set({ action: 'updated_doctor' }));
 });
@@ -244,7 +245,7 @@ test('Shared transaction writes follow the record type and edit permission', asy
         ...(type === 'purchase_invoice' ? { status: 'draft', amountPaid: 0 } : {}) };
       await assertFails(viewer.doc(docPath).set(data));
       await assertFails(otherEditor.doc(docPath).set(data));
-      if (type === 'sale_invoice') {
+      if (['sale_invoice', 'sales_credit_note', 'purchase_debit_note'].includes(type)) {
         await assertFails(editor.doc(docPath).set(data));
         continue;
       }
@@ -347,6 +348,48 @@ test('Client writes cannot change posted invoice balances or create, change and 
   await assertFails(standalone.update({ linkedInvoiceId: 'posted_invoice' }));
   await assertSucceeds(standalone.update({ grandTotal: 30 }));
   await assertFails(sales.doc('businesses/biz_main/_saleRequests/receipt').get());
+});
+
+test('Quotation state and invoice linkage are server-owned while legacy estimates remain readable', async () => {
+  const base = 'businesses/biz_main/transactions';
+  const sales = testEnv.authenticatedContext('sales_user').firestore();
+  const managed = `${base}/managed_quote`;
+  const legacy = `${base}/legacy_estimate`;
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(managed).set({ type: 'estimate', status: 'draft', quotationStatus: 'accepted' });
+    await context.firestore().doc(legacy).set({ type: 'estimate', status: 'draft' });
+  });
+  await assertSucceeds(sales.doc(managed).get());
+  await assertFails(getRevokedDb().doc(managed).get());
+  await assertFails(sales.doc(`${base}/forged_quote`).set({ type: 'estimate', quotationStatus: 'draft' }));
+  await assertFails(sales.doc(legacy).update({ quotationStatus: 'accepted' }));
+  await assertFails(sales.doc(managed).update({ quotationStatus: 'converted', convertedInvoiceId: 'fake' }));
+  await assertFails(getOwnerDb().doc(managed).delete());
+  await assertSucceeds(sales.doc(legacy).get());
+  await assertSucceeds(sales.doc(legacy).update({ number: 'EST-OLD' }));
+});
+
+test('Return notes and their movements are server-owned and readable only for the matching module', async () => {
+  const base = 'businesses/biz_main';
+  const sales = testEnv.authenticatedContext('sales_user').firestore();
+  const buyer = getStorekeeperDb();
+  const credit = `${base}/transactions/posted_credit`;
+  const debit = `${base}/transactions/posted_debit`;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc(credit).set({ type: 'sales_credit_note', returnOfId: 'sale_fixture' });
+    await context.firestore().doc(debit).set({ type: 'purchase_debit_note', returnOfId: 'purchase_fixture' });
+    await context.firestore().doc(`${base}/stock_adjustments/return-test`).set({ returnNoteId: 'posted_credit' });
+  });
+  await assertSucceeds(sales.doc(credit).get());
+  await assertFails(sales.doc(debit).get());
+  await assertSucceeds(buyer.doc(debit).get());
+  await assertFails(buyer.doc(credit).get());
+  await assertFails(getOwnerDb().doc(credit).delete());
+  await assertFails(buyer.doc(debit).update({ grandTotal: 0 }));
+  await assertFails(getOwnerDb().doc(`${base}/transactions/forged`).set({ type: 'purchase_invoice', status: 'draft', returnedTotal: 100 }));
+  await assertFails(buyer.doc(`${base}/stock_adjustments/return-test`).update({ type: 'set' }));
+  await assertFails(buyer.doc(`${base}/stock_adjustments/forged`).set({ returnNoteId: 'posted_credit' }));
+  await assertFails(getOwnerDb().doc(`${base}/_returnRequests/forged`).set({ signature: 'forged' }));
 });
 
 test('An owner retains access to existing transactions without a known type', async () => {

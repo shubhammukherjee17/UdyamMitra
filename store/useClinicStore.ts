@@ -187,17 +187,17 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
         auditData,
         settingsData
       ] = await Promise.all([
-        getCollection<ClinicBill>(`businesses/${businessId}/clinic_bills`).catch(() => []),
+        getCollection<ClinicBill>(`businesses/${businessId}/clinic_bills`),
         getCollection<Patient>(`businesses/${businessId}/clinic_patients`),
         getCollection<ClinicDoctor>(`businesses/${businessId}/clinic_doctors`),
         getCollection<ClinicService>(`businesses/${businessId}/clinic_services`),
-        getCollection<ClinicInventoryItem>(`businesses/${businessId}/clinic_inventory`).catch(() => []),
-        getCollection<ClinicSupplier>(`businesses/${businessId}/clinic_suppliers`).catch(() => []),
-        getCollection<ClinicExpense>(`businesses/${businessId}/clinic_expenses`).catch(() => []),
-        getCollection<ClinicPurchaseBill>(`businesses/${businessId}/clinic_purchases`).catch(() => []),
-        getCollection<ClinicPaymentRecord>(`businesses/${businessId}/clinic_payments`).catch(() => []),
-        getCollection<ClinicStockAdjustment>(`businesses/${businessId}/clinic_stock_adjustments`).catch(() => []),
-        getCollection<ClinicAuditLog>(`businesses/${businessId}/clinic_audits`).catch(() => []),
+        getCollection<ClinicInventoryItem>(`businesses/${businessId}/clinic_inventory`),
+        getCollection<ClinicSupplier>(`businesses/${businessId}/clinic_suppliers`),
+        getCollection<ClinicExpense>(`businesses/${businessId}/clinic_expenses`),
+        getCollection<ClinicPurchaseBill>(`businesses/${businessId}/clinic_purchases`),
+        getCollection<ClinicPaymentRecord>(`businesses/${businessId}/clinic_payments`),
+        getCollection<ClinicStockAdjustment>(`businesses/${businessId}/clinic_stock_adjustments`),
+        getCollection<ClinicAuditLog>(`businesses/${businessId}/clinic_audits`),
         getDocument<ClinicSettings>(`businesses/${businessId}/clinic_settings`, 'general')
       ]);
       if (!isCurrent()) return;
@@ -220,7 +220,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
     } catch (err) {
       if (!isCurrent()) return;
       console.error('Error fetching clinic data:', err);
-      set({ isLoading: false, loadError: 'Could not load clinic directories. Check your connection and access, then try again.' });
+      set({ isLoading: false, loadError: 'Could not load clinic records. Check your connection and access, then try again.' });
     }
   },
 

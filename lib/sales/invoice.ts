@@ -18,6 +18,13 @@ export const saleRequest = z.object({
 }).strict();
 
 export type SaleRequest = z.infer<typeof saleRequest>;
+export const quotationRequest = z.discriminatedUnion('action', [
+  saleRequest.omit({ invoiceId: true, revision: true, amountPaid: true, dueDate: true }).extend({ action: z.literal('create') }),
+  z.strictObject({ action: z.literal('accept'), businessId: id, quotationId: id }),
+  z.strictObject({ action: z.literal('convert'), businessId: id, quotationId: id, requestId: z.uuid(), date }),
+]);
+export type QuotationRequest = z.infer<typeof quotationRequest>;
+export type QuotationConversion = Extract<QuotationRequest, { action: 'convert' }>;
 type Line = Pick<SaleRequest['items'][number], 'quantity' | 'rate' | 'discount' | 'taxRate'>;
 
 function scaled(value: number, scale: number, label: string) {

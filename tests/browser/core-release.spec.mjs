@@ -1,5 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
+import { deleteApp, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import Papa from 'papaparse';
 
 const ownerEmail = 'release-owner@example.test';
@@ -114,6 +117,26 @@ test('owner and billing staff complete the core business journey', async ({ page
       }
     });
 
+    await test.step('Staff opens the saved workspace even when membership discovery omits the record', async () => {
+      expect(process.env.FIREBASE_AUTH_EMULATOR_HOST).toBe('127.0.0.1:9099');
+      expect(process.env.FIRESTORE_EMULATOR_HOST).toBe('127.0.0.1:8080');
+      const app = initializeApp({ projectId: 'demo-udyammitra-release' }, 'core-release-membership-fixture');
+      try {
+        const { uid } = await getAuth(app).getUserByEmail(staffEmail);
+        const db = getFirestore(app);
+        const profile = db.collection('users').doc(uid);
+        const businessId = (await profile.get()).get('currentBusinessId');
+        expect(typeof businessId).toBe('string');
+        const member = db.collection('businesses').doc(businessId).collection('members').doc(uid);
+        const legacy = db.batch();
+        legacy.update(profile, { businesses: FieldValue.delete() });
+        legacy.update(member, { uid: FieldValue.delete() });
+        await legacy.commit();
+      } finally {
+        await deleteApp(app);
+      }
+    });
+
     await test.step('Staff issues an invoice and collects payment', async () => {
       await staff.goto('/sales/new');
       await field(staff, 'partyId').selectOption({ label: customer });
@@ -174,6 +197,76 @@ test('owner and billing staff complete the core business journey', async ({ page
         expect.objectContaining({ Type: 'purchase invoice', Reference: billNumber, Amount: '236' }),
         expect.objectContaining({ Type: 'payment in', 'Party / Notes': customer, Amount: '236' }),
       ]));
+    });
+    await test.step('Staff accepts a quotation and converts it after a lost response without deducting stock twice', async () => {
+      const number = 'QUO-BROWSER';
+      await staff.goto('/sales');
+      await staff.getByRole('link', { name: 'Quotations', exact: true }).click();
+      await staff.getByRole('link', { name: 'Create Quotation' }).click();
+      await field(staff, 'partyId').selectOption({ label: customer });
+      await field(staff, 'number').fill(number);
+      await field(staff, 'items.0.itemId').selectOption({ label: item });
+      await field(staff, 'items.0.rate').fill('100');
+      await staff.getByRole('button', { name: 'Save Quotation' }).click();
+      await expect(staff.getByRole('heading', { name: `Quotation ${number}` })).toBeVisible();
+      await expect(staff.getByText('draft', { exact: true })).toBeVisible();
+      await staff.getByRole('button', { name: 'Mark Accepted' }).click();
+      await expect(staff.getByText('accepted', { exact: true })).toBeVisible();
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 6)).toBeVisible();
+
+      await staff.route('**/api/sales/quotation', async route => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort();
+      }, { times: 1 });
+      const convert = staff.getByRole('button', { name: 'Convert to Invoice' });
+      await convert.click();
+      await expect(staff.getByRole('alert').filter({ hasText: /fetch|network/i })).toBeVisible();
+      await convert.click();
+      await expect(staff.getByText('converted', { exact: true })).toBeVisible();
+      await staff.getByRole('link', { name: 'View Invoice' }).click();
+      await staff.getByRole('link', { name: 'View source quotation' }).click();
+      await staff.reload();
+      await expect(staff.getByText('converted', { exact: true })).toBeVisible();
+      await staff.getByRole('link', { name: 'Back to Quotations' }).click();
+      await expect(row(staff, number).getByText('converted', { exact: true })).toBeVisible();
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 5)).toBeVisible();
+    });
+    await test.step('Staff and owner post partial and final returns on both original documents', async () => {
+      async function postQuantity(page, quantity, noteType) {
+        await page.getByRole('button', { name: 'Record Return' }).click();
+        await page.getByLabel(/Return quantity for Release Widget/).fill(String(quantity));
+        await page.getByRole('button', { name: `Post ${noteType}` }).click();
+        await expect(page.getByText(new RegExp(`${noteType} [A-Z0-9-]+ posted\\.`))).toBeVisible();
+      }
+
+      await staff.goto('/sales');
+      await row(staff, invoiceNumber).getByTitle('View details').click();
+      await postQuantity(staff, 1, 'Credit Note');
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 6)).toBeVisible();
+      await postQuantity(staff, 1, 'Credit Note');
+      await staff.reload();
+      await expect(staff.getByText(/Credit Note CN-/)).toHaveCount(2);
+      await expect(staff.getByRole('button', { name: 'Record Return' })).toHaveCount(0);
+      await owner.reload();
+      await expect(stockCell(owner, 7)).toBeVisible();
+
+      await owner.goto('/purchases');
+      await owner.getByRole('link', { name: `View bill ${billNumber}` }).click();
+      await postQuantity(owner, 1, 'Debit Note');
+      await expect(owner.getByText('Balance due', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('₹177.00');
+      await postQuantity(owner, 3, 'Debit Note');
+      await expect(owner.getByText('Balance due', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('₹0.00');
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 3)).toBeVisible();
+
+      await owner.goto('/reports');
+      await owner.getByRole('button', { name: 'Day Book', exact: true }).click();
+      await expect(owner.getByRole('cell', { name: 'sales credit note', exact: true })).toHaveCount(2);
+      await expect(owner.getByRole('cell', { name: 'purchase debit note', exact: true })).toHaveCount(2);
     });
   } finally {
     await staffContext.close();

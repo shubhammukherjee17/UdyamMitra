@@ -48,10 +48,11 @@ import { ClinicBill } from '@/types/clinic';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import Link from 'next/link';
 import { usePermission } from '@/hooks/useAuth';
-import { clinicBalanceDue, clinicNetPaid, clinicNetTotal, clinicPaymentValue } from '@/lib/clinic/settlement';
+import { clinicDate, clinicExpiry, clinicFinance } from '@/lib/clinic/finance';
+import { clinicBalanceDue, clinicNetPaid, clinicPaymentValue } from '@/lib/clinic/settlement';
 
 export default function ClinicDashboardPage() {
-  const { bills, expenses, inventory, payments, doctors, services, settings } = useClinicStore();
+  const { bills, expenses, inventory, payments, purchaseBills } = useClinicStore();
   const canEdit = usePermission('clinic', 'edit');
 
   const [isNewBillOpen, setIsNewBillOpen] = useState(false);
@@ -61,34 +62,9 @@ export default function ClinicDashboardPage() {
   const [selectedReceiptBill, setSelectedReceiptBill] = useState<ClinicBill | null>(null);
   const [selectedPaymentBill, setSelectedPaymentBill] = useState<ClinicBill | null>(null);
 
-  // Today's Key Metrics
-  const todayStr = new Date().toISOString().split('T')[0];
-
-  const todayBills = useMemo(() => {
-    return bills.filter((b) => b.date.startsWith(todayStr));
-  }, [bills, todayStr]);
-
-  const todayRevenue = useMemo(() => {
-    return todayBills.reduce((sum, b) => sum + clinicNetTotal(b), 0);
-  }, [todayBills]);
-
-  const todayCollections = useMemo(() => {
-    return payments
-      .filter((p) => p.paymentDate.startsWith(todayStr))
-      .reduce((sum, p) => sum + clinicPaymentValue(p), 0);
-  }, [payments, todayStr]);
-
-  const todayExpenses = useMemo(() => {
-    return expenses
-      .filter((e) => e.date.startsWith(todayStr))
-      .reduce((sum, e) => sum + e.amount, 0);
-  }, [expenses, todayStr]);
-
-  const todayPendingPayments = useMemo(() => {
-    return todayBills.reduce((sum, b) => sum + clinicBalanceDue(b), 0);
-  }, [todayBills]);
-
-  const netTodayCollection = todayCollections - todayExpenses;
+  const today = clinicDate(new Date());
+  const day = useMemo(() => clinicFinance(bills, payments, purchaseBills, expenses, today),
+    [bills, payments, purchaseBills, expenses, today]);
 
   // Cash Flow Breakdown by Payment Mode
   const cashFlowByMethod = useMemo(() => {
@@ -153,14 +129,10 @@ export default function ClinicDashboardPage() {
     return inventory.filter((item) => item.currentStock <= item.reorderLevel);
   }, [inventory]);
 
-  const expiringSoonItems = useMemo(() => {
-    const today = new Date();
-    const sixtyDaysLater = new Date(today.getTime() + 60 * 86400000);
-    return inventory.filter((item) => {
-      const exp = new Date(item.expiryDate);
-      return exp <= sixtyDaysLater;
-    });
-  }, [inventory]);
+  const expiringSoonItems = useMemo(() => inventory.flatMap(item => {
+    const status = clinicExpiry(item.expiryDate, today);
+    return status === 'Expired' || status === 'Near Expiry' ? [{ ...item, status }] : [];
+  }).sort((a, b) => a.expiryDate.localeCompare(b.expiryDate)), [inventory, today]);
 
   const isClinicFresh = bills.length === 0;
 
@@ -243,12 +215,12 @@ export default function ClinicDashboardPage() {
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-white/[0.08] shadow-sm hover:border-white/15 transition-colors">
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Today&apos;s Billed</div>
             <div className="font-mono text-2xl font-bold text-white tracking-tight flex items-center">
-              <AnimatedNumber value={todayRevenue} prefix="₹" format="decimal" />
+              <AnimatedNumber value={day.revenue} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#54D68C] mt-2 flex items-center gap-1 font-medium">
               <Receipt className="w-3 h-3" />
               <span>
-                <AnimatedNumber value={todayBills.length} format="integer" /> bills generated
+                <AnimatedNumber value={day.postedBills.length} format="integer" /> bills generated
               </span>
             </div>
           </div>
@@ -257,7 +229,7 @@ export default function ClinicDashboardPage() {
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-[#54D68C]/25 shadow-[0_4px_20px_rgba(84,214,140,0.05)] hover:border-[#54D68C]/40 transition-colors">
             <div className="text-[11px] font-medium text-[#54D68C] mb-1">Collections Received</div>
             <div className="font-mono text-2xl font-bold text-[#54D68C] tracking-tight flex items-center">
-              <AnimatedNumber value={todayCollections} prefix="₹" format="decimal" />
+              <AnimatedNumber value={day.collections} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#9A9C97] mt-2 flex items-center gap-1">
               <ArrowUpRight className="w-3 h-3 text-[#54D68C]" />
@@ -269,7 +241,7 @@ export default function ClinicDashboardPage() {
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-white/[0.08] shadow-sm hover:border-white/15 transition-colors">
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Pending Due Today</div>
             <div className="font-mono text-2xl font-bold text-[#FFB871] tracking-tight flex items-center">
-              <AnimatedNumber value={todayPendingPayments} prefix="₹" format="decimal" />
+              <AnimatedNumber value={day.due} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#FFB871] mt-2 flex items-center gap-1">
               <ClockAlert className="w-3 h-3" />
@@ -281,7 +253,7 @@ export default function ClinicDashboardPage() {
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-white/[0.08] shadow-sm hover:border-white/15 transition-colors">
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Today&apos;s Expenses</div>
             <div className="font-mono text-2xl font-bold text-red-400 tracking-tight flex items-center">
-              <AnimatedNumber value={todayExpenses} prefix="₹" format="decimal" />
+              <AnimatedNumber value={day.expenseOutflow} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-red-400 mt-2 flex items-center gap-1">
               <ArrowDownRight className="w-3 h-3" />
@@ -293,10 +265,10 @@ export default function ClinicDashboardPage() {
           <div className="p-4 rounded-2xl bg-[#141714]/90 backdrop-blur-md border border-white/[0.08] shadow-sm col-span-2 md:col-span-1 hover:border-white/15 transition-colors">
             <div className="text-[11px] font-medium text-[#9A9C97] mb-1">Net Cash Flow</div>
             <div className="font-mono text-2xl font-bold text-white tracking-tight flex items-center">
-              <AnimatedNumber value={netTodayCollection} prefix="₹" format="decimal" />
+              <AnimatedNumber value={day.netCash} prefix="₹" format="decimal" />
             </div>
             <div className="text-[10px] text-[#7D807B] mt-2 flex items-center gap-1">
-              <span>(Collections − Costs)</span>
+              <span>After refunds, supplier payments and expenses</span>
             </div>
           </div>
         </div>
@@ -542,7 +514,7 @@ export default function ClinicDashboardPage() {
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2 text-xs font-bold text-red-300 uppercase tracking-wider font-mono">
               <ClockAlert className="w-4 h-4" />
-              <span>Expiry Radar (&lt;60 Days: {expiringSoonItems.length})</span>
+              <span>Expired or Due Within 60 Days ({expiringSoonItems.length})</span>
             </div>
             <Link href="/clinic/inventory" className="text-[11px] text-[#54D68C] hover:underline font-medium">
               View Expiry List
@@ -550,7 +522,7 @@ export default function ClinicDashboardPage() {
           </div>
 
           {expiringSoonItems.length === 0 ? (
-            <div className="text-xs text-[#7D807B] py-4 text-center">No medicines expiring in next 60 days</div>
+            <div className="text-xs text-[#7D807B] py-4 text-center">No expired or soon-to-expire batches</div>
           ) : (
             <div className="space-y-2">
               {expiringSoonItems.slice(0, 3).map((item) => (
@@ -564,7 +536,7 @@ export default function ClinicDashboardPage() {
                   </div>
                   <div className="text-right">
                     <span className="px-2 py-0.5 rounded-lg bg-red-500/15 text-red-300 font-mono font-bold text-xs">
-                      Exp: {item.expiryDate}
+                      {item.status}: {item.expiryDate}
                     </span>
                   </div>
                 </div>

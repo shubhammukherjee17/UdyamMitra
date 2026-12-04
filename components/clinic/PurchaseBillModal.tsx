@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef } from 'react';
 import { X, Plus, Trash2, Truck, CheckCircle2 } from 'lucide-react';
 import { clinicInventoryCategory, clinicPurchaseAmounts } from '@/lib/clinic/operations';
+import { clinicDate } from '@/lib/clinic/finance';
 import { useClinicStore } from '@/store/useClinicStore';
 import {
   ClinicPurchaseBillItem,
@@ -26,7 +27,7 @@ export function PurchaseBillModal({ isOpen, onClose }: PurchaseBillModalProps) {
 
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>(suppliers[0]?.id || '');
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split('T')[0]);
+  const [invoiceDate, setInvoiceDate] = useState(() => clinicDate(new Date()));
   const [paymentMethod, setPaymentMethod] = useState<ClinicPaymentMethod>('Bank Transfer');
   const [amountPaidInput, setAmountPaidInput] = useState<string>('');
   const [isFullPayment, setIsFullPayment] = useState(false);

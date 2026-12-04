@@ -24,7 +24,7 @@ npm run test:auth
 
 The rules suite uses the demo project `demo-udyammitra-rbac-test` and requires a loopback emulator. It needs no Firebase credentials or `.env.local`. Each test resets and seeds only the demo project. The [fixtures](tests/fixtures/firestore.mjs) include an owner and staff permission variants, a separate business, and a clinic with an authorized staff member and synthetic patient data. The runner runs emulator test files sequentially to prevent one file from resetting another file's fixtures.
 
-The emulator suite checks team roster permissions, owner protection, revocation, direct `sales` permissions, and cross-business and clinic isolation. It also tests the application's shared `transactions` collection with owner, sales-only, purchases-only, read-only, and revoked roles. The tests use the same transaction type groups as the app's Firestore queries and cover all six supported types.
+The emulator suite checks team roster permissions, owner protection, revocation, direct `sales` permissions, and cross-business and clinic isolation. It also tests the application's shared `transactions` collection with owner, sales-only, purchases-only, read-only, and revoked roles. The tests use the same transaction type groups as the app's Firestore queries and cover all eight supported types.
 
 ### Core release browser checks
 
@@ -40,6 +40,24 @@ On Windows, set `$env:PLAYWRIGHT_CHANNEL = 'msedge'` before running the suite to
 The owner signs up, creates a customer, supplier, and product, and posts a purchase that increases stock from 5 to 9. An invited billing executive verifies their email, gains sales access, and is denied purchase, inventory-edit, report, and team routes. The staff member posts a ₹236 invoice and records full payment. The owner verifies that stock drops to 7 and that the Day Book CSV contains the invoice, collection, and purchase with the expected amounts.
 
 The [Core release workflow](.github/workflows/core-release.yml) runs lint, the complete automated suite, and the production build in one job. A second job runs the signed-in browser check. On browser failure, inspect `test-results/` or download the workflow's browser artifacts.
+
+### Sales quotation conversion
+
+1. Open **Sales → Quotations → Create Quotation**. Add a customer and a stocked item with a discount or GST. Save and check that the quotation is **Draft** with the expected total.
+2. Select **Mark Accepted**. Reload and confirm the accepted state. Inventory, sales totals, and the customer balance should still match their starting values.
+3. Select **Convert to Invoice**. Confirm one unpaid invoice with the quoted quantities and prices. Follow the links from quotation to invoice and back. Check that stock decreases by the quoted quantity and the customer balance reflects the invoice.
+4. The browser journey retries conversion after a lost response. The Auth emulator checks concurrent conversion, insufficient stock followed by a retry, and workspace and role restrictions. The rules emulator checks that client writes cannot change managed quotations.
+
+Publish the [Firestore rules](firestore.rules) with the app release to protect quotation state and linkage. The quotation feature uses the existing transaction queries and requires no additional indexes.
+
+### Sales and purchase returns
+
+1. Open a posted sales invoice and select **Record Return**. Return part of a product line, then return the remaining quantity. Each credit note should show the linked invoice and its share of the original discount and GST. Confirm that stock returns to the original locations and the unpaid balance drops.
+2. Repeat on a posted purchase bill. Each debit note should reduce the tracked purchase tax and stock in the global pool where the bill received it. Check that an insufficient-stock attempt leaves both the bill and inventory intact. Restore stock and retry.
+3. Open **Reports** to verify the negative note amounts in the registers and Day Book, the lower GST totals, and the linked changes in the party ledger. Earlier reporting periods retain the original figures. A paid return creates an account balance adjustment and leaves recorded cash movements intact.
+4. For a month with sales credit notes, the GSTR-1 review prompts for Table 9B handling in the GST portal. General GST reports include the adjustments.
+
+The Auth tests cover permission boundaries, concurrent returns, and request replay. The rules tests cover server ownership of note and stock movement writes. Publish the [Firestore rules](firestore.rules) with the app before exposing the feature. No new composite indexes are required.
 
 ### Clinic access and directories
 
@@ -71,6 +89,15 @@ In **Clinic → Inventory**, verify a starting quantity of 4 increases to 6.5. R
 
 The emulator tests force an audit write to fail and confirm the purchase, stock movements, inventory, and supplier totals all roll back. Retry the same request and verify it posts once. Publish the [Firestore rules](firestore.rules) after deploying the clinic bill, settlement, and operations endpoints. The rules reserve new clinic transaction records and the related stock, supplier balance, and audit updates for the server.
 
+### Clinic finance and release checks
+
+Run `npm run test:browser` against the local Firebase emulators. The same command runs in the GitHub Actions browser job. The clinic finance journey registers a patient, posts a ₹210 service bill, collects ₹50 at billing and ₹160 through the balance screen, then checks the saved records.
+
+- Verify ₹210 in patient collections, ₹30 in supplier payments, ₹10 in expenses, and ₹170 in net cash. The day-end report uses India calendar dates and counts supplier payments recorded with purchases on the invoice date. Its current due figure reflects the latest balance of the bills issued on the selected day.
+- Compare the report CSVs with the displayed doctor and inventory tables. The test verifies the ₹50 estimated payout on ₹200 in service revenue, a ₹36 stock valuation, and names containing commas. Doctor estimates use current share percentages and account for discounts and refunds.
+- Compare the monthly GST CSV with the recorded invoice lines. The test expects ₹10 outward GST, ₹2.50 inward GST, and a ₹7.50 difference. This summary is for review of recorded taxes. It does not establish credit eligibility or filing figures.
+- Confirm expired items and items due within 60 days are visible as distinct statuses. Verify the bill and payment audit entries carry the authenticated account ID. Direct client audit writes cannot supply this ID under the updated [Firestore rules](firestore.rules).
+
 ### Report snapshot checks
 
 The [report-sharing suite](tests/firestore-rules/report-sharing.test.mjs) checks private document reads and scoped lists, owner-only publishing, anonymous access by active link, and atomic revocation and deletion.
@@ -96,6 +123,17 @@ firebase deploy --only firestore:rules --project PROJECT_ID
 ```
 
 [Firebase rules deployment guide](https://firebase.google.com/docs/rules/manage-deploy)
+
+### Firestore membership and invitation indexes
+
+The Firestore **Indexes** tab should list two composite indexes with **Collection group** scope and ascending field order. Use [firestore.indexes.json](firestore.indexes.json) as the reference.
+
+| Collection ID | Fields in order |
+| --- | --- |
+| `members` | `status`, `uid` |
+| `invites` | `email`, `status` |
+
+Create any missing indexes in the target project and wait for them to finish building. This is a separate operation from publishing rules. Afterward, verify that a signed-in user can discover an active membership or a pending verified-email invitation and a billing employee can save an invoice. The local browser test covers invoice creation when the matching membership is absent from discovery and the account has a saved workspace.
 
 ### Invitation checks
 

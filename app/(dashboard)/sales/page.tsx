@@ -12,6 +12,9 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { workspaceRevision } from '@/lib/workspace/revision';
 import type { Transaction } from '@/types';
+import { invoiceBalanceDue } from '@/lib/sales/payment';
+import { isPostedTransaction } from '@/lib/parties/ledger';
+import { returnCalendarDay } from '@/lib/transactions/returns';
 
 export default function SalesPage() {
   const canEditSales = usePermission('sales', 'edit');
@@ -37,6 +40,14 @@ export default function SalesPage() {
   };
 
   const salesInvoices = transactions.filter(t => t.type === 'sale_invoice');
+  const posted = salesInvoices.filter(isPostedTransaction);
+  const salesMonth = returnCalendarDay().slice(0, 7);
+  const salesMtd = transactions.reduce((total, row) => {
+    if (!row.date.startsWith(salesMonth) || !isPostedTransaction(row)) return total;
+    if (row.type === 'sale_invoice') return total + row.grandTotal;
+    if (row.type === 'sales_credit_note') return total - row.grandTotal;
+    return total;
+  }, 0);
 
   const filteredSales = salesInvoices.filter(t =>
     t.partyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -51,14 +62,17 @@ export default function SalesPage() {
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Sales Invoices</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Create, manage, and track your customer invoices.</p>
         </div>
-        {canEditSales && (
-          <Link
-            href="/sales/new"
-            className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
-          >
-            <Plus className="h-4 w-4 stroke-[2.5]" /> Create Invoice
-          </Link>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <Link href="/sales/quotations" className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Quotations</Link>
+          {canEditSales && (
+            <Link
+              href="/sales/new"
+              className="flex items-center gap-2 bg-brand-primary text-black font-heading font-semibold px-4 py-2.5 rounded-xl hover:bg-brand-primary/90 transition-all active:scale-[0.98] shadow-sm"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" /> Create Invoice
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -70,7 +84,7 @@ export default function SalesPage() {
           <div>
             <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Total Sales (MTD)</p>
             <p className="text-2xl font-semibold text-white mt-1 flex items-center">
-              <span>₹</span><NumberFlow value={salesInvoices.reduce((sum, t) => sum + t.grandTotal, 0)} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={salesMtd} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
         </div>
@@ -94,7 +108,7 @@ export default function SalesPage() {
           <div>
             <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Total Pending</p>
             <p className="text-2xl font-semibold text-white mt-1 flex items-center">
-              <span>₹</span><NumberFlow value={salesInvoices.reduce((sum, t) => sum + (t.grandTotal - t.amountPaid), 0)} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={posted.reduce((sum, t) => sum + (invoiceBalanceDue(t) ?? 0), 0)} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
         </div>

@@ -5,14 +5,17 @@ import { transactionTypesForScope, type TransactionReadScope } from '@/lib/trans
 import { where } from 'firebase/firestore';
 import { useMasterDataStore } from './useMasterDataStore';
 import { auth } from '@/lib/firebase/config';
-import type { SaleRequest } from '@/lib/sales/invoice';
+import type { QuotationRequest, SaleRequest } from '@/lib/sales/invoice';
 import type { PaymentRequest } from '@/lib/sales/payment';
 import type { PurchaseRequest } from '@/lib/purchases/bill';
+import { isReturnNote, type ReturnRequest } from '@/lib/transactions/returns';
 
 interface TransactionAccess {
   businessId: string;
   scope: TransactionReadScope | null;
 }
+
+type QuoteInput<T = QuotationRequest> = T extends QuotationRequest ? Omit<T, 'businessId'> : never;
 
 interface TransactionState {
   transactions: Transaction[];
@@ -25,8 +28,10 @@ interface TransactionState {
 
   addTransaction: (transaction: Omit<Transaction, 'id'>) => Promise<string>;
   saveSaleInvoice: (invoice: Omit<SaleRequest, 'businessId'>) => Promise<boolean>;
+  saveQuotation: (input: QuoteInput) => Promise<{ quotation: Transaction; invoice?: Transaction } | null>;
   savePurchaseBill: (bill: Omit<PurchaseRequest, 'businessId'>) => Promise<{ billId: string; alreadyBilled?: boolean } | null>;
   recordSalePayment: (payment: Omit<PaymentRequest, 'businessId'>) => Promise<boolean>;
+  postReturn: (input: Omit<ReturnRequest, 'businessId'>) => Promise<Transaction | null>;
   updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
 }
@@ -44,8 +49,8 @@ const cleanUndefined = <T>(obj: T): T => {
 };
 
 async function postTransaction(
-  endpoint: 'sales/invoice' | 'sales/payment' | 'purchases/bill',
-  input: Omit<SaleRequest, 'businessId'> | Omit<PaymentRequest, 'businessId'> | Omit<PurchaseRequest, 'businessId'>,
+  endpoint: 'sales/invoice' | 'sales/payment' | 'purchases/bill' | 'sales/quotation' | 'transactions/return',
+  input: Omit<SaleRequest, 'businessId'> | Omit<PaymentRequest, 'businessId'> | Omit<PurchaseRequest, 'businessId'> | Omit<ReturnRequest, 'businessId'> | QuoteInput,
   access: TransactionAccess | null,
   currentAccess: () => TransactionAccess | null,
 ) {
@@ -60,23 +65,29 @@ async function postTransaction(
     body: JSON.stringify({ ...input, businessId: access.businessId }),
   });
   const body = await response.json().catch(() => null) as {
-    invoice?: Transaction; payment?: Transaction; order?: Transaction; alreadyBilled?: boolean; error?: string;
+    invoice?: Transaction; payment?: Transaction; order?: Transaction; quotation?: Transaction; note?: Transaction;
+    alreadyBilled?: boolean; error?: string;
   } | null;
   if (!isCurrent()) return null;
   if (endpoint === 'sales/invoice' && response.status >= 500 && !body?.error) {
     throw new Error('The invoice service is unavailable. Your form is still open. Try saving again in a moment.');
   }
-  if (!response.ok || !body?.invoice || (endpoint === 'sales/payment' && !body.payment)) {
+  if (!response.ok || !body ||
+      (endpoint === 'sales/quotation' ? !body.quotation : !body.invoice) ||
+      (endpoint === 'sales/payment' && !body.payment) || (endpoint === 'transactions/return' && !body.note)) {
     throw new Error(body?.error ?? 'Could not save the transaction. Try again.');
   }
-  return { ...body, invoice: body.invoice };
+  return body;
 }
 
-function mergePostedTransaction(records: Transaction[], { invoice, payment, order }: { invoice: Transaction; payment?: Transaction; order?: Transaction }) {
+function mergePostedTransaction(records: Transaction[], { invoice, payment, order, note }: {
+  invoice?: Transaction; payment?: Transaction; order?: Transaction; note?: Transaction;
+}) {
+  if (!invoice) return records;
   const current = records.find(({ id }) => id === invoice.id);
   const revision = (row: Transaction) => row.purchaseRevision ?? row.saleRevision ?? 0;
   const latest = current && revision(current) > revision(invoice) ? current : invoice;
-  const updated = [latest, ...(payment ? [payment] : []), ...(order ? [order] : [])];
+  const updated = [latest, ...(payment ? [payment] : []), ...(order ? [order] : []), ...(note ? [note] : [])];
   const ids = new Set(updated.map(row => row.id));
   return [...updated, ...records.filter(row => !ids.has(row.id))];
 }
@@ -118,6 +129,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     if (!access?.scope) throw new Error("No transaction access");
     const { businessId } = access;
     if (data.type === 'sale_invoice') throw new Error('Use the sales invoice form to post invoices.');
+    if (isReturnNote(data)) throw new Error('Post the return from its original invoice or bill.');
     if (data.type === 'purchase_invoice' && (data.status !== 'draft' || data.amountPaid !== 0)) {
       throw new Error('Use the purchase bill form to post bills.');
     }
@@ -150,6 +162,27 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     return true;
   },
 
+  saveQuotation: async (input) => {
+    const { access } = get();
+    const posted = await postTransaction('sales/quotation', input, access, () => get().access);
+    const quotation = posted?.quotation;
+    if (!quotation || get().access !== access) return null;
+    const invoice = posted.invoice;
+    if (input.action === 'convert' && !invoice) throw new Error('Could not load the converted invoice. Try again.');
+    const stages = { draft: 0, accepted: 1, converted: 2 };
+    set(({ transactions }) => {
+      const current = transactions.find(row => row.id === quotation.id);
+      const latest = current?.quotationStatus && quotation.quotationStatus &&
+        stages[current.quotationStatus] > stages[quotation.quotationStatus] ? current : quotation;
+      return { transactions: mergePostedTransaction([latest, ...transactions.filter(row => row.id !== quotation.id)], posted) };
+    });
+    if (invoice) {
+      const inventory = useMasterDataStore.getState();
+      if (inventory.businessId === access?.businessId && inventory.canViewInventory) void inventory.fetchData();
+    }
+    return { quotation, invoice };
+  },
+
   recordSalePayment: async (input) => {
     const { access } = get();
     const posted = await postTransaction('sales/payment', input, access, () => get().access);
@@ -158,10 +191,20 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     return true;
   },
 
+  postReturn: async (input) => {
+    const { access } = get();
+    const posted = await postTransaction('transactions/return', input, access, () => get().access);
+    if (!posted?.note || get().access !== access) return null;
+    set((state) => ({ transactions: mergePostedTransaction(state.transactions, posted) }));
+    const inventory = useMasterDataStore.getState();
+    if (inventory.businessId === access?.businessId && inventory.canViewInventory) void inventory.fetchData();
+    return posted.note;
+  },
+
   savePurchaseBill: async (input) => {
     const { access } = get();
     const posted = await postTransaction('purchases/bill', input, access, () => get().access);
-    if (!posted || get().access !== access) return null;
+    if (!posted?.invoice || get().access !== access) return null;
     set((state) => ({ transactions: mergePostedTransaction(state.transactions, posted) }));
     const inventory = useMasterDataStore.getState();
     if (inventory.businessId === access?.businessId && inventory.canViewInventory) void inventory.fetchData();

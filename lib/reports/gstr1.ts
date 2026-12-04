@@ -119,6 +119,10 @@ export function prepareGstr1Review(input: {
   if (!validGstin(supplierGstin)) problems.push('Enter a valid supplier GSTIN in Business Settings.');
   if (!filingMonth.safeParse(month).success) problems.push('Choose a filing month from August 2024 onward.');
   if (!minimumHsnDigits) problems.push('Choose the preceding financial year’s aggregate turnover band.');
+  if (input.transactions.some(row => row.type === 'sales_credit_note' && isPostedTransaction(row) &&
+    invoiceDay(row.date).startsWith(`${month}-`))) {
+    problems.push('This period includes sales credit notes. Prepare their Table 9B entries in the GST portal before filing.');
+  }
 
   const invoices = gstMonthInvoices(input.transactions, month);
   const counts = new Map<string, number>();

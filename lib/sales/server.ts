@@ -1,4 +1,5 @@
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
+import { FirebaseAdminConfigError, isFirebaseCredentialError } from '@/lib/firebase/admin';
 import { hasPermissionLevel } from '@/types/team';
 
 export class SaleError extends Error {
@@ -8,6 +9,24 @@ export class SaleError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+export const FIREBASE_ADMIN_MISSING_MESSAGE =
+  'Server Firebase Admin credentials are missing or invalid. Configure FIREBASE_ADMIN_SERVICE_ACCOUNT in your environment variables and redeploy.';
+
+export function saleErrorResponse(error: unknown, logLabel: string, fallbackMessage: string) {
+  if (error instanceof SaleError) {
+    return Response.json({ error: error.message }, { status: error.status });
+  }
+  if (error instanceof FirebaseAdminConfigError || isFirebaseCredentialError(error)) {
+    console.error(logLabel, error instanceof Error ? error.message : error);
+    return Response.json(
+      { error: error instanceof FirebaseAdminConfigError ? error.message : FIREBASE_ADMIN_MISSING_MESSAGE },
+      { status: 503 },
+    );
+  }
+  console.error(logLabel, error);
+  return Response.json({ error: fallbackMessage }, { status: 503 });
 }
 
 export async function requireSalesEdit(tx: Transaction, business: DocumentReference, uid: string) {

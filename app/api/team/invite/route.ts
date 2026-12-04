@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getFirebaseAdmin } from '@/lib/firebase/admin';
+import { FirebaseAdminConfigError, getFirebaseAdmin, isFirebaseCredentialError } from '@/lib/firebase/admin';
+import { FIREBASE_ADMIN_MISSING_MESSAGE } from '@/lib/sales/server';
 import { readBearerToken, verifyRequestToken } from '@/lib/firebase/requestAuth';
 import { isSmtpConfigured, resolveBaseUrl, sendTeamInviteEmail } from '@/lib/email/mailer';
 import { ROLE_DESCRIPTIONS, TEAM_INVITE_EMAIL, type BusinessRole } from '@/types/team';
@@ -111,6 +112,13 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     if (error instanceof InviteError) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    }
+    if (error instanceof FirebaseAdminConfigError || isFirebaseCredentialError(error)) {
+      console.error('Invitation service credentials unavailable:', error instanceof Error ? error.message : error);
+      return NextResponse.json(
+        { success: false, error: error instanceof FirebaseAdminConfigError ? error.message : FIREBASE_ADMIN_MISSING_MESSAGE },
+        { status: 503 },
+      );
     }
     console.error('Invitation service unavailable', (error as { code?: string })?.code);
     return NextResponse.json({ success: false, error: 'Invitation delivery is unavailable.' }, { status: 503 });

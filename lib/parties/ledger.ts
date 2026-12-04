@@ -2,7 +2,7 @@ import type { Party, Transaction } from '@/types';
 import type { TransactionReadScope } from '@/lib/transactions/access';
 
 type Side = 'sales' | 'purchases';
-type EntryType = 'sale_invoice' | 'purchase_invoice' | 'payment_in' | 'payment_out';
+type EntryType = 'sale_invoice' | 'purchase_invoice' | 'payment_in' | 'payment_out' | 'sales_credit_note' | 'purchase_debit_note';
 type LedgerRow = { id: string; type: EntryType; date: string; number: string; debit: number; credit: number; runningBalance: number };
 type Lot = { date: string; amount: number; side: Side };
 type BalanceParty = Pick<Party, 'id' | 'openingBalance' | 'currentBalance'>;
@@ -19,8 +19,12 @@ export function isPostedTransaction(row: Transaction) {
   return row.status !== 'draft' && row.status !== 'cancelled' && !isPurchaseDraft(row);
 }
 
-export function isEditablePurchaseBill(row: Pick<Transaction, 'type' | 'status' | 'amountPaid'>) {
-  return row.type === 'purchase_invoice' && (row.status === 'unpaid' || row.status === 'draft') && !(row.amountPaid > 0);
+export function hasReturns(row: Pick<Transaction, 'returnedUnits'>) {
+  return row.returnedUnits?.some(units => units > 0) ?? false;
+}
+
+export function isEditablePurchaseBill(row: Pick<Transaction, 'type' | 'status' | 'amountPaid' | 'returnedUnits'>) {
+  return row.type === 'purchase_invoice' && (row.status === 'unpaid' || row.status === 'draft') && !(row.amountPaid > 0) && !hasReturns(row);
 }
 
 export function moneyPaise(value: number | undefined) {
@@ -65,8 +69,19 @@ export function buildPartyLedger(party: BalanceParty, transactions: Transaction[
   const charges = new Map(partyEntries.filter(isCharge).map((row) => [row.id, row]));
   const rows: (Omit<LedgerRow, 'runningBalance'> & { isCharge: boolean })[] = [];
   const linked = new Map<string, number>();
+  const credits = new Map<string, number>();
 
   for (const row of partyEntries) {
+    if ((row.type === 'sales_credit_note' || row.type === 'purchase_debit_note') && isPostedTransaction(row)) {
+      const original = row.returnOfId && charges.get(row.returnOfId);
+      const sale = row.type === 'sales_credit_note';
+      if (!original || original.type !== (sale ? 'sale_invoice' : 'purchase_invoice') || !isPostedTransaction(original)) continue;
+      const amount = Math.max(0, moneyPaise(row.grandTotal));
+      credits.set(original.id, (credits.get(original.id) ?? 0) + amount);
+      rows.push({ id: row.id, number: row.number, date: row.date, type: row.type,
+        debit: sale ? 0 : amount, credit: sale ? amount : 0, isCharge: false });
+      continue;
+    }
     if ((row.type !== 'payment_in' && row.type !== 'payment_out') || !isPostedTransaction(row)) continue;
     const charge = row.linkedInvoiceId ? charges.get(row.linkedInvoiceId) : undefined;
     const matching = charge && paymentType(charge.type) === row.type ? charge : undefined;
@@ -92,8 +107,9 @@ export function buildPartyLedger(party: BalanceParty, transactions: Transaction[
     if (missing) rows.push({ id: 'legacy-receipt:' + charge.id, number: charge.number + ' · Recorded payment',
       date: charge.date, type: paymentType(charge.type), debit: sale ? 0 : missing,
       credit: sale ? missing : 0, isCharge: false });
-    if (amount > Math.max(actual, paid)) {
-      lots.push({ date: charge.date, amount: amount - Math.max(actual, paid), side: sale ? 'sales' : 'purchases' });
+    const outstanding = amount - Math.max(actual, paid) - (credits.get(charge.id) ?? 0);
+    if (outstanding > 0) {
+      lots.push({ date: charge.date, amount: outstanding, side: sale ? 'sales' : 'purchases' });
     }
   }
 
