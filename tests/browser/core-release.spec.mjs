@@ -209,6 +209,8 @@ test('owner and billing staff complete the core business journey', async ({ page
       await field(staff, 'items.0.rate').fill('100');
       await staff.getByRole('button', { name: 'Save Quotation' }).click();
       await expect(staff.getByRole('heading', { name: `Quotation ${number}` })).toBeVisible();
+      await expect(staff).toHaveURL(/\/sales\/quotations\/quote-[^/]+$/);
+      const quotationUrl = staff.url();
       await expect(staff.getByText('draft', { exact: true })).toBeVisible();
       await staff.getByRole('button', { name: 'Mark Accepted' }).click();
       await expect(staff.getByText('accepted', { exact: true })).toBeVisible();
@@ -227,6 +229,7 @@ test('owner and billing staff complete the core business journey', async ({ page
       await expect(staff.getByText('converted', { exact: true })).toBeVisible();
       await staff.getByRole('link', { name: 'View Invoice' }).click();
       await staff.getByRole('link', { name: 'View source quotation' }).click();
+      await expect(staff).toHaveURL(quotationUrl);
       await staff.reload();
       await expect(staff.getByText('converted', { exact: true })).toBeVisible();
       await staff.getByRole('link', { name: 'Back to Quotations' }).click();
