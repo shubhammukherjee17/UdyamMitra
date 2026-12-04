@@ -6,7 +6,7 @@ export type ClinicRole = 'Owner/Admin' | 'Receptionist' | 'Doctor' | 'Accountant
 export interface EmergencyContact {
   name: string;
   relationship: string;
-  phone: string;
+  phone: string; 
 }
 
 export interface Patient {
