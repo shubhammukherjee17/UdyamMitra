@@ -14,6 +14,7 @@ import { isInventoryLossCategory, type RecordExpense } from '@/lib/expenses/requ
 import { workspaceRevision } from '@/lib/workspace/revision';
 import { moneyPaise } from '@/lib/parties/ledger';
 import { ExpenseReceiptActions } from '@/components/expenses/ExpenseReceiptActions';
+import { approvalsFetch, requestedApproval } from '@/lib/approvals/client';
 
 type ExpenseFormData = {
   amount: number;
@@ -74,7 +75,7 @@ export default function ExpensesPage() {
     }
   }, [watchIsInventoryLoss, watchLostItemId, watchLostQuantity, items, setValue]);
 
-  const onSubmit = async (data: ExpenseFormData) => {
+  const onSubmit = async (data: ExpenseFormData, event?: React.BaseSyntheticEvent) => {
     if (!canEdit || submitting.current) return;
     submitting.current = true;
     const isCurrent = workspaceRevision.capture();
@@ -89,10 +90,15 @@ export default function ExpensesPage() {
         ? { loss: { itemId: data.lostItemId, godownId: data.lostGodownId, quantity: data.lostQuantity } }
         : { amount: data.amount, paymentMethod: data.paymentMethod };
       requestId.current ??= crypto.randomUUID();
-      const saved = await addExpense({ categoryId, date: data.date, notes: data.notes, ...details }, requestId.current);
+      const input = { categoryId, date: data.date, notes: data.notes, ...details };
+      const requesting = requestedApproval(event);
+      if (requesting && !businessId) throw new Error('Choose a workspace before requesting approval.');
+      const saved = requesting && businessId
+        ? await approvalsFetch({ action: 'submit', kind: 'expenses', input: { ...input, action: 'record', businessId, requestId: requestId.current } })
+        : await addExpense(input, requestId.current);
       if (!saved || !isCurrent()) return;
       requestId.current = null;
-      addNotification('Expense added successfully', 'success');
+      addNotification(requesting ? 'Expense sent for approval.' : 'Expense added successfully', 'success');
       reset();
       setIsSlideOverOpen(false);
     } catch (error) {
@@ -129,6 +135,7 @@ export default function ExpensesPage() {
           <p className="text-sm font-medium text-zinc-400 mt-1">Track business expenses for Profit & Loss calculation.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <Link href="/approvals" className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Approvals</Link>
           <Link href="/expenses/recurring" className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Recurring Expenses</Link>
           {canEdit && expenses.length > 0 && (canEditInventory || !expenses.some(row => row.isInventoryLoss)) && (
             <button
@@ -373,7 +380,7 @@ export default function ExpensesPage() {
                 </form>
               </div>
 
-              <div className="p-6 border-t border-white/10 bg-[#0a0a0a]">
+              <div className="space-y-2 p-6 border-t border-white/10 bg-[#0a0a0a]">
                 <button
                   type="submit"
                   form="expense-form"
@@ -382,6 +389,10 @@ export default function ExpensesPage() {
                 >
                   <Save className="h-4 w-4" />
                   {isSubmitting ? 'Saving...' : 'Save Expense'}
+                </button>
+                <button type="submit" form="expense-form" value="request-approval" disabled={isSubmitting}
+                  className="w-full rounded-xl border border-zinc-700 py-3 text-sm font-semibold text-white disabled:opacity-50">
+                  Request approval
                 </button>
               </div>
             </div>

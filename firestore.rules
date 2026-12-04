@@ -432,6 +432,17 @@ service cloud.firestore {
         allow read: if hasPermission(businessId, 'expenses', 'view');
       }
 
+      // Approval payloads, policies and audit events are accessed only through the authorized server.
+      match /business_approvals/{approvalId} {
+        allow read, write: if false;
+      }
+      match /business_audit/{eventId} {
+        allow read, write: if false;
+      }
+      match /_businessPolicies/{policyId} {
+        allow read, write: if false;
+      }
+
       // Schedule templates contain ledger data. Only the server may post and advance occurrences.
       match /recurring_schedules/{scheduleId} {
         allow read: if (resource.data.kind == 'sales' && hasPermission(businessId, 'sales', 'view')) ||

@@ -19,6 +19,7 @@ import { format } from 'date-fns';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { orderProgress, partialOrderDiscount, remainingOrderLines } from '@/lib/purchases/orderProgress';
+import { approvalsFetch, requestedApproval } from '@/lib/approvals/client';
 
 type InvoiceFormData = {
   partyId: string;
@@ -173,7 +174,7 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
     }
   };
 
-  const onSubmit = async (data: InvoiceFormData) => {
+  const onSubmit = async (data: InvoiceFormData, event?: React.BaseSyntheticEvent) => {
     if (submitting.current || isScanning) return;
     const lines = data.items.map((line, index) => ({ ...line, orderLineIndex: fields[index]?.orderLineIndex }))
       .filter(line => !receiving || (line.quantity !== 0 && !Number.isNaN(line.quantity)));
@@ -203,6 +204,15 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
           itemId, name, quantity, rate, discount, taxRate, orderLineIndex,
         })),
       };
+      if (requestedApproval(event)) {
+        if (!businessId) throw new Error('Choose a workspace before requesting approval.');
+        await approvalsFetch({ action: 'submit', kind: 'purchases', input: { ...input, businessId } });
+        if (!isCurrent()) return;
+        requestId.current = null;
+        addNotification('Purchase bill sent for approval.', 'success');
+        router.push('/approvals');
+        return;
+      }
       const saved = await savePurchaseBill(input);
       if (!saved || !isCurrent()) return;
       requestId.current = null;
@@ -536,6 +546,10 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
               >
                 <Save className="h-4 w-4" />
                 {isSubmitting ? 'Saving...' : (editId ? 'Update Bill' : 'Save Purchase Bill')}
+              </button>
+              <button type="submit" value="request-approval" disabled={isSubmitting || isScanning}
+                className="rounded-xl border border-zinc-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50">
+                Request approval
               </button>
             </div>
           </div>

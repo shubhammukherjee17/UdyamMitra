@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
 import { invoiceLine, invoicePayment, invoiceTotals, quantityUnits } from '@/lib/sales/invoice';
 import { invoicePaymentEntry } from '@/lib/sales/payment';
@@ -8,10 +8,12 @@ import { planInventoryOperation } from '@/lib/inventory/stock';
 import type { PurchaseRequest } from '@/lib/purchases/bill';
 import { isEditablePurchaseBill, isPostedTransaction, isPurchaseDraft } from '@/lib/parties/ledger';
 import { planOrderReceipt, readOrderConversion, recordOrderReceipt, requireOrderQuantities, requireUniqueOrderBillNumber } from '@/lib/purchases/orderConversion';
+import { requireDirectPosting, writeBusinessAudit } from '@/lib/approvals/audit';
 
 type Bill = Omit<Transaction, 'id'> & { stockPosting?: Record<string, number> };
 
-export async function savePurchaseBill(db: Firestore, uid: string, input: PurchaseRequest): Promise<{
+export async function savePurchaseBill(db: Firestore, uid: string, input: PurchaseRequest,
+  approval?: { tx: FirestoreTransaction; actor: string }): Promise<{
   invoice: Transaction; payment?: Transaction; order?: Transaction; alreadyBilled?: boolean;
 }> {
   const business = db.collection('businesses').doc(input.businessId);
@@ -30,7 +32,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
     throw new SaleError(400, (error as Error).message);
   }
 
-  return db.runTransaction(async (tx) => {
+  const write = async (tx: FirestoreTransaction) => {
     await requireLedgerEdit(tx, business, uid, 'purchases');
     const requestSnapshot = await tx.get(receipt);
     let billRef = records.doc(input.billId ?? input.requestId);
@@ -49,6 +51,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
       return { invoice: { ...prior, id: billRef.id }, ...(paid ? { payment: { ...paid, id: paymentRef.id } as Transaction } : {}),
         ...(order ? { order } : {}) };
     }
+    if (!approval) await requireDirectPosting(tx, business, uid, input.requestId);
     if (input.billId) {
       if (prior?.type !== 'purchase_invoice') throw new SaleError(404, 'Purchase bill not found.');
       if (!isEditablePurchaseBill(prior)) {
@@ -154,13 +157,16 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
       ...(!legacyPosted ? { stockPosting: Object.fromEntries(posting) } : {}),
     };
     const initial = payment.amountPaid > 0 ? invoicePaymentEntry(
-      bill, billRef.id, paymentRef.id, payment.amountPaid, prior && !isPurchaseDraft(prior) ? now : billDate, 'at_invoice', uid,
+      bill, billRef.id, paymentRef.id, payment.amountPaid, prior && !isPurchaseDraft(prior) ? now : billDate, 'at_invoice', approval?.actor ?? uid,
     ) : null;
     tx.set(billRef, bill);
     if (initial) tx.create(paymentRef, initial);
     tx.create(receipt, { signature, billId: billRef.id, hasPayment: Boolean(initial), date: now });
     const order = conversion && receiptQuantities ? recordOrderReceipt(tx, conversion, billRef.id, receiptQuantities, now) : undefined;
+    writeBusinessAudit(tx, business, { actor: approval?.actor ?? uid, action: input.billId ? 'Updated purchase bill' : 'Posted purchase bill',
+      reference: billRef.id, outcome: 'accepted', detail: bill.number ?? '' });
     return { invoice: { ...bill, id: billRef.id }, ...(initial ? { payment: { ...initial, id: paymentRef.id } } : {}),
       ...(order ? { order } : {}) };
-  });
+  };
+  return approval ? write(approval.tx) : db.runTransaction(write);
 }

@@ -105,6 +105,7 @@ export default function PurchasesPage() {
       {/* Filters and Count */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 py-2">
         <div className="flex items-center gap-3">
+          <Link href="/approvals" className="rounded-xl border border-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/5">Approvals</Link>
           <button className="flex items-center gap-2 px-4 py-2 bg-[#0A0A0A] border border-white/[0.04] rounded-xl text-[11px] font-semibold tracking-wide text-zinc-400 hover:text-white transition-colors uppercase shadow-sm">
             <Calendar className="h-4 w-4 text-zinc-500" />
             Filter by Date

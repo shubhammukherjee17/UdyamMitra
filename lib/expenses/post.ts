@@ -6,6 +6,7 @@ import { moneyPaise } from '@/lib/parties/ledger';
 import { quantityUnits } from '@/lib/sales/invoice';
 import { requireLedgerEdit, SaleError } from '@/lib/sales/server';
 import { isInventoryLossCategory, type ExpenseRequest } from '@/lib/expenses/request';
+import { requireDirectPosting, writeBusinessAudit } from '@/lib/approvals/audit';
 
 type Movement = { itemId: string; godownId: string | null; quantity: number; type: 'add' | 'reduce'; expenseId: string };
 
@@ -35,7 +36,7 @@ async function readLocations(tx: Transaction, business: DocumentReference, locat
 }
 
 async function recordExpense(db: Firestore, business: DocumentReference, uid: string, input: Extract<ExpenseRequest, { action: 'record' }>,
-  recurrence?: { tx: Transaction; scheduleId: string }) {
+  operation?: { tx: Transaction; scheduleId?: string; approvedBy?: string }) {
   const { requestId, loss } = input;
   const ref = business.collection('expenses').doc(requestId);
   const receipt = business.collection('_expenseRequests').doc(requestId);
@@ -51,6 +52,7 @@ async function recordExpense(db: Firestore, business: DocumentReference, uid: st
       return { expense: { ...stored.data(), id: ref.id } as Expense };
     }
     if (stored.exists) throw new SaleError(409, 'This expense request was already used.');
+    if (!operation) await requireDirectPosting(tx, business, uid, requestId);
 
     const category = (await tx.get(business.collection('expenseCategories').doc(input.categoryId))).data();
     if (typeof category?.name !== 'string' || isInventoryLossCategory(category.name) !== Boolean(loss)) {
@@ -88,12 +90,14 @@ async function recordExpense(db: Firestore, business: DocumentReference, uid: st
       if (input.amount === undefined || !input.paymentMethod) throw new SaleError(400, 'Enter an amount and payment method.');
       details = { amount: input.amount, paymentMethod: input.paymentMethod };
     }
-    const saved = { ...expense, ...details, ...(recurrence ? { recurringScheduleId: recurrence.scheduleId, recurringPeriod: input.date } : {}) };
+    const saved = { ...expense, ...details, ...(operation?.scheduleId ? { recurringScheduleId: operation.scheduleId, recurringPeriod: input.date } : {}) };
     tx.create(ref, saved);
     tx.create(receipt, { signature });
+    writeBusinessAudit(tx, business, { actor: operation?.approvedBy ?? uid, action: 'Recorded expense',
+      reference: ref.id, outcome: 'accepted', detail: category.name });
     return { expense: { ...saved, id: ref.id } };
   };
-  return recurrence ? write(recurrence.tx) : db.runTransaction(write);
+  return operation ? write(operation.tx) : db.runTransaction(write);
 }
 
 async function removeExpenses(db: Firestore, business: DocumentReference, uid: string, expenseIds: string[]) {
@@ -126,7 +130,7 @@ async function removeExpenses(db: Firestore, business: DocumentReference, uid: s
       return { ...original, type: 'add' as const };
     });
     const itemIds = [...new Set(restorations.map(move => move.itemId))];
-    if (stored.length + restorations.length + itemIds.length > 500) {
+    if (stored.length + restorations.length + itemIds.length + Number(stored.length > 0) > 500) {
       throw new SaleError(400, 'Too many expenses to remove in one transaction. Remove a smaller group or individual expenses.');
     }
     const itemDocs = itemIds.length ? await tx.getAll(...itemIds.map(id => business.collection('items').doc(id))) : [];
@@ -142,6 +146,8 @@ async function removeExpenses(db: Firestore, business: DocumentReference, uid: s
     }
     for (const item of items.values()) writeStock(tx, business, item);
     for (const doc of stored) tx.delete(doc.ref);
+    if (stored.length) writeBusinessAudit(tx, business, { actor: uid, action: 'Removed expenses',
+      reference: stored.length === 1 ? stored[0].id : '', outcome: 'accepted', detail: `${stored.length} removed` });
     return { removedIds: ids };
   });
 }
@@ -155,4 +161,8 @@ export function postExpense(db: Firestore, uid: string, input: ExpenseRequest) {
 
 export function recordScheduledExpense(db: Firestore, uid: string, input: Extract<ExpenseRequest, { action: 'record' }>, tx: Transaction, scheduleId: string) {
   return recordExpense(db, db.collection('businesses').doc(input.businessId), uid, input, { tx, scheduleId });
+}
+
+export function recordApprovedExpense(db: Firestore, uid: string, input: Extract<ExpenseRequest, { action: 'record' }>, tx: Transaction, approvedBy: string) {
+  return recordExpense(db, db.collection('businesses').doc(input.businessId), uid, input, { tx, approvedBy });
 }

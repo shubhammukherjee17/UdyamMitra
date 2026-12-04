@@ -333,6 +333,13 @@ Before hosted verification, provision a private Firebase Storage bucket, configu
 3. Test a January 31 monthly schedule through February and March, a weekly schedule across a daylight-saving transition, and a due time immediately before and after local midnight. Verify a failed stock check leaves the same period due for retry and cancellation preserves earlier records.
 4. For hosted verification, publish the [Firestore rules](firestore.rules) and the ascending collection-group index on `recurring_schedules.nextRunAt`. Configure a Production-only `CRON_SECRET`, then deploy [the Vercel cron job](vercel.json). The daily job checks which periods are due in each schedule's own time zone. Confirm the endpoint denies unauthenticated requests.
 
+## Approvals and business audit history
+
+1. As the workspace owner, open **Approvals** from Purchases or Expenses and enable **Require owner approval**. As staff with edit access, fill out a purchase bill. Try **Save Purchase Bill**, then choose **Request approval**. Repeat for a new expense. Verify the pending requests are visible to the requester and that neither record appears in the ledger yet.
+2. As owner, approve the bill and reject the expense with a reason. Verify the bill and its stock movement after reload and confirm the rejected expense is absent. As the requester, verify both outcomes and the rejection reason. Review controls and audit history should be absent for staff.
+3. Open **Business audit history** as owner. Confirm the accepted decision, rejected decision, and denied direct posting each show an actor, action, and timestamp. The Auth tests also cover concurrent decisions, permissions revoked before posting, cross-workspace access, and retry recovery.
+4. For hosted verification, publish the [Firestore rules](firestore.rules) and [approval composite index](firestore.indexes.json), then deploy the app and repeat the flow in a test workspace. The optional policy only applies to manual posting of purchase bills and expenses. Recurring expenses continue to use their schedule permissions.
+
 ## Contact and item imports
 
 1. Export a customer and vendor to CSV, Excel, and vCard. Import them in a separate test workspace and check names, roles, phones, emails, and addresses. Spreadsheet files also preserve opening balances, credit limits, and payment terms. vCard displays balance notes as contact information and starts the imported ledger at zero.

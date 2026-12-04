@@ -451,6 +451,69 @@ test('owner and billing staff complete the core business journey', async ({ page
       await owner.goto('/inventory');
       await expect(stockCell(owner, 6)).toBeVisible();
     });
+
+    await test.step('Staff submits a bill and expense and the owner reviews them with a persistent audit history', async () => {
+      const app = initializeApp({ projectId: 'demo-udyammitra-release' }, 'core-release-approval-fixture');
+      try {
+        const { uid } = await getAuth(app).getUserByEmail(staffEmail);
+        const db = getFirestore(app);
+        const business = (await db.collection('users').doc(uid).get()).get('currentBusinessId');
+        await db.collection('businesses').doc(business).collection('members').doc(uid).update({
+          'permissions.purchases': 'edit', 'permissions.expenses': 'edit',
+        });
+      } finally {
+        await deleteApp(app);
+      }
+      await owner.goto('/purchases');
+      await owner.getByRole('link', { name: 'Approvals' }).click();
+      await owner.getByRole('button', { name: 'Require owner approval', exact: true }).click();
+      await expect(owner.getByText('Posting policy saved.', { exact: true })).toBeVisible();
+
+      await staff.goto('/purchases/new');
+      await field(staff, 'partyId').selectOption({ label: supplier });
+      await field(staff, 'number').fill('RELEASE-APPROVAL-01');
+      await field(staff, 'items.0.itemId').selectOption({ label: item });
+      await staff.getByRole('button', { name: 'Save Purchase Bill', exact: true }).click();
+      await expect(staff.getByRole('alert').filter({ hasText: 'Owner approval is required.' })).toBeVisible();
+      await staff.getByRole('button', { name: 'Request approval', exact: true }).click();
+      await expect(staff).toHaveURL(/\/approvals$/);
+      const staffBill = staff.getByRole('article', { name: 'Purchase bill RELEASE-APPROVAL-01' });
+      await expect(staffBill.getByText('pending', { exact: true })).toBeVisible();
+      await expect(staffBill.getByRole('button', { name: 'Approve and post' })).toHaveCount(0);
+
+      await staff.goto('/expenses');
+      await staff.getByRole('button', { name: 'Add Expense', exact: true }).click();
+      await field(staff, 'categoryId').selectOption({ label: 'Reconciliation bank expense' });
+      await field(staff, 'amount').fill('42.50');
+      await field(staff, 'notes').fill('Duplicate staff expense');
+      await staff.getByRole('button', { name: 'Request approval', exact: true }).click();
+      await expect(staff.getByRole('button', { name: 'Save Expense' })).toHaveCount(0);
+
+      await owner.getByRole('button', { name: 'Refresh' }).click();
+      const ownerBill = owner.getByRole('article', { name: 'Purchase bill RELEASE-APPROVAL-01' });
+      await ownerBill.getByRole('button', { name: 'Approve and post' }).click();
+      await expect(ownerBill.getByRole('link', { name: 'View posted bill' })).toBeVisible();
+      const ownerExpense = owner.getByRole('article', { name: 'Reconciliation bank expense' });
+      await ownerExpense.getByLabel('Decision note (required to reject)').fill('Previously submitted');
+      await ownerExpense.getByRole('button', { name: 'Reject', exact: true }).click();
+      await expect(ownerExpense.getByText('rejected', { exact: true })).toBeVisible();
+
+      await owner.reload();
+      await owner.getByRole('button', { name: 'Business audit history' }).click();
+      const denied = owner.getByRole('article').filter({ hasText: 'Owner approval is required.' });
+      await expect(denied.getByText('denied', { exact: true })).toBeVisible();
+      await expect(denied.locator('time')).toHaveAttribute('datetime', /T/);
+      await expect(owner.getByRole('heading', { name: 'Approved request', exact: true })).toBeVisible();
+      await expect(owner.getByRole('heading', { name: 'Rejected request', exact: true })).toBeVisible();
+      await staff.goto('/approvals');
+      await expect(staffBill.getByText('approved', { exact: true })).toBeVisible();
+      await expect(staff.getByText('Previously submitted', { exact: true })).toBeVisible();
+      await expect(staff.getByRole('button', { name: 'Business audit history' })).toHaveCount(0);
+      await owner.goto('/expenses');
+      await expect(row(owner, 'Duplicate staff expense')).toHaveCount(0);
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 7)).toBeVisible();
+    });
   } finally {
     await staffContext.close();
   }

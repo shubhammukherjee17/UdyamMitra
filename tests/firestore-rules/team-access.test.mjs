@@ -68,6 +68,22 @@ test('Synthetic business and clinic fixtures load with isolated access', async (
   await assertFails(getUnauthDb().doc(patientPath).get());
 });
 
+test('approval requests, policy and business audit history cannot be read or changed directly', async () => {
+  const paths = ['business_approvals/sample', 'business_audit/sample', '_businessPolicies/approvals']
+    .map(path => `businesses/biz_main/${path}`);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    for (const path of paths) await context.firestore().doc(path).set({ status: 'pending' });
+  });
+  for (const db of [getOwnerDb(), getManagerDb(), getUnauthDb()]) {
+    for (const path of paths) {
+      await assertFails(db.doc(path).get());
+      await assertFails(db.doc(path).update({ status: 'approved' }));
+      await assertFails(db.doc(path).delete());
+      await assertFails(db.doc(`${path}-forged`).set({ status: 'approved' }));
+    }
+  }
+});
+
 test('recurring schedule templates are module-scoped and only the server advances them', async () => {
   const path = 'businesses/biz_main/recurring_schedules';
   const sales = testEnv.authenticatedContext('sales_user').firestore();
