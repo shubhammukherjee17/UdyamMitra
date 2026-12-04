@@ -6,6 +6,7 @@ export interface Business {
   id: string; // Document ID
   ownerId: string; // Auth User ID who created it
   name: string;
+  tagline?: string;
   industry?: string;
   gstin: string;
   address: string;
@@ -103,6 +104,7 @@ export interface TransactionItem {
   totalAmount: number;
   purchasePrice?: number; // Snapshot of cost at time of sale
   returnedCost?: number;
+  orderLineIndex?: number;
 }
 
 export interface Transaction {
@@ -124,6 +126,7 @@ export interface Transaction {
   status: 'paid' | 'unpaid' | 'partially_paid' | 'draft' | 'sent' | 'partially_billed' | 'fully_billed' | 'cancelled' | 'posted';
   bankAccountId?: string | null;
   linkedPurchaseBillId?: string | null;
+  orderReceivedUnits?: number[];
   linkedInvoiceId?: string | null;
   quotationStatus?: 'draft' | 'accepted' | 'converted';
   convertedInvoiceId?: string;
@@ -132,6 +135,8 @@ export interface Transaction {
   returnReason?: string;
   returnedUnits?: number[];
   returnedTotal?: number;
+  recurringScheduleId?: string;
+  recurringPeriod?: string;
   paymentSource?: 'at_invoice' | 'collection';
   recordedBy?: string;
   lastModifiedAt?: string; // ISO String
@@ -165,6 +170,9 @@ export interface Expense {
   lostItemName?: string;
   lostQuantity?: number;
   lostGodownId?: string | null;
+  receiptAttachment?: import('@/lib/expenses/receipt').ExpenseReceipt;
+  recurringScheduleId?: string;
+  recurringPeriod?: string;
 }
 
 export type ReportCell = string | number | null;

@@ -146,6 +146,7 @@ export default function SettingsPage() {
     try {
       await updateDocument('businesses', currentBusiness.id, {
         name: business.name || '',
+        tagline: business.tagline || '',
         industry: business.industry || 'other',
         gstin: business.gstin || '',
         address: business.address || '',
@@ -389,6 +390,16 @@ export default function SettingsPage() {
                   placeholder="My Business"
                   className="w-full px-3.5 py-2.5 bg-[#0D0F0D] border border-white/[0.08] rounded-xl focus:outline-none focus:border-[#54D68C] text-white text-xs font-medium placeholder:text-[#555] transition-all"
                   required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono text-[#9A9C97] uppercase">Business Tagline (Shown on Invoices)</label>
+                <input
+                  value={business?.tagline || ''}
+                  onChange={(e) => setBusiness((prev) => ({ ...(prev || {}), tagline: e.target.value } as Business))}
+                  placeholder="e.g. Quality Solutions Since 2020"
+                  className="w-full px-3.5 py-2.5 bg-[#0D0F0D] border border-white/[0.08] rounded-xl focus:outline-none focus:border-[#54D68C] text-white text-xs font-medium placeholder:text-[#555] transition-all"
                 />
               </div>
 

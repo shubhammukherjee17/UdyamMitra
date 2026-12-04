@@ -1,6 +1,10 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // Expense receipts are served by the authenticated app API, outside the shared assets prefix.
+    match /expense-receipts/{allPaths=**} {
+      allow read, write: if false;
+    }
     
     function isAuthenticated() {
       return request.auth != null;

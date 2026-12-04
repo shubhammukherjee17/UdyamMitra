@@ -244,6 +244,10 @@ NVIDIA_API_KEY="nvapi-your_nvidia_nim_api_key"
 
 Team invitation delivery and the cloud AI routes use Firebase Admin on the server. Use Application Default Credentials where available, or set `FIREBASE_ADMIN_SERVICE_ACCOUNT` to a service-account JSON value in the server environment. Use the same Firebase project as the client. [Firebase Admin setup](https://firebase.google.com/docs/admin/setup)
 
+Expense receipts use a private Cloud Storage bucket. Set `FIREBASE_STORAGE_BUCKET` on the server to the provisioned bucket name, or use the provisioned `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` value. The server credential needs permission to create, read, and delete objects in that bucket. Deploy [Storage rules](storage.rules) with the app. [Cloud Storage setup](https://firebase.google.com/docs/storage/web/start)
+
+Recurring schedules can run manually from Sales and Expenses. The daily Vercel job in [vercel.json](vercel.json) also checks due periods. Set a random Production-only `CRON_SECRET` of at least 16 characters and deploy the updated [Firestore rules](firestore.rules) and [indexes](firestore.indexes.json) before enabling the hosted job. [Vercel cron configuration](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs)
+
 For invitations, set `APP_URL` to the canonical HTTPS app origin and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, and `SMTP_PASS` for automated delivery. Owners with verified email can send automatically. The Team page offers a Gmail draft when SMTP is unavailable.
 
 Cloud AI uses the signed-in user's permissions for the selected workspace. Chat, tax, transaction extraction, and financial insights require AI Tools access. Purchase receipt scanning requires Purchases edit access. Inventory scanning requires Inventory edit access. The chat widget still answers supported ledger questions locally.

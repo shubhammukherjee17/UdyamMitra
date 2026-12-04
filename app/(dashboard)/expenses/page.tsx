@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { useExpenseStore } from '@/store/useExpenseStore';
 import NumberFlow from '@number-flow/react';
 import { Plus, Search, IndianRupee, Trash2, X, Save } from 'lucide-react';
@@ -12,6 +13,7 @@ import { usePermission } from '@/hooks/useAuth';
 import { isInventoryLossCategory, type RecordExpense } from '@/lib/expenses/request';
 import { workspaceRevision } from '@/lib/workspace/revision';
 import { moneyPaise } from '@/lib/parties/ledger';
+import { ExpenseReceiptActions } from '@/components/expenses/ExpenseReceiptActions';
 
 type ExpenseFormData = {
   amount: number;
@@ -27,7 +29,7 @@ type ExpenseFormData = {
 
 export default function ExpensesPage() {
   const addNotification = useNotificationStore((state) => state.addNotification);
-  const { expenses, categories, isLoading, fetchData, addExpense, removeExpenses } = useExpenseStore();
+  const { expenses, categories, businessId, isLoading, fetchData, addExpense, removeExpenses } = useExpenseStore();
   const { items, godowns } = useMasterDataStore();
   const canEdit = usePermission('expenses', 'edit');
   const canEditInventory = usePermission('inventory', 'edit');
@@ -126,7 +128,8 @@ export default function ExpensesPage() {
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Expenses</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Track business expenses for Profit & Loss calculation.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link href="/expenses/recurring" className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Recurring Expenses</Link>
           {canEdit && expenses.length > 0 && (canEditInventory || !expenses.some(row => row.isInventoryLoss)) && (
             <button
               onClick={() => handleRemove(expenses.map(row => row.id), true)}
@@ -179,7 +182,7 @@ export default function ExpensesPage() {
         </div>
 
         {/* Content */}
-        {isLoading ? (
+        {isLoading && !expenses.length ? (
           <div className="p-8 text-center text-zinc-500 font-medium">Loading expenses...</div>
         ) : filteredExpenses.length === 0 ? (
           <div className="p-16 text-center text-zinc-500">
@@ -197,6 +200,7 @@ export default function ExpensesPage() {
                   <th className="px-6 py-4">Category</th>
                   <th className="px-6 py-4">Payment Method</th>
                   <th className="px-6 py-4">Notes</th>
+                  <th scope="col" className="px-6 py-4">Receipt</th>
                   <th className="px-6 py-4 text-right">Amount</th>
                   <th className="px-6 py-4 text-right">Actions</th>
                 </tr>
@@ -220,6 +224,9 @@ export default function ExpensesPage() {
                     </td>
                     <td className="px-6 py-4 text-zinc-400 text-sm max-w-xs truncate">
                       {expense.isInventoryLoss ? `Lost: ${expense.lostQuantity} × ${expense.lostItemName}${expense.lostGodownId === null ? ' (Global pool)' : expense.lostGodownId ? ` (${godowns.find(row => row.id === expense.lostGodownId)?.name ?? 'Godown'})` : ''}` : (expense.notes || '-')}
+                    </td>
+                    <td className="px-6 py-4">
+                      {businessId && <ExpenseReceiptActions expense={expense} businessId={businessId} canEdit={canEdit} refresh={fetchData} />}
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="text-white font-semibold text-sm">₹{expense.amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</div>

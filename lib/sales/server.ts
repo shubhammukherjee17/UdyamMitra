@@ -33,14 +33,20 @@ export async function requireSalesEdit(tx: Transaction, business: DocumentRefere
   return requireLedgerEdit(tx, business, uid, 'sales');
 }
 
-export async function requireLedgerEdit(tx: Transaction, business: DocumentReference, uid: string, module: 'sales' | 'purchases' | 'expenses' | 'inventory') {
-  const denied = () => new SaleError(403, `${module[0].toUpperCase()}${module.slice(1)} edit access is required.`);
+export function requireLedgerEdit(tx: Transaction, business: DocumentReference, uid: string, module: 'sales' | 'purchases' | 'expenses' | 'inventory' | 'banking') {
+  return requireLedgerAccess(tx, business, uid, module, 'edit');
+}
+
+export async function requireLedgerAccess(
+  tx: Transaction, business: DocumentReference, uid: string, module: 'sales' | 'purchases' | 'expenses' | 'inventory' | 'banking', level: 'edit' | 'view',
+) {
+  const denied = () => new SaleError(403, `${module[0].toUpperCase()}${module.slice(1)} ${level} access is required.`);
   const workspace = await tx.get(business);
   if (!workspace.exists) throw denied();
   if (workspace.get('ownerId') === uid) return;
   const member = (await tx.get(business.collection('members').doc(uid))).data();
   if (!member || (member.status !== undefined && member.status !== 'active') ||
-    !hasPermissionLevel(member.permissions, null, module, 'edit')) {
+    !hasPermissionLevel(member.permissions, null, module, level)) {
     throw denied();
   }
 }

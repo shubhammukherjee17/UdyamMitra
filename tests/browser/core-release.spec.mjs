@@ -18,7 +18,10 @@ const authCodes = 'http://127.0.0.1:9099/emulator/v1/projects/demo-udyammitra-re
 
 const field = (page, name) => page.locator(`[name="${name}"]`);
 const row = (page, text) => page.getByRole('row').filter({ hasText: text });
-const stockCell = (page, quantity) => row(page, item).getByRole('cell', { name: `${quantity} PCS`, exact: true });
+const stockCell = (page, quantity) => {
+  const stock = String(quantity).replace('.', '\\s*\\.\\s*');
+  return row(page, item).getByRole('cell', { name: new RegExp(`^${stock} PCS$`) });
+};
 
 async function addParty(page, name, type) {
   await page.goto('/parties/new');
@@ -270,6 +273,183 @@ test('owner and billing staff complete the core business journey', async ({ page
       await owner.getByRole('button', { name: 'Day Book', exact: true }).click();
       await expect(owner.getByRole('cell', { name: 'sales credit note', exact: true })).toHaveCount(2);
       await expect(owner.getByRole('cell', { name: 'purchase debit note', exact: true })).toHaveCount(2);
+    });
+    await test.step('Owner receives one purchase order across two bills and verifies the outstanding quantities', async () => {
+      const orderNumber = 'RELEASE-PO-01';
+      await owner.goto('/purchases/orders/new');
+      await field(owner, 'partyId').selectOption({ label: supplier });
+      await field(owner, 'number').fill(orderNumber);
+      await field(owner, 'items.0.itemId').selectOption({ label: item });
+      await field(owner, 'items.0.quantity').fill('4');
+      await field(owner, 'items.0.discount').fill('8');
+      await owner.getByRole('button', { name: 'Send PO' }).click();
+      await owner.getByRole('link', { name: `View order ${orderNumber}` }).click();
+      const orderHeading = owner.getByRole('heading', { name: `Purchase Order ${orderNumber}` });
+      await expect(orderHeading).toBeVisible();
+      const orderUrl = owner.url();
+      const quantity = owner.getByRole('spinbutton', { name: /Quantity received for Release Widget/ });
+      const poLine = owner.getByRole('row').filter({ has: owner.getByRole('rowheader', { name: item }) });
+      const receive = owner.getByRole('link', { name: 'Receive Items' });
+
+      await receive.click();
+      await expect(quantity).toHaveValue('4');
+      await field(owner, 'number').fill('RELEASE-RECEIPT-1');
+      await quantity.fill('1.5');
+      await expect(field(owner, 'items.0.discount')).toHaveValue('3');
+      await owner.getByRole('button', { name: 'Save Purchase Bill' }).click();
+      await expect(owner.getByRole('heading', { name: 'RELEASE-RECEIPT-1' })).toBeVisible();
+      await owner.getByRole('link', { name: `Purchase order ${orderNumber}` }).click();
+      await expect(owner).toHaveURL(orderUrl);
+      await owner.reload();
+      await expect(poLine.getByRole('cell')).toHaveText(['4', '1.5', '2.5']);
+      await expect(owner.getByText('partially billed', { exact: true })).toBeVisible();
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 4.5)).toBeVisible();
+
+      await owner.goto(orderUrl);
+      await receive.click();
+      await expect(quantity).toHaveValue('2.5');
+      await expect(field(owner, 'items.0.discount')).toHaveValue('5');
+      await field(owner, 'number').fill('RELEASE-RECEIPT-2');
+      await owner.getByRole('button', { name: 'Save Purchase Bill' }).click();
+      await expect(owner.getByRole('heading', { name: 'RELEASE-RECEIPT-2' })).toBeVisible();
+      await owner.getByRole('link', { name: `Purchase order ${orderNumber}` }).click();
+      await expect(owner).toHaveURL(orderUrl);
+      await owner.reload();
+      await expect(poLine.getByRole('cell')).toHaveText(['4', '4', '0']);
+      await expect(owner.getByText('fully billed', { exact: true })).toBeVisible();
+      await expect(owner.getByRole('link', { name: 'RELEASE-RECEIPT-1' })).toBeVisible();
+      await expect(owner.getByRole('link', { name: 'RELEASE-RECEIPT-2' })).toBeVisible();
+      await expect(receive).toHaveCount(0);
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 7)).toBeVisible();
+    });
+
+    await test.step('Owner imports a statement twice and reconciles an exact receipt and a manually matched expense', async () => {
+      const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const app = initializeApp({ projectId: 'demo-udyammitra-release' }, 'reconcile-browser-fixture');
+      try {
+        const { uid } = await getAuth(app).getUserByEmail(ownerEmail);
+        const db = getFirestore(app);
+        const business = (await db.collection('users').doc(uid).get()).get('currentBusinessId');
+        expect(typeof business).toBe('string');
+        const root = db.collection('businesses').doc(business);
+        await root.collection('expenseCategories').doc('reconcile-browser-category').set({ name: 'Reconciliation bank expense', type: 'indirect' });
+        await root.collection('expenses').doc('reconcile-browser-fee').set({
+          date: '2026-12-01T00:00:00.000Z', amount: 12.5, paymentMethod: 'bank', categoryName: 'Reconciliation bank expense',
+          categoryId: 'reconcile-browser-category',
+        });
+      } finally {
+        await deleteApp(app);
+      }
+      await owner.goto('/banking/new');
+      await owner.getByLabel('Account name').fill('Release Bank');
+      await owner.getByLabel('Opening balance (₹)').fill('1000');
+      await owner.getByRole('button', { name: 'Save account' }).click();
+      await owner.getByRole('link', { name: 'Reconcile Release Bank' }).click();
+      const bankFile = [
+        'Date,Transaction ID,Description,Debit,Credit',
+        `${day},${invoiceNumber},Invoice collection,,236`,
+        `${day},BANK-FEE-1,Bank fee,12.50,`,
+        `${day},BANK-UNKNOWN-1,Unmatched debit,10,`,
+      ].join('\n');
+      const importCsv = async () => {
+        await owner.getByLabel('Statement CSV').setInputFiles({ name: 'statement.csv', mimeType: 'text/csv', buffer: Buffer.from(bankFile) });
+        await owner.getByLabel('Statement opening balance').fill('1000');
+        await owner.getByLabel('Statement closing balance').fill('1213.50');
+        await owner.getByRole('button', { name: 'Import Statement' }).click();
+      };
+      await importCsv();
+      await expect(owner.getByText('Bank statement imported.', { exact: true })).toBeVisible();
+      await importCsv();
+      await expect(owner.getByText('This statement was already imported.', { exact: true })).toBeVisible();
+      await expect(owner.getByText('0 matched · 3 unmatched', { exact: true })).toBeVisible();
+      await row(owner, invoiceNumber).getByRole('button', { name: 'Match Transaction' }).click();
+      await row(owner, invoiceNumber).getByRole('button', { name: /Confirm exact match/ }).click();
+      await expect(owner.getByText('1 matched · 2 unmatched', { exact: true })).toBeVisible();
+      const fee = row(owner, 'BANK-FEE-1');
+      await fee.getByRole('button', { name: 'Match Transaction' }).click();
+      const expense = fee.getByRole('option', { name: /Reconciliation bank expense/ });
+      await fee.getByLabel('Recorded movement').selectOption(await expense.getAttribute('value'));
+      await fee.getByRole('button', { name: 'Confirm manual match' }).click();
+      await expect(owner.getByText('2 matched · 1 unmatched', { exact: true })).toBeVisible();
+      await owner.reload();
+      await expect(owner.getByText('2 matched · 1 unmatched', { exact: true })).toBeVisible();
+      await expect(row(owner, 'BANK-UNKNOWN-1').getByText('Unmatched', { exact: true })).toBeVisible();
+      await expect(owner.getByText('₹1,223.50', { exact: true })).toBeVisible();
+      await expect(owner.getByText('Difference', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('-₹10.00');
+      const download = owner.waitForEvent('download');
+      await owner.getByRole('button', { name: 'Download CSV Report' }).click();
+      const csv = await readFile(await (await download).path(), 'utf8');
+      expect(csv).toContain('BANK-UNKNOWN-1');
+      expect(csv).toContain('Reconciled balance,1223.5');
+    });
+
+    await test.step('Owner attaches and downloads a private receipt after reload, then removes it', async () => {
+      await owner.goto('/expenses');
+      const expense = row(owner, 'Reconciliation bank expense');
+      const attach = expense.getByLabel('Attach receipt', { exact: true });
+      await attach.setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('Not a PDF') });
+      await expect(expense.getByRole('alert')).toContainText('Choose a valid PDF, JPEG, or PNG receipt.');
+      await expect(expense.getByRole('button', { name: 'Download receipt' })).toHaveCount(0);
+      const receipt = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
+      await attach.setInputFiles({ name: 'bank-fee-receipt.pdf', mimeType: 'application/pdf', buffer: receipt });
+      const downloadReceipt = expense.getByRole('button', { name: 'Download receipt', exact: true });
+      await expect(downloadReceipt).toBeVisible();
+      await owner.reload();
+      await expect(expense.getByText('bank-fee-receipt.pdf', { exact: true })).toBeVisible();
+      const downloadPromise = owner.waitForEvent('download');
+      await downloadReceipt.click();
+      const downloaded = await downloadPromise;
+      expect(downloaded.suggestedFilename()).toBe('bank-fee-receipt.pdf');
+      expect(await readFile(await downloaded.path())).toEqual(receipt);
+      owner.once('dialog', dialog => dialog.accept());
+      await expense.getByRole('button', { name: 'Remove receipt', exact: true }).click();
+      await expect(attach).toBeVisible();
+      await owner.reload();
+      await expect(attach).toBeVisible();
+      await expect(downloadReceipt).toHaveCount(0);
+    });
+
+    await test.step('Owner creates and runs recurring invoices and expenses once per period', async () => {
+      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const feedback = owner.getByRole('status').filter({ hasText: /Generated 1 record|No periods are due|Recurring schedule/ });
+      const create = async (label, templateType, optionLabel) => {
+        await owner.getByLabel('Schedule name').fill(label);
+        await owner.getByLabel(templateType).selectOption({ label: optionLabel });
+        await owner.getByLabel('Start date').fill(today);
+        await owner.getByRole('button', { name: 'Create Schedule' }).click();
+        const schedule = owner.getByRole('listitem').filter({ hasText: label });
+        await expect(schedule).toBeVisible();
+        return schedule;
+      };
+      await owner.goto('/sales');
+      await owner.getByRole('link', { name: 'Recurring Invoices' }).click();
+      const invoiceSchedule = await create('Recurring browser invoice', 'Invoice template', `${secondInvoiceNumber} · ${customer}`);
+      await invoiceSchedule.getByRole('button', { name: 'Run Due Now' }).click();
+      await expect(feedback).toHaveText('Generated 1 record.');
+      await expect(invoiceSchedule.getByRole('link', { name: /^R-/ })).toBeVisible();
+      await invoiceSchedule.getByRole('button', { name: 'Run Due Now' }).click();
+      await expect(feedback).toHaveText('No periods are due.');
+      await owner.reload();
+      await expect(invoiceSchedule.getByRole('link', { name: /^R-/ })).toHaveCount(1);
+      owner.once('dialog', dialog => dialog.accept());
+      await invoiceSchedule.getByRole('button', { name: 'Cancel Schedule' }).click();
+      await expect(invoiceSchedule.getByText(/^cancelled · monthly/)).toBeVisible();
+      await expect(invoiceSchedule.getByRole('button', { name: 'Run Due Now' })).toHaveCount(0);
+
+      await owner.goto('/expenses');
+      await owner.getByRole('link', { name: 'Recurring Expenses' }).click();
+      const expenseSchedule = await create('Recurring browser expense', 'Expense template', 'Reconciliation bank expense · 2026-12-01 · ₹12.5');
+      await expenseSchedule.getByRole('button', { name: 'Run Due Now' }).click();
+      await expect(feedback).toHaveText('Generated 1 record.');
+      await expect(expenseSchedule.getByText(`Last generated · ${today}`)).toBeVisible();
+      await expenseSchedule.getByRole('button', { name: 'Run Due Now' }).click();
+      await expect(feedback).toHaveText('No periods are due.');
+      await owner.getByRole('link', { name: 'Back to Expenses' }).click();
+      await expect(row(owner, 'Reconciliation bank expense')).toHaveCount(2);
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 6)).toBeVisible();
     });
   } finally {
     await staffContext.close();

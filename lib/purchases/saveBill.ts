@@ -7,7 +7,7 @@ import { requireLedgerEdit, SaleError } from '@/lib/sales/server';
 import { planInventoryOperation } from '@/lib/inventory/stock';
 import type { PurchaseRequest } from '@/lib/purchases/bill';
 import { isEditablePurchaseBill, isPostedTransaction, isPurchaseDraft } from '@/lib/parties/ledger';
-import { markOrderBilled, readOrderConversion, requireOrderQuantities } from '@/lib/purchases/orderConversion';
+import { planOrderReceipt, readOrderConversion, recordOrderReceipt, requireOrderQuantities, requireUniqueOrderBillNumber } from '@/lib/purchases/orderConversion';
 
 type Bill = Omit<Transaction, 'id'> & { stockPosting?: Record<string, number> };
 
@@ -44,8 +44,8 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
         throw new SaleError(409, 'This purchase request was already used.');
       }
       const paid = requestSnapshot.get('hasPayment') ? (await tx.get(paymentRef)).data() : undefined;
-      const conversion = input.orderId ? await readOrderConversion(tx, records, input.orderId) : null;
-      const order = conversion && conversion.bill?.id === billRef.id ? markOrderBilled(tx, conversion, billRef.id, now) : undefined;
+      const orderDoc = prior.linkedPurchaseBillId ? await tx.get(records.doc(prior.linkedPurchaseBillId)) : null;
+      const order = orderDoc?.get('type') === 'purchase_order' ? { ...orderDoc.data(), id: orderDoc.id } as Transaction : undefined;
       return { invoice: { ...prior, id: billRef.id }, ...(paid ? { payment: { ...paid, id: paymentRef.id } as Transaction } : {}),
         ...(order ? { order } : {}) };
     }
@@ -62,17 +62,30 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
 
     const orderId = prior?.linkedPurchaseBillId ?? input.orderId;
     const conversion = orderId && (!prior || isPurchaseDraft(prior)) ? await readOrderConversion(tx, records, orderId) : null;
-    if (conversion?.bill && isPostedTransaction(conversion.bill)) {
-      const order = markOrderBilled(tx, conversion, conversion.bill.id, now);
-      return { invoice: conversion.bill, order, alreadyBilled: true };
+    if (conversion?.complete && conversion.firstBill && isPostedTransaction(conversion.firstBill)) {
+      if (input.orderRevision !== undefined) throw new SaleError(409, 'The order is fully received. Open the order to view its bills.');
+      const order = conversion.order.orderReceivedUnits ? conversion.order
+        : recordOrderReceipt(tx, conversion, conversion.firstBill.id, conversion.received, now);
+      return { invoice: conversion.firstBill, order, alreadyBilled: true };
     }
-    if (conversion?.bill && !prior) {
-      billRef = records.doc(conversion.bill.id);
+    if (conversion?.legacyDraft && !prior) {
+      billRef = records.doc(conversion.legacyDraft.id);
       prior = (await tx.get(billRef)).data() as Bill;
     }
-    const quantitySource = conversion?.order ?? (orderId ? prior : undefined);
-    if (quantitySource) {
-      requireOrderQuantities(quantitySource, input);
+    if (input.orderRevision !== undefined && !conversion) {
+      throw new SaleError(400, 'An order revision is only used when receiving an order.');
+    }
+    const editingIndexedBill = prior?.items?.some(line => line.orderLineIndex !== undefined);
+    if (!conversion && (!orderId || !editingIndexedBill) && input.items.some(line => line.orderLineIndex !== undefined)) {
+      throw new SaleError(400, 'Order lines require a purchase order.');
+    }
+    const receiptQuantities = conversion ? planOrderReceipt(conversion, input, input.orderRevision) : undefined;
+    if (!conversion && orderId && prior) {
+      requireOrderQuantities(prior, input);
+      if (input.number.toUpperCase() !== prior.number?.trim().toUpperCase()) {
+        const linked = await tx.get(records.where('linkedPurchaseBillId', '==', orderId));
+        requireUniqueOrderBillNumber(linked.docs.map(doc => ({ ...doc.data(), id: doc.id } as Transaction)), input.number, billRef.id);
+      }
     }
 
     const vendor = input.partyId === 'walk-in' ? null
@@ -96,12 +109,13 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
     const itemIds = [...new Set([...units.keys(), ...Object.keys(prior?.stockPosting ?? {})])];
     const itemDocs = itemIds.length ? await tx.getAll(...itemIds.map((id) => business.collection('items').doc(id))) : [];
     const items = new Map(itemDocs.flatMap((doc) => doc.exists ? [[doc.id, { ...doc.data(), id: doc.id } as Item]] : []));
-    const billItems = input.items.map(({ itemId, name, ...line }, index) => {
+    const billItems = input.items.map(({ itemId, name, orderLineIndex, ...line }, index) => {
       const item = items.get(itemId);
       const oldLine = itemId ? prior?.items?.find((row) => row.itemId === itemId) : undefined;
       if (itemId && !item && (!legacyPosted || !oldLine)) throw new SaleError(400, `Line ${index + 1}. This inventory item is unavailable.`);
       const { net, tax } = amounts[index];
       return { ...line, itemId, name: oldLine?.name ?? item?.name ?? name ?? 'Item',
+        ...(orderLineIndex !== undefined ? { orderLineIndex } : {}),
         netAmount: net / 100, taxAmount: tax / 100, totalAmount: (net + tax) / 100 };
     });
     const posting = new Map<string, number>();
@@ -145,7 +159,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
     tx.set(billRef, bill);
     if (initial) tx.create(paymentRef, initial);
     tx.create(receipt, { signature, billId: billRef.id, hasPayment: Boolean(initial), date: now });
-    const order = conversion ? markOrderBilled(tx, conversion, billRef.id, now) : undefined;
+    const order = conversion && receiptQuantities ? recordOrderReceipt(tx, conversion, billRef.id, receiptQuantities, now) : undefined;
     return { invoice: { ...bill, id: billRef.id }, ...(initial ? { payment: { ...initial, id: paymentRef.id } } : {}),
       ...(order ? { order } : {}) };
   });

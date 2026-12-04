@@ -4,7 +4,8 @@ const projectId = 'demo-udyammitra-release';
 const baseURL = 'http://127.0.0.1:3100';
 
 if (process.env.FIREBASE_AUTH_EMULATOR_HOST !== '127.0.0.1:9099'
-  || process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8080') {
+  || process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8080'
+  || process.env.FIREBASE_STORAGE_EMULATOR_HOST !== '127.0.0.1:9199') {
   throw new Error('Use npm run test:browser to start the local Firebase emulators.');
 }
 

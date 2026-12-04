@@ -68,6 +68,28 @@ test('Synthetic business and clinic fixtures load with isolated access', async (
   await assertFails(getUnauthDb().doc(patientPath).get());
 });
 
+test('recurring schedule templates are module-scoped and only the server advances them', async () => {
+  const path = 'businesses/biz_main/recurring_schedules';
+  const sales = testEnv.authenticatedContext('sales_user').firestore();
+  const owner = getOwnerDb();
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await db.doc(`${path}/invoice`).set({ kind: 'sales', status: 'active', nextRunAt: 123 });
+    await db.doc(`${path}/expense`).set({ kind: 'expenses', status: 'active', nextRunAt: 123 });
+  });
+  const scoped = await assertSucceeds(sales.collection(path).where('kind', '==', 'sales').get());
+  assert.deepEqual(scoped.docs.map(doc => doc.id), ['invoice']);
+  await assertSucceeds(owner.collection(path).where('kind', '==', 'expenses').get());
+  await assertFails(sales.collection(path).get());
+  await assertFails(sales.doc(`${path}/expense`).get());
+  await assertFails(testEnv.authenticatedContext('other_owner').firestore().doc(`${path}/invoice`).get());
+  await assertFails(getRevokedDb().doc(`${path}/invoice`).get());
+  await assertFails(sales.doc(`${path}/forged`).set({ kind: 'sales', status: 'active' }));
+  await assertFails(owner.doc(`${path}/invoice`).update({ nextRunAt: 0 }));
+  await assertFails(owner.doc(`${path}/expense`).delete());
+  await assertFails(sales.doc('businesses/biz_main/transactions/recurring-forged').set({ type: 'payment_in', recurringScheduleId: 'invoice' }));
+});
+
 test('The signed-in business lookup lists only businesses owned by the caller', async () => {
   const businesses = getOwnerDb().collection('businesses');
   const owned = await assertSucceeds(businesses.where('ownerId', '==', 'owner_user').get());
@@ -296,7 +318,10 @@ test('Purchase order clients cannot set conversion state or bill links directly'
   const draftData = { type: 'purchase_invoice', status: 'draft', amountPaid: 0 };
   await assertFails(order.set({ ...pending, status: 'fully_billed' }));
   await assertFails(order.set({ ...pending, linkedPurchaseBillId: 'draft_conversion' }));
+  await assertFails(order.set({ ...pending, orderReceivedUnits: [1] }));
   await assertSucceeds(order.set(pending));
+  await assertFails(order.update({ orderReceivedUnits: [1], purchaseRevision: 1 }));
+  await assertFails(order.update({ purchaseRevision: 1 }));
   await assertFails(order.update({ status: 'partially_billed' }));
   await assertFails(order.update({ status: 'fully_billed', linkedPurchaseBillId: 'draft_conversion' }));
   await assertFails(draft.set({ ...draftData, linkedPurchaseBillId: 'order_conversion' }));

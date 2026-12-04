@@ -11,7 +11,7 @@ export type AccountFields = {
   currentBalance: number;
 };
 
-export type BankAccount = AccountFields & { id: string };
+export type BankAccount = AccountFields & { id: string; hasStatements?: boolean };
 export class AccountChangeError extends Error {}
 
 function isBalance(value: unknown): value is number {
@@ -36,7 +36,7 @@ export function validateAccount(fields: AccountFields): AccountFields {
     openingBalance: manualBalance(fields.openingBalance), currentBalance: manualBalance(fields.currentBalance) };
 }
 
-export function readAccount(id: string, fields: Partial<AccountFields>): BankAccount {
+export function readAccount(id: string, fields: Partial<Omit<BankAccount, 'id'>>): BankAccount {
   const openingBalance = isBalance(fields.openingBalance) ? fields.openingBalance : fields.currentBalance;
   const currentBalance = isBalance(fields.currentBalance) ? fields.currentBalance : openingBalance;
   if (!isBalance(openingBalance) || !isBalance(currentBalance) ||
@@ -45,6 +45,7 @@ export function readAccount(id: string, fields: Partial<AccountFields>): BankAcc
   }
   return {
     id, type: fields.type, name: typeof fields.name === 'string' ? fields.name : '',
+    ...(fields.hasStatements === true ? { hasStatements: true } : {}),
     accountNumber: typeof fields.accountNumber === 'string' ? fields.accountNumber : '',
     ifscCode: typeof fields.ifscCode === 'string' ? fields.ifscCode : '',
     openingBalance: Math.round(openingBalance * 100) / 100, currentBalance: Math.round(currentBalance * 100) / 100,

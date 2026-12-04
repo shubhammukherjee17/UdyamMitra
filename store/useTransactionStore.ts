@@ -84,10 +84,12 @@ function mergePostedTransaction(records: Transaction[], { invoice, payment, orde
   invoice?: Transaction; payment?: Transaction; order?: Transaction; note?: Transaction;
 }) {
   if (!invoice) return records;
-  const current = records.find(({ id }) => id === invoice.id);
   const revision = (row: Transaction) => row.purchaseRevision ?? row.saleRevision ?? 0;
-  const latest = current && revision(current) > revision(invoice) ? current : invoice;
-  const updated = [latest, ...(payment ? [payment] : []), ...(order ? [order] : []), ...(note ? [note] : [])];
+  const latest = (posted: Transaction) => {
+    const current = records.find(({ id }) => id === posted.id);
+    return current && revision(current) > revision(posted) ? current : posted;
+  };
+  const updated = [latest(invoice), ...(payment ? [payment] : []), ...(order ? [latest(order)] : []), ...(note ? [note] : [])];
   const ids = new Set(updated.map(row => row.id));
   return [...updated, ...records.filter(row => !ids.has(row.id))];
 }

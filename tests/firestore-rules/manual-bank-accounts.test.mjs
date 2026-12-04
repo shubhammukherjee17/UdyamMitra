@@ -68,3 +68,35 @@ test('creation and updates reject malformed balances, unexpected fields, and ban
   assert.equal(saved.get('id'), 'legacy-embedded-id');
   assert.equal(saved.get('currentBalance'), 7.02);
 });
+
+test('bank statement records are private and server-owned, and matched source records cannot be directly changed', async () => {
+  const owner = auth('banking-owner');
+  const editor = auth('editor');
+  const viewer = auth('viewer');
+  const source = root + '/transactions/reconciled-pay';
+  const lock = root + '/_bankMatches/payment-reconciled-pay';
+  const statement = path + '/reconciled/statements/synthetic';
+  const row = path + '/reconciled/statement_rows/entry';
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, path, 'reconciled'), { ...bank, hasStatements: true });
+    await setDoc(doc(db, statement), { rowCount: 1 });
+    await setDoc(doc(db, row), { statementId: 'synthetic', reference: 'S-1', amountPaise: 1200 });
+    await setDoc(doc(db, source), { type: 'payment_in', status: 'paid', grandTotal: 12 });
+    await setDoc(doc(db, lock), { accountId: 'reconciled' });
+  });
+  await assertSucceeds(getDocs(collection(viewer, path + '/reconciled/statements')));
+  await assertSucceeds(getDoc(doc(editor, row)));
+  await assertFails(getDoc(doc(auth('staff'), row)));
+  await assertFails(getDoc(doc(auth(), row)));
+  await assertFails(updateDoc(doc(owner, statement), { rowCount: 2 }));
+  await assertFails(updateDoc(doc(editor, row), { match: { type: 'fake' } }));
+  await assertFails(getDoc(doc(owner, lock)));
+  await assertFails(deleteDoc(doc(owner, lock)));
+  await assertFails(updateDoc(doc(owner, source), { grandTotal: 10 }));
+  await assertFails(deleteDoc(doc(owner, source)));
+  await assertFails(deleteDoc(doc(owner, path, 'reconciled')));
+  await assertFails(updateDoc(doc(editor, path, 'reconciled'), { type: 'cash', accountNumber: '', ifscCode: '' }));
+  await assertFails(updateDoc(doc(editor, path, 'reconciled'), { hasStatements: false }));
+  await assertSucceeds(updateDoc(doc(editor, path, 'reconciled'), { currentBalance: 100 }));
+});

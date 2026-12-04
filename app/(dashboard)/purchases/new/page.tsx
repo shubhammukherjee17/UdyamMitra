@@ -13,11 +13,12 @@ import { useTransactionStore } from '@/store/useTransactionStore';
 import type { TransactionItem } from '@/types';
 import { invoiceLine, invoicePayment, invoiceTotals } from '@/lib/sales/invoice';
 import type { PurchaseRequest } from '@/lib/purchases/bill';
-import { isEditablePurchaseBill, isPostedTransaction } from '@/lib/parties/ledger';
+import { isEditablePurchaseBill } from '@/lib/parties/ledger';
 import { ArrowLeft, Plus, Trash2, Save, Sparkles, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { orderProgress, partialOrderDiscount, remainingOrderLines } from '@/lib/purchases/orderProgress';
 
 type InvoiceFormData = {
   partyId: string;
@@ -32,28 +33,30 @@ type InvoiceFormData = {
 
 
 export default function NewPurchasePage() {
-  const { user, businessId } = useAuth();
-  const addNotification = useNotificationStore((state) => state.addNotification);
-  const router = useRouter();
+  const { businessId } = useAuth();
   const searchParams = useSearchParams();
   const fromPoId = searchParams.get('fromPo');
   const editId = searchParams.get('editId');
+  return <PurchaseBillForm key={JSON.stringify([businessId, fromPoId, editId])} fromPoId={fromPoId} editId={editId} />;
+}
 
+function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editId: string | null }) {
+  const { user, businessId } = useAuth();
+  const addNotification = useNotificationStore((state) => state.addNotification);
+  const router = useRouter();
   const { parties, items: inventoryItems } = useMasterDataStore();
   const { transactions, savePurchaseBill, isLoading } = useTransactionStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saveError, setSaveError] = useState('');
   const submitting = useRef(false);
   const requestId = useRef<string | null>(null);
-  const editSnapshot = useRef<{ key: string; revision: number } | null>(null);
+  const editSnapshot = useRef<number | null>(null);
+  const orderRevision = useRef<number | null>(null);
   const billToEdit = transactions.find((row) => row.id === editId && row.type === 'purchase_invoice');
   const orderId = billToEdit?.linkedPurchaseBillId ?? fromPoId;
   const order = transactions.find((row) => row.id === orderId && row.type === 'purchase_order');
-  const linkedBill = !editId && order?.linkedPurchaseBillId
-    ? transactions.find(row => row.id === order.linkedPurchaseBillId && row.type === 'purchase_invoice' &&
-      row.linkedPurchaseBillId === order.id && isPostedTransaction(row))
-    : undefined;
-  const editKey = `${businessId}/${editId}`;
+  const receiving = Boolean(fromPoId && !editId);
+  const canReceive = receiving && order ? orderProgress(order, transactions).canReceive : false;
   const [isScanning, setIsScanning] = useState(false);
 
   // We show vendors for purchases
@@ -79,21 +82,19 @@ export default function NewPurchasePage() {
 
   // Pre-fill if coming from a PO or Editing
   useEffect(() => {
-    if (fromPoId && !editId) {
-      const sourcePo = order;
-      if (sourcePo) {
-        setValue('partyId', sourcePo.partyId);
-        if (sourcePo.partyId === 'walk-in') {
-           setValue('vendorName', sourcePo.partyName);
-           setValue('vendorPhone', sourcePo.customerPhone ?? '');
-           setValue('vendorAddress', sourcePo.customerAddress ?? '');
-        }
-        replace(sourcePo.items);
+    if (receiving && canReceive && order && orderRevision.current === null) {
+      orderRevision.current = order.purchaseRevision ?? 0;
+      setValue('partyId', order.partyId);
+      if (order.partyId === 'walk-in') {
+        setValue('vendorName', order.partyName);
+        setValue('vendorPhone', order.customerPhone ?? '');
+        setValue('vendorAddress', order.customerAddress ?? '');
       }
+      replace(remainingOrderLines(order));
     } else if (editId) {
       const sourceTx = billToEdit;
-      if (sourceTx && editSnapshot.current?.key !== editKey) {
-        editSnapshot.current = { key: editKey, revision: sourceTx.purchaseRevision ?? 0 };
+      if (sourceTx && editSnapshot.current === null) {
+        editSnapshot.current = sourceTx.purchaseRevision ?? 0;
         setValue('partyId', sourceTx.partyId);
         setValue('number', sourceTx.number);
         setValue('date', sourceTx.date.slice(0, 10));
@@ -110,7 +111,7 @@ export default function NewPurchasePage() {
         }
       }
     }
-  }, [fromPoId, editId, editKey, order, billToEdit, setValue, replace]);
+  }, [receiving, canReceive, editId, order, billToEdit, setValue, replace]);
 
   const [watchItems, watchAmountPaid, watchPartyId] = useWatch({ control, name: ['items', 'amountPaid', 'partyId'] });
   const preview = watchItems.map((line) => {
@@ -135,6 +136,16 @@ export default function NewPurchasePage() {
       setValue(`items.${index}.rate`, selectedItem.purchasePrice);
       setValue(`items.${index}.taxRate`, selectedItem.taxRate);
     }
+  };
+
+  const updateReceiptDiscount = (fieldIndex: number, quantity: number) => {
+    const line = fields[fieldIndex];
+    const original = line.orderLineIndex === undefined ? undefined : order?.items[line.orderLineIndex];
+    if (!original || !Number.isFinite(quantity) || quantity < 0 || quantity > line.quantity) return;
+    const ordered = Math.round(original.quantity * 1_000_000);
+    const remaining = Math.round(line.quantity * 1_000_000);
+    const discount = partialOrderDiscount(original.discount, ordered, ordered - remaining, Math.round(quantity * 1_000_000));
+    setValue(`items.${fieldIndex}.discount`, discount);
   };
 
   const handleReceiptScan = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -164,7 +175,13 @@ export default function NewPurchasePage() {
 
   const onSubmit = async (data: InvoiceFormData) => {
     if (submitting.current || isScanning) return;
-    if (!data.items.length || data.items.some(({ itemId, name }) => (!itemId || itemId === 'walk-in') && !name?.trim())) {
+    const lines = data.items.map((line, index) => ({ ...line, orderLineIndex: fields[index]?.orderLineIndex }))
+      .filter(line => !receiving || (line.quantity !== 0 && !Number.isNaN(line.quantity)));
+    if (!lines.length) {
+      setSaveError(receiving ? 'Enter the quantity received for at least one line.' : 'Add at least one bill line.');
+      return;
+    }
+    if (lines.some(({ itemId, name }) => (!itemId || itemId === 'walk-in') && !name?.trim())) {
       setSaveError('Choose an inventory item or enter a custom name on every line.');
       return;
     }
@@ -173,16 +190,17 @@ export default function NewPurchasePage() {
     setIsSubmitting(true);
     setSaveError('');
     try {
-      const totals = invoiceTotals(data.items.map(invoiceLine));
+      const totals = invoiceTotals(lines.map(invoiceLine));
       invoicePayment(data.amountPaid, totals.totalCents);
       requestId.current ??= crypto.randomUUID();
       const input: Omit<PurchaseRequest, 'businessId'> = {
-        billId: billToEdit?.id, revision: billToEdit ? editSnapshot.current?.revision : undefined,
-        orderId: billToEdit ? undefined : order?.id, requestId: requestId.current, partyId: data.partyId,
+        billId: billToEdit?.id, revision: billToEdit ? editSnapshot.current ?? undefined : undefined,
+        orderId: receiving ? order?.id : undefined, orderRevision: receiving ? orderRevision.current ?? undefined : undefined,
+        requestId: requestId.current, partyId: data.partyId,
         number: data.number, date: data.date, vendorName: data.vendorName, vendorPhone: data.vendorPhone,
         vendorAddress: data.vendorAddress, amountPaid: data.amountPaid,
-        items: data.items.map(({ itemId, name, quantity, rate, discount, taxRate }) => ({
-          itemId, name, quantity, rate, discount, taxRate,
+        items: lines.map(({ itemId, name, quantity, rate, discount, taxRate, orderLineIndex }) => ({
+          itemId, name, quantity, rate, discount, taxRate, orderLineIndex,
         })),
       };
       const saved = await savePurchaseBill(input);
@@ -204,8 +222,8 @@ export default function NewPurchasePage() {
   if (billToEdit && !isEditablePurchaseBill(billToEdit)) {
     return <p className="p-8 text-zinc-400">This bill is closed for editing.</p>;
   }
-  if (linkedBill) {
-    return <p className="p-8 text-zinc-400">Order already billed. <Link className="text-brand-primary" href={`/purchases/${encodeURIComponent(linkedBill.id)}`}>View bill {linkedBill.number}</Link></p>;
+  if (receiving && order && !canReceive) {
+    return <p className="p-8 text-zinc-400">This order has no available receipt quantities. <Link className="text-brand-primary" href={`/purchases/orders/${encodeURIComponent(order.id)}`}>View order and bills</Link></p>;
   }
 
   return (
@@ -222,7 +240,7 @@ export default function NewPurchasePage() {
             <span className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
               <span className="w-3 h-3 bg-emerald-400 rounded-sm"></span>
             </span>
-            {editId ? 'Edit Purchase Bill' : 'Record Purchase Bill'}
+            {editId ? 'Edit Purchase Bill' : receiving ? 'Receive Purchase Order' : 'Record Purchase Bill'}
           </h1>
         </div>
         
@@ -325,6 +343,7 @@ export default function NewPurchasePage() {
         <div className="bg-[#141414] rounded-2xl shadow-sm border border-zinc-800 overflow-hidden">
           <div className="p-5 border-b border-zinc-800/80">
             <h2 className="font-semibold text-white">Items</h2>
+            {receiving && <p className="mt-1 text-sm text-zinc-400">Enter the quantity received for this bill. Use 0 to leave an item for a later bill.</p>}
           </div>
           <div className="overflow-x-auto px-5 pb-5 pt-2">
             <table className="w-full text-left font-medium">
@@ -374,10 +393,16 @@ export default function NewPurchasePage() {
                     </td>
                     <td className="px-4 py-3">
                       <input
-                        type="number" step="0.000001" min="0.000001" readOnly={Boolean(orderId)}
-                        {...register(`items.${index}.quantity`, { valueAsNumber: true })}
+                        type="number" step="0.000001" min={receiving ? 0 : 0.000001} max={receiving ? field.quantity : undefined}
+                        readOnly={Boolean(orderId) && !receiving}
+                        aria-label={receiving ? `Quantity received for ${field.name}, line ${(field.orderLineIndex ?? index) + 1}` : undefined}
+                        {...register(`items.${index}.quantity`, {
+                          valueAsNumber: true,
+                          onChange: receiving ? (event) => updateReceiptDiscount(index, event.target.valueAsNumber) : undefined,
+                        })}
                         className="w-full min-w-[80px] px-3 py-2 text-sm font-medium bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white transition-colors"
                       />
+                      {receiving && <p className="mt-1 text-xs text-zinc-400">{field.quantity} remaining</p>}
                     </td>
                     <td className="px-4 py-3">
                       <input

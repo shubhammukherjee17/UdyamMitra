@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
 import { invoiceLine, invoicePayment, invoiceTotals, quantityUnits, type QuotationConversion, type SaleRequest } from '@/lib/sales/invoice';
 import { planSaleStock, type Allocation } from '@/lib/sales/stock';
@@ -11,6 +11,7 @@ type SaleInvoice = Omit<Transaction, 'id'> & { stockPosting?: Record<string, All
 
 export async function saveInvoice(
   db: Firestore, uid: string, request: SaleRequest | QuotationConversion,
+  recurrence?: { tx: FirestoreTransaction; scheduleId: string },
 ): Promise<{ invoice: Transaction; payment?: Transaction; quotation?: Transaction }> {
   const business = db.collection('businesses').doc(request.businessId);
   const invoices = business.collection('transactions');
@@ -18,7 +19,7 @@ export async function saveInvoice(
   const signature = createHash('sha256').update(JSON.stringify({ uid, ...request })).digest('hex');
   const date = new Date().toISOString();
 
-  return db.runTransaction(async (tx) => {
+  const write = async (tx: FirestoreTransaction) => {
     await requireSalesEdit(tx, business, uid);
     let input: SaleRequest;
     let quotation: Transaction | undefined;
@@ -171,6 +172,7 @@ export async function saveInvoice(
       items: invoiceItems, subTotal, discountTotal, taxAmountTotal, grandTotal, ...payment,
       lastModifiedAt: date, saleRevision: (previous?.saleRevision ?? 0) + 1,
       ...(quotation ? { sourceQuotationId: quotation.id } : {}),
+      ...(recurrence ? { recurringScheduleId: recurrence.scheduleId, recurringPeriod: input.date } : {}),
       ...(!previous || previous.stockPosting ? { stockPosting: Object.fromEntries(allocations) } : {}),
     };
     if (!input.dueDate) delete invoice.dueDate;
@@ -191,5 +193,6 @@ export async function saveInvoice(
       ...(initialPayment ? { payment: { ...initialPayment, id: paymentRef.id } } : {}),
       ...(quotation ? { quotation } : {}),
     };
-  });
+  };
+  return recurrence ? write(recurrence.tx) : db.runTransaction(write);
 }

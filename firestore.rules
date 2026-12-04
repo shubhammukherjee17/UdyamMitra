@@ -311,6 +311,7 @@ service cloud.firestore {
         function isUnconvertedOrder(data) {
           return data.get('type', null) != 'purchase_order' ||
             (data.get('linkedPurchaseBillId', null) == null &&
+              !data.keys().hasAny(['orderReceivedUnits', 'purchaseRevision']) &&
               !(data.get('status', '') in ['fully_billed', 'partially_billed']));
         }
 
@@ -323,12 +324,22 @@ service cloud.firestore {
             data.keys().hasAny(['returnOfId', 'returnReason', 'returnedUnits', 'returnedTotal']);
         }
 
+        function hasBankMatch(data) {
+          return data.get('type', null) in ['payment_in', 'payment_out'] &&
+            exists(/databases/$(database)/documents/businesses/$(businessId)/_bankMatches/$('payment-' + transactionId));
+        }
+
+        function hasRecurringLink(data) {
+          return data.keys().hasAny(['recurringScheduleId', 'recurringPeriod']);
+        }
+
         allow read: if isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'view');
         // Invoice balances and their payment entries are posted together by the server.
         allow create: if request.resource.data.type != 'sale_invoice' && !isLinkedReceipt(request.resource.data) &&
           (request.resource.data.type != 'purchase_invoice' ||
             (isPurchaseDraft(request.resource.data) && request.resource.data.get('linkedPurchaseBillId', null) == null)) &&
           isUnconvertedOrder(request.resource.data) && !isManagedQuotation(request.resource.data) && !isManagedReturn(request.resource.data) &&
+          !hasRecurringLink(request.resource.data) &&
           canAccessTransaction(request.resource.data, 'edit');
         allow update: if request.resource.data.get('type', null) == resource.data.get('type', null) &&
           (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit')) &&
@@ -339,9 +350,11 @@ service cloud.firestore {
           isUnconvertedOrder(resource.data) && isUnconvertedOrder(request.resource.data) &&
           !isLinkedReceipt(resource.data) && !isLinkedReceipt(request.resource.data) &&
           !isManagedQuotation(resource.data) && !isManagedQuotation(request.resource.data) &&
+          !hasRecurringLink(request.resource.data) &&
+          !hasBankMatch(resource.data) &&
           !isManagedReturn(resource.data) && !isManagedReturn(request.resource.data);
         allow delete: if (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit')) &&
-          !isLinkedReceipt(resource.data) && !isManagedQuotation(resource.data) && !isManagedReturn(resource.data) &&
+          !isLinkedReceipt(resource.data) && !isManagedQuotation(resource.data) && !isManagedReturn(resource.data) && !hasBankMatch(resource.data) &&
           (resource.data.get('type', null) != 'purchase_invoice' ||
             (isPurchaseDraft(resource.data) && resource.data.get('linkedPurchaseBillId', null) == null)) &&
           isUnconvertedOrder(resource.data) &&
@@ -419,6 +432,12 @@ service cloud.firestore {
         allow read: if hasPermission(businessId, 'expenses', 'view');
       }
 
+      // Schedule templates contain ledger data. Only the server may post and advance occurrences.
+      match /recurring_schedules/{scheduleId} {
+        allow read: if (resource.data.kind == 'sales' && hasPermission(businessId, 'sales', 'view')) ||
+          (resource.data.kind == 'expenses' && hasPermission(businessId, 'expenses', 'view'));
+      }
+
       // Expense categories
       match /expenseCategories/{categoryId} {
         allow read: if hasPermission(businessId, 'expenses', 'view');
@@ -450,8 +469,17 @@ service cloud.firestore {
           && request.resource.data.currentBalance == request.resource.data.openingBalance;
         allow update: if hasPermission(businessId, 'banking', 'edit')
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'type', 'accountNumber', 'ifscCode', 'openingBalance', 'currentBalance'])
+          && (!resource.data.get('hasStatements', false) || request.resource.data.type == 'bank')
           && validAccount(request.resource.data);
-        allow delete: if isBusinessOwner(businessId);
+        allow delete: if isBusinessOwner(businessId) && !resource.data.get('hasStatements', false);
+
+        match /statements/{statementId} {
+          allow read: if hasPermission(businessId, 'banking', 'view');
+        }
+
+        match /statement_rows/{rowId} {
+          allow read: if hasPermission(businessId, 'banking', 'view');
+        }
       }
 
       // ==========================================================

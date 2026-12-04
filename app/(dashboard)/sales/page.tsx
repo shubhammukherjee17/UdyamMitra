@@ -19,7 +19,7 @@ import { returnCalendarDay } from '@/lib/transactions/returns';
 export default function SalesPage() {
   const canEditSales = usePermission('sales', 'edit');
   const { business, loadingBusiness } = useInvoiceBusiness();
-  const parties = useMasterDataStore(state => state.parties);
+  const { parties, items: inventoryItems } = useMasterDataStore();
   const addNotification = useNotificationStore(state => state.addNotification);
   const { transactions, isLoading } = useTransactionStore();
   const [searchTerm, setSearchTerm] = useState('');
@@ -31,8 +31,10 @@ export default function SalesPage() {
       const { generateInvoicePDF } = await import('@/lib/pdf/generateInvoice');
       const { downloadInvoiceFile } = await import('@/lib/sales/shareInvoice');
       const { invoiceFilename } = await import('@/lib/sales/invoicePresentation');
-      const buyer = parties.find(row => row.id === invoice.partyId);
-      const pdf = await generateInvoicePDF(invoice, business, 'blob', buyer);
+      const party = parties.find(row => row.id === invoice.partyId);
+      const buyer = party ? { billingAddress: party.billingAddress, phone: party.phone, email: party.email } : undefined;
+      const itemUnits = Object.fromEntries(inventoryItems.filter(item => item.unit).map(item => [item.id, item.unit]));
+      const pdf = await generateInvoicePDF(invoice, business, 'blob', buyer, itemUnits);
       if (isCurrent() && pdf) downloadInvoiceFile(new File([pdf], invoiceFilename(invoice), { type: 'application/pdf' }));
     } catch {
       if (isCurrent()) addNotification('Could not download the invoice PDF.', 'error');
@@ -64,6 +66,7 @@ export default function SalesPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/sales/quotations" className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Quotations</Link>
+          <Link href="/sales/recurring" className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Recurring Invoices</Link>
           {canEditSales && (
             <Link
               href="/sales/new"

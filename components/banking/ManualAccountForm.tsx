@@ -63,7 +63,7 @@ export function ManualAccountForm({ account }: { account?: BankAccount }) {
           <label className={labelClass}>Account type
             <select {...register('type')} className={fieldClass}>
               <option value="bank">Bank account</option>
-              <option value="cash">Cash register</option>
+              {!account?.hasStatements && <option value="cash">Cash register</option>}
             </select>
           </label>
           <label className={labelClass}>Account name

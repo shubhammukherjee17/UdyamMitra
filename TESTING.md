@@ -2,7 +2,7 @@
 
 ## 1. Local test workflow
 
-Use Node.js 24, npm, and Java 17. Start from the repository root with ports 8080 and 9099 available. The first emulator run downloads Firebase CLI 14.27.0 and its Firestore emulator.
+Use Node.js 24, npm, and Java 17. Start from the repository root with ports 8080, 9099, and 9199 available. The first emulator run downloads Firebase CLI 14.27.0 and the Firestore and Storage emulator components.
 
 ```bash
 npm ci
@@ -28,7 +28,7 @@ The emulator suite checks team roster permissions, owner protection, revocation,
 
 ### Core release browser checks
 
-With ports 8080, 9099, and 3100 available, install the Playwright browser and run the signed-in journey after the other emulator suites finish.
+With ports 8080, 9099, 9199, and 3100 available, install the Playwright browser and run the signed-in journey after the other emulator suites finish.
 
 ```bash
 npx playwright install chromium
@@ -58,6 +58,15 @@ Publish the [Firestore rules](firestore.rules) with the app release to protect q
 4. For a month with sales credit notes, the GSTR-1 review prompts for Table 9B handling in the GST portal. General GST reports include the adjustments.
 
 The Auth tests cover permission boundaries, concurrent returns, and request replay. The rules tests cover server ownership of note and stock movement writes. Publish the [Firestore rules](firestore.rules) with the app before exposing the feature. No new composite indexes are required.
+
+### Bank statement reconciliation
+
+1. Open **Banking → Reconcile** for a bank account. Import an INR CSV with `Date,Transaction ID,Description,Debit,Credit`. Dates use YYYY-MM-DD. Use each bank transaction ID once per account and enter either a debit or a credit per row. Import up to 200 rows under 256 KB per file.
+2. Enter the statement opening and closing balances. Confirm an incorrect closing balance is rejected. Upload the same rows again and confirm they open the existing import. A partially overlapping file is rejected intact. Import only the new rows with their corresponding opening and closing balances.
+3. Confirm a suggested exact match and choose a manual match for another row. Manual matching allows a different date with the same amount and direction. Eligible sources are posted sales and purchase payments and expenses paid by bank, UPI or card. Banking editors need view access to the relevant ledger.
+4. Leave a third row unmatched. Reload, then verify the summary and CSV. The reconciled balance equals opening balance plus matched credits minus matched debits. Check the unmatched count separately because unmatched debits and credits can offset. Removing a match makes the source available for another row.
+
+Publish the [Firestore rules](firestore.rules) with the updated app. Imported statements keep their own balances. The Banking and Balance Sheet totals still use the account’s recorded manual balance. No new composite indexes are required.
 
 ### Clinic access and directories
 
@@ -292,12 +301,13 @@ Release the app and [Firestore rules](firestore.rules) together. Updated rules r
 
 ## Purchase order conversion
 
-1. As a purchase editor, open Orders and convert a sent purchase order. Verify the bill carries the vendor, items, and full quantities and that you can adjust bill rates and enter an initial payment.
-2. Save and reload in a second session. The order should show Fully billed and link to its bill. The bill should link back to Orders and the inventory should show the received product quantities once.
-3. Simulate a failed write and a lost response after commit. Retrying the same submission, or converting from a stale tab with a fresh request, must open the original bill without receiving stock or recording a payment again.
-4. For an older order with one posted bill carrying its order link, conversion repairs the missing order link without changing stock or payments. If there is one unposted linked draft, conversion can post it once. Conflicting links require review.
+1. As a purchase editor, open a sent purchase order and choose **Receive Items**. Confirm the vendor and item identities are fixed. Enter 1.5 units against a four-unit order and save the bill.
+2. Reopen the order after a reload. Confirm 1.5 received and 2.5 remaining, one linked bill, and just 1.5 units added to product stock. Receive the remaining 2.5. Confirm **Fully billed**, zero remaining, and two linked bills that each link back to the order.
+3. Block a stock write and retry the same request. Confirm the failed attempt left progress, inventory and related records intact. Repeating a successful request returns its original bill. A stale order page and a duplicate bill number are rejected.
+4. For orders with repeated items, change each original line independently and enter zero for any line left for a later bill. Verify that price and tax can be recorded per bill and the form apportions the suggested order discount by received quantity. Check that quantity and order line identity are fixed when editing posted bills.
+5. Older full conversions retain their original bill and link. The server can recover a single historical bill with a valid reverse link or post a single historical linked draft in place. Conflicting historical links require review.
 
-Release the app and [Firestore rules](firestore.rules) together. Only the server may set order conversion state and links. Converted bills cover the full order. Partial fulfillment is tracked in checkpoint 33.
+Release the app and [Firestore rules](firestore.rules) together. Only the server may set received quantities, the order revision and fulfillment status. The existing linked-bill query needs no new index.
 
 ## Expense posting
 
@@ -306,7 +316,22 @@ Release the app and [Firestore rules](firestore.rules) together. Only the server
 3. Simulate a failed stock write and a lost response after commit. Retry and check that one expense and one stock deduction remain. Attempt removal with an expense editor who lacks inventory edit access, then with an authorized editor. Stock is restored once to the original location.
 4. Verify that bulk removal checks the whole selection before changing expense or stock records. Older inventory losses without a verifiable movement require manual reconciliation. Missing products or locations also prevent automatic reversal.
 
-Release the app with the updated [Firestore rules](firestore.rules). Expense documents and expense-linked stock movements are written by the server. Category management retains expense-edit permissions. Receipt attachments are tracked in checkpoint 35.
+Release the app with the updated [Firestore rules](firestore.rules). Expense documents and expense-linked stock movements are written by the server. Category management retains expense-edit permissions.
+
+## Expense receipt attachments
+
+1. Save an expense and use **Attach receipt** on its row. Choose one PDF, PNG or JPEG up to 4 MB. Try an oversized file and a renamed file with a mismatched signature. Verify both are rejected and the expense remains intact.
+2. Reload and download the attachment. Check the name, bytes and account access. Expense viewers can download. Upload and removal require expense edit access. Direct Storage reads, writes, listing and download URLs are denied.
+3. Retry after a failed upload with the same file. An incomplete upload cannot be downloaded. Remove an attachment and reload. If Storage fails during removal, retry until both the object and its attachment metadata are cleared. An expense with a receipt must have its attachment removed before the expense can be deleted.
+
+Before hosted verification, provision a private Firebase Storage bucket, configure its name and the server's object permissions, and publish the [Storage rules](storage.rules). The emulator uses a synthetic bucket and requires no cloud billing.
+
+## Recurring invoices and expenses
+
+1. From **Sales → Recurring Invoices** or **Expenses → Recurring Expenses**, choose a posted template, a weekly or monthly schedule, and a start date in the selected time zone. Invoices are generated unpaid using the original due-date offset. Inventory-loss expenses are excluded.
+2. Choose **Run Due Now** twice for a due schedule. Verify one posted record, one inventory deduction for a stocked invoice, and the next date in the schedule after reload. Record amounts and stock checks use the existing posting flows.
+3. Test a January 31 monthly schedule through February and March, a weekly schedule across a daylight-saving transition, and a due time immediately before and after local midnight. Verify a failed stock check leaves the same period due for retry and cancellation preserves earlier records.
+4. For hosted verification, publish the [Firestore rules](firestore.rules) and the ascending collection-group index on `recurring_schedules.nextRunAt`. Configure a Production-only `CRON_SECRET`, then deploy [the Vercel cron job](vercel.json). The daily job checks which periods are due in each schedule's own time zone. Confirm the endpoint denies unauthenticated requests.
 
 ## Contact and item imports
 

@@ -605,6 +605,66 @@ test('concurrent conversions with different requests produce one bill with recip
   assert.equal(replay.payment.grandTotal, 10);
 });
 
+test('two receipts fulfill original order lines atomically and a stale duplicate cannot consume available stock', async () => {
+  const order = await seedPurchaseOrder();
+  const onLine = (index, itemId, quantity) => ({ ...line(itemId, quantity, 20), orderLineIndex: index });
+  const initial = purchase({ orderId: order.id, orderRevision: 0, items: [onLine(0, 'rice', 1.25)], amountPaid: 10 });
+  assert.equal((await postPurchase(initial, 'viewer')).status, 403);
+  assert.equal((await postPurchase(initial, 'billing')).status, 403);
+  for (const items of [[onLine(0, 'rice', 3)], [onLine(1, 'delivery', 1)], [onLine(0, 'rice', 1), onLine(0, 'rice', 1)]]) {
+    assert.equal((await postPurchase({ ...initial, amountPaid: 0, items })).status, 409);
+  }
+
+  const requests = [initial, { ...initial, requestId: randomUUID() }];
+  const concurrent = await Promise.all(requests.map(request => postPurchase(request)));
+  assert.deepEqual(concurrent.map(result => result.status).sort(), [200, 409]);
+  const winner = concurrent.findIndex(result => result.ok);
+  assert.match(await concurrent[1 - winner].text(), /order has changed/);
+  const first = await concurrent[winner].json();
+  assert.equal(first.order.status, 'partially_billed');
+  assert.deepEqual(first.order.orderReceivedUnits, [1_250_000, 0, 0]);
+  assert.equal(first.invoice.items[0].orderLineIndex, 0);
+  assert.equal(first.payment.amountPaid, 10);
+  assert.equal((await item.get()).get('currentStock'), 11.25);
+  const firstReplay = await (await postPurchase(requests[winner])).json();
+  assert.equal(firstReplay.invoice.id, first.invoice.id);
+  assert.equal(firstReplay.payment.id, first.payment.id);
+  assert.equal((await movements.get()).size, 1);
+  const reusedNumber = await postPurchase({ ...initial, requestId: randomUUID(), orderRevision: 1, number: initial.number.toLowerCase() });
+  assert.equal(reusedNumber.status, 409);
+  assert.match(await reusedNumber.text(), /bill with this number/i);
+
+  const final = purchase({ orderId: order.id, orderRevision: 1, number: 'BILL-QA-2',
+    items: [onLine(0, 'rice', 1.25), onLine(1, 'rice', 1), onLine(2, 'delivery', 1)] });
+  const collision = movements.doc(`purchase-${final.requestId}-rice`);
+  await collision.create({ synthetic: true });
+  assert.equal((await postPurchase(final)).status, 503);
+  assert.equal((await order.get()).get('purchaseRevision'), 1);
+  assert.equal((await item.get()).get('currentStock'), 11.25);
+  await collision.delete();
+  const finalResponse = await postPurchase(final);
+  assert.equal(finalResponse.status, 200, await finalResponse.clone().text());
+  const second = await finalResponse.json();
+  assert.equal(second.order.status, 'fully_billed');
+  assert.equal(second.order.purchaseRevision, 2);
+  assert.deepEqual(second.order.orderReceivedUnits, [2_500_000, 1_000_000, 1_000_000]);
+  assert.equal(second.order.linkedPurchaseBillId, first.invoice.id);
+  assert.equal(second.invoice.linkedPurchaseBillId, order.id);
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+  assert.equal((await movements.get()).size, 2);
+  assert.equal((await postPurchase({ ...final, requestId: randomUUID(), orderRevision: 2 })).status, 409);
+  const earlier = await (await postPurchase(requests[winner])).json();
+  assert.equal(earlier.order.status, 'fully_billed');
+  assert.equal(earlier.invoice.id, first.invoice.id);
+  const edit = purchase({ billId: second.invoice.id, revision: second.invoice.purchaseRevision,
+    number: second.invoice.number, items: final.items });
+  assert.equal((await postPurchase({ ...edit, items: final.items.slice(1) })).status, 409);
+  assert.equal((await postPurchase({ ...edit, number: first.invoice.number })).status, 409);
+  assert.equal((await postPurchase(edit)).status, 200);
+  assert.equal((await item.get()).get('currentStock'), 13.5);
+  assert.equal((await transactions.get()).size, 4);
+});
+
 test('purchase order conversion rolls back the order link on write failure and can retry', async () => {
   const order = await seedPurchaseOrder();
   const payload = purchase({ orderId: order.id, amountPaid: 10 });

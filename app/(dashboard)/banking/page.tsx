@@ -179,7 +179,7 @@ export default function BankingPage() {
                       <th className="px-6 py-4">Account Name</th>
                       <th className="px-6 py-4">Details</th>
                       <th className="px-6 py-4 text-right">Balance</th>
-                      {(canEdit || isOwner) && <th className="px-6 py-4 text-right">Actions</th>}
+                      <th scope="col" className="px-6 py-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.04]">
@@ -208,14 +208,17 @@ export default function BankingPage() {
                             {formatAccountBalance(account.currentBalance)}
                           </span>
                         </td>
-                        {(canEdit || isOwner) && <td className="px-6 py-4 text-right">
+                        <td className="px-6 py-4 text-right">
+                          {account.type === 'bank' && <Link aria-label={`Reconcile ${account.name}`} href={`/banking/${encodeURIComponent(account.id)}/reconciliation`} className="inline-block rounded-lg px-2 py-1 text-emerald-400 hover:underline">
+                            Reconcile
+                          </Link>}
                           {canEdit && <Link aria-label={`Edit ${account.name}`} href={`/banking/${encodeURIComponent(account.id)}`} className="inline-block text-zinc-400 hover:text-white p-2 transition-colors rounded-lg hover:bg-white/5">
                             <Edit className="h-4 w-4" />
                           </Link>}
-                          {isOwner && <button type="button" aria-label={`Delete ${account.name}`} disabled={deleting} onClick={() => handleDelete(account.id, account.name)} className="text-zinc-400 hover:text-red-400 p-2 ml-1 transition-colors rounded-lg hover:bg-red-500/10 disabled:opacity-50">
+                          {isOwner && !account.hasStatements && <button type="button" aria-label={`Delete ${account.name}`} disabled={deleting} onClick={() => handleDelete(account.id, account.name)} className="text-zinc-400 hover:text-red-400 p-2 ml-1 transition-colors rounded-lg hover:bg-red-500/10 disabled:opacity-50">
                             <Trash2 className="h-4 w-4" />
                           </button>}
-                        </td>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

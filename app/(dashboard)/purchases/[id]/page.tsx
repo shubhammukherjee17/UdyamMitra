@@ -31,7 +31,7 @@ export default function PurchaseBillPage() {
           <h1 className="text-2xl font-semibold text-white">{bill.number}</h1>
           <p className="mt-1">{bill.partyName} · <time dateTime={bill.date}>{bill.date.slice(0, 10)}</time></p>
           <p className="mt-1 text-sm capitalize">{draft ? 'Draft' : bill.status.replaceAll('_', ' ')}</p>
-          {order && <Link href="/purchases/orders" className="mt-1 inline-block text-sm text-brand-primary hover:underline">Purchase order {order.number}</Link>}
+          {order && <Link href={`/purchases/orders/${encodeURIComponent(order.id)}`} className="mt-1 inline-block text-sm text-brand-primary hover:underline">Purchase order {order.number}</Link>}
         </div>
         {canEdit && isEditablePurchaseBill(bill) && (
           <Link href={`/purchases/new?editId=${encodeURIComponent(bill.id)}`} className="rounded-xl bg-brand-primary px-4 py-2 text-sm font-semibold text-black">

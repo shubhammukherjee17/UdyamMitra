@@ -217,18 +217,24 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Add linked credit and debit notes with explicit stock and tax treatment.
   - **Acceptance test.** Verify a partial and full return in each direction against the original transaction and reports.
   - **Local verification.** The Auth emulator confirmed stock restoration and reversal, exact cumulative GST and cost amounts, dated ledger and report effects, payment limits, concurrent returns, replay, and insufficient-stock recovery. Edge verified partial and final returns on a sales invoice and a purchase bill, their linked notes, stock, and Day Book entries. The updated rules passed in the emulator and the Node.js 24 production build passed.
-- [ ] **33. Partial purchase fulfillment**
+- [x] **33. Partial purchase fulfillment**
   Track quantities received and outstanding across multiple purchase bills.
   - **Acceptance test.** Convert one order into two receipts and verify cumulative quantity, remaining quantity, and duplicate protection.
-- [ ] **34. Bank statement reconciliation**
+  - **Local verification.** Edge verified two linked receipts of 1.5 and 2.5 units against an order of four, including the remaining quantities and inventory after reload. The Firebase emulators covered repeated item lines, stale submissions, duplicate bill numbers, retries and rollback. The Node.js 24 production build passed.
+- [x] **34. Bank statement reconciliation**
   Import statements and support transaction matching and reconciliation.
   - **Acceptance test.** Test duplicate import, exact and manual matches, unmatched items, and reconciled balances.
-- [ ] **35. Receipt attachments**
+  - **Local verification.** Edge verified duplicate CSV import, an exact payment match, a manual expense match, unmatched rows after reload, reconciled balances, and CSV export. The emulators verified access boundaries, overlapping imports, one match per movement across accounts, and a zero difference after all rows were matched. The Node.js 24 production build passed.
+- [x] **35. Receipt attachments**
   Add tenant-scoped storage for expense receipts with file and access validation.
   - **Acceptance test.** Verify upload, access after reload, denied cross-business access, and failed upload behavior.
-- [ ] **36. Recurring invoices and expenses**
+  - **Local verification.** Edge verified rejection of an invalid file, upload, byte-for-byte download after reload, and removal. The emulators verified viewer and editor boundaries, workspace isolation, denied direct Storage access, and recovery from failed or concurrent uploads and failed removal. The Node.js 24 production build passed.
+  - **Hosted rollout.** The configured bucket returned 404 and the production project listed no buckets. Provision a private bucket, configure the server, publish Storage rules, and verify receipt operations on the deployed app.
+- [x] **36. Recurring invoices and expenses**
   Add schedules and generate records for the relevant periods.
   - **Acceptance test.** Run a scheduled period twice and verify one generated record. Test cancellation and time zone behavior.
+  - **Local verification.** Edge verified creation and manual runs for both schedule types, duplicate-run protection, stock posting, and cancellation. The Firebase emulators covered concurrent runs, month-end and time-zone boundaries, rollback and retry, permissions, and cron pagination. The Node.js 24 production build passed.
+  - **Hosted rollout.** Publish the updated Firestore rules and collection-group index, set `CRON_SECRET` in Vercel Production, deploy the app, and verify the daily job.
 - [ ] **37. Approvals and business audit history**
   Add role-based business approvals and a persistent audit trail.
   - **Acceptance test.** Test requester and approver roles and verify actor, action and timestamp for accepted, rejected and denied operations.
@@ -254,4 +260,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 33 covers partial purchase fulfillment. Clinic finance, quotations, and returns are locally verified. The app deployment, Firestore rules rollout, and hosted verification remain pending.
+**Next checkpoint.** Checkpoint 37 covers approvals and business audit history. Checkpoints 33–36 are locally verified. Deploying the app and rules and completing hosted verification remain pending. Receipt attachments also need a provisioned Firebase Storage bucket.

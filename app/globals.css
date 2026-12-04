@@ -383,12 +383,12 @@ select option:focus {
 @media print {
   @page sales-invoice {
     size: A4;
-    margin: 13mm;
+    margin: 8mm;
   }
 
   body:has(.invoice-print-document) {
     page: sales-invoice;
-    background: white;
+    background: #F3F3F3;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
@@ -397,8 +397,7 @@ select option:focus {
     display: none !important;
   }
 
-  body *:has(.invoice-print-document),
-  .invoice-print-document {
+  body *:has(.invoice-print-document) {
     display: block !important;
     position: static !important;
     overflow: visible !important;
@@ -409,12 +408,24 @@ select option:focus {
     margin: 0 !important;
     padding: 0 !important;
     border: 0 !important;
-    background: white !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .invoice-print-document {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
     box-shadow: none !important;
   }
 
   .invoice-print-document > div {
-    padding: 0;
+    padding: 16px;
   }
 
   .invoice-print-table {

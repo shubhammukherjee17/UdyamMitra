@@ -2,8 +2,10 @@ import type { Business, Party, Transaction } from '@/types';
 import { format, isValid, parseISO } from 'date-fns';
 import { recordedInvoiceAmounts } from '@/lib/sales/payment';
 
-export type InvoiceBusiness = Partial<Pick<Business, 'name' | 'gstin' | 'address' | 'logoBase64' | 'upiId' | 'signatureBase64' | 'phone' | 'email'>>;
-export type InvoiceBuyer = Partial<Pick<Party, 'billingAddress'>>;
+export type InvoiceBusiness = Partial<
+  Pick<Business, 'name' | 'tagline' | 'industry' | 'gstin' | 'address' | 'logoBase64' | 'upiId' | 'signatureBase64' | 'phone' | 'email'>
+>;
+export type InvoiceBuyer = Partial<Pick<Party, 'billingAddress' | 'phone' | 'email'>>;
 
 const amountFormat = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const invoiceAmount = (amount: number) => amountFormat.format(amount);
@@ -31,9 +33,15 @@ export function invoicePresentation(invoice: Transaction, business?: InvoiceBusi
     ? 'upi://pay?' + Object.entries({ pa: upiId, pn: name, am: due.toFixed(2), cu: 'INR', tn: `Invoice ${invoice.number}` })
       .map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&')
     : null;
+  const qrValue = payUrl || `INVOICE:${invoice.number}|ISSUER:${name}|TOTAL:${invoice.grandTotal.toFixed(2)}`;
+  const tagline = business?.tagline?.trim()
+    || (business?.gstin?.trim() ? `GSTIN: ${business.gstin.trim()}` : '')
+    || (business?.industry && business.industry !== 'other' ? `${business.industry[0].toUpperCase()}${business.industry.slice(1)}` : '');
   return {
-    name, due, paid, canPay, payUrl, upiId: upiConfigured ? upiId : null,
+    name, tagline, due, paid, canPay, payUrl, qrValue, upiId: upiConfigured ? upiId : null,
     buyerAddress: invoice.customerAddress?.trim() || buyer?.billingAddress?.trim() || '',
+    buyerPhone: invoice.customerPhone?.trim() || buyer?.phone?.trim() || '',
+    buyerEmail: buyer?.email?.trim() || '',
     date: invoiceDate(invoice.date) || 'Unavailable',
     dueDate: invoiceDate(invoice.dueDate),
     status: invoice.status.replaceAll('_', ' '),

@@ -34,13 +34,14 @@ async function readLocations(tx: Transaction, business: DocumentReference, locat
   }
 }
 
-async function recordExpense(db: Firestore, business: DocumentReference, uid: string, input: Extract<ExpenseRequest, { action: 'record' }>) {
+async function recordExpense(db: Firestore, business: DocumentReference, uid: string, input: Extract<ExpenseRequest, { action: 'record' }>,
+  recurrence?: { tx: Transaction; scheduleId: string }) {
   const { requestId, loss } = input;
   const ref = business.collection('expenses').doc(requestId);
   const receipt = business.collection('_expenseRequests').doc(requestId);
   const signature = createHash('sha256').update(JSON.stringify({ uid, ...input })).digest('hex');
   const createdAt = Date.now();
-  return db.runTransaction(async tx => {
+  const write = async (tx: Transaction) => {
     await requireLedgerEdit(tx, business, uid, 'expenses');
     if (loss) await requireLedgerEdit(tx, business, uid, 'inventory');
     const [previous, stored] = await tx.getAll(receipt, ref);
@@ -87,11 +88,12 @@ async function recordExpense(db: Firestore, business: DocumentReference, uid: st
       if (input.amount === undefined || !input.paymentMethod) throw new SaleError(400, 'Enter an amount and payment method.');
       details = { amount: input.amount, paymentMethod: input.paymentMethod };
     }
-    const saved = { ...expense, ...details };
+    const saved = { ...expense, ...details, ...(recurrence ? { recurringScheduleId: recurrence.scheduleId, recurringPeriod: input.date } : {}) };
     tx.create(ref, saved);
     tx.create(receipt, { signature });
     return { expense: { ...saved, id: ref.id } };
-  });
+  };
+  return recurrence ? write(recurrence.tx) : db.runTransaction(write);
 }
 
 async function removeExpenses(db: Firestore, business: DocumentReference, uid: string, expenseIds: string[]) {
@@ -102,6 +104,14 @@ async function removeExpenses(db: Firestore, business: DocumentReference, uid: s
   return db.runTransaction(async tx => {
     await requireLedgerEdit(tx, business, uid, 'expenses');
     const stored = (await tx.getAll(...ids.map(id => expenses.doc(id)))).filter(doc => doc.exists);
+    if (stored.some(doc => doc.get('receiptAttachment'))) {
+      throw new SaleError(409, 'Remove the receipt attachment before deleting its expense.');
+    }
+    const bankEligible = stored.filter(doc => ['bank', 'upi', 'card'].includes(doc.get('paymentMethod')));
+    if (bankEligible.length && (await tx.getAll(...bankEligible.map(doc =>
+      business.collection('_bankMatches').doc(`expense-${doc.id}`)))).some(doc => doc.exists)) {
+      throw new SaleError(409, 'Remove the bank statement match before deleting a reconciled expense.');
+    }
     const losses = stored.filter(doc => doc.get('isInventoryLoss') === true);
     if (losses.length) await requireLedgerEdit(tx, business, uid, 'inventory');
     const movements = losses.length ? await tx.getAll(...losses.map(doc => adjustments.doc(`expense-${doc.id}-loss`))) : [];
@@ -141,4 +151,8 @@ export function postExpense(db: Firestore, uid: string, input: ExpenseRequest) {
   return input.action === 'record'
     ? recordExpense(db, business, uid, input)
     : removeExpenses(db, business, uid, input.expenseIds);
+}
+
+export function recordScheduledExpense(db: Firestore, uid: string, input: Extract<ExpenseRequest, { action: 'record' }>, tx: Transaction, scheduleId: string) {
+  return recordExpense(db, db.collection('businesses').doc(input.businessId), uid, input, { tx, scheduleId });
 }

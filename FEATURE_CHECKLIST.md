@@ -34,6 +34,7 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 - [x] **Invoice delivery.** Verify branding, totals, multi-page print and PDF, the download fallback, and the QR payload using a test UPI ID. [Invoice PDF](lib/pdf/generateInvoice.ts) · [Retest steps](TESTING.md#invoice-pdf-and-sharing)
 - [x] **Manual purchase bills and stock receipt.** Post vendor bills, review saved bills, record initial payments, and edit unpaid bills. Stock, bill, payment, and retry records commit together. [Purchase bill tests](tests/auth/sales-invoice.test.mjs) · [Retest steps](TESTING.md#purchase-bills-and-stock-receipt)
 - [x] **Purchase order conversion.** Convert an order into one bill with both links, the full quantities, and a single receipt, including after an interrupted save. [Purchase orders](app/(dashboard)/purchases/orders/page.tsx) · [Retest steps](TESTING.md#purchase-order-conversion)
+- [x] **Partial purchase fulfillment.** Receive one order over multiple bills. Verify quantities and stock after each receipt, with duplicate bill number, retry, and stale submission protection. [Purchase orders](app/(dashboard)/purchases/orders/page.tsx) · [Retest steps](TESTING.md#purchase-order-conversion)
 - [x] **Purchase receipt import.** Review or discard extracted receipt details before explicitly saving a draft. [Import](app/(dashboard)/purchases/import/page.tsx)
 - [x] **Stock adjustments and transfers.** Checkpoint 08 verified available stock, location and total balances, concurrent writes, rollback, and retries with Firestore. [Stock movement tests](tests/firestore-rules/stock-movements.test.mjs)
 - [ ] **Inventory setup.** Verify item creation, godown management, and low-stock indicators. [Inventory](app/(dashboard)/inventory/page.tsx)
@@ -73,9 +74,11 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 
 - [x] Add Firebase password recovery. Checkpoint 07 verified reset-link use and returning sign-in locally. [Auth integration suite](tests/auth/onboarding.test.mjs)
 - [x] Add persistent support tickets and requester history.
-- [ ] Add partial purchase-order fulfillment.
-- [ ] Add bank statement import, transaction matching, and a reconciliation report. Add verified payment links and automatic settlement reconciliation when a payment provider is connected.
-- [ ] Add receipt attachments, recurring invoices and expenses, and approvals for bills and expenses. Extend the clinic audit trail pattern to general business activity.
+- [x] Import bank statements, match movements, and export a reconciliation report. [Retest steps](TESTING.md#bank-statement-reconciliation)
+- [ ] Add verified payment links and automatic settlement reconciliation when a payment provider is connected.
+- [x] Add private PDF, JPEG, and PNG attachments to expenses. [Retest steps](TESTING.md#expense-receipt-attachments)
+- [x] Schedule weekly or monthly invoices and expenses with time-zone support, cancellation, and protection against duplicate posting. [Retest steps](TESTING.md#recurring-invoices-and-expenses)
+- [ ] Add approvals for bills and expenses. Extend the clinic audit trail pattern to general business activity.
 - [ ] Add scheduled due-date and low-stock notifications. Keep a delivery history for email, SMS, or WhatsApp reminders.
 - [ ] Validate financial reports using accountant-reviewed fixtures. Add accountant exports, scheduled report delivery, and full workspace backup and restore.
 

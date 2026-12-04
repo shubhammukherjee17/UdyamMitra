@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/recurring/cron", "schedule": "30 20 * * *" }
+  ]
+}
