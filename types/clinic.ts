@@ -17,7 +17,7 @@ export interface Patient {
   name: string;
   age: number;
   gender: Gender;
-  bloodGroup: BloodGroup;
+  bloodGroup: BloodGroup; 
   phone: string;
   email?: string;
   address?: string;
