@@ -514,6 +514,52 @@ test('owner and billing staff complete the core business journey', async ({ page
       await owner.goto('/inventory');
       await expect(stockCell(owner, 7)).toBeVisible();
     });
+
+    await test.step('Owner checks scheduled reminders and staff sees permitted alerts after reload', async () => {
+      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const app = initializeApp({ projectId: 'demo-udyammitra-release' }, 'core-release-reminder-fixture');
+      try {
+        const { uid } = await getAuth(app).getUserByEmail(staffEmail);
+        const db = getFirestore(app);
+        const id = (await db.collection('users').doc(uid).get()).get('currentBusinessId');
+        const workspace = db.collection('businesses').doc(id);
+        const invoice = (await workspace.collection('transactions').where('number', '==', secondInvoiceNumber).get()).docs[0];
+        const product = (await workspace.collection('items').where('name', '==', item).get()).docs[0];
+        const batch = db.batch();
+        batch.update(invoice.ref, { dueDate: `${today}T00:00:00.000Z` });
+        batch.update(product.ref, { lowStockAlertLimit: 7 });
+        batch.update(workspace.collection('members').doc(uid), { 'permissions.inventory': 'none' });
+        await batch.commit();
+      } finally {
+        await deleteApp(app);
+      }
+
+      await owner.getByRole('button', { name: /^Notifications/ }).click();
+      await owner.getByRole('link', { name: 'Scheduled reminders', exact: true }).click();
+      await owner.getByLabel('Invoice due and overdue').check();
+      await owner.getByLabel('Low stock').check();
+      await owner.getByRole('button', { name: 'Save settings', exact: true }).click();
+      await expect(owner.getByText('Reminder settings saved.', { exact: true })).toBeVisible();
+      const checkNow = owner.getByRole('button', { name: 'Check now', exact: true });
+      await checkNow.click();
+      const invoiceAlert = owner.getByRole('link', { name: `Due today · Invoice ${secondInvoiceNumber}`, exact: true });
+      const stockAlert = owner.getByRole('link', { name: `Low stock · ${item}`, exact: true });
+      await expect(invoiceAlert).toBeVisible();
+      await expect(stockAlert).toBeVisible();
+      await checkNow.click();
+      await expect(owner.getByText('0 new reminders delivered.', { exact: true })).toBeVisible();
+      await owner.reload();
+      await expect(invoiceAlert).toHaveCount(1);
+      await expect(stockAlert).toHaveCount(1);
+      const delivery = owner.getByRole('region', { name: 'Delivery history' });
+      await expect(delivery.getByText(/completed/i)).toHaveCount(2);
+
+      await staff.goto('/reminders');
+      await expect(staff.getByRole('link', { name: `Due today · Invoice ${secondInvoiceNumber}`, exact: true })).toBeVisible();
+      await expect(staff.getByRole('link', { name: `Low stock · ${item}`, exact: true })).toHaveCount(0);
+      await expect(staff.getByRole('button', { name: 'Check now' })).toHaveCount(0);
+      await expect(staff.getByRole('heading', { name: 'Delivery history' })).toHaveCount(0);
+    });
   } finally {
     await staffContext.close();
   }

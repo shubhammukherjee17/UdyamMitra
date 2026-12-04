@@ -164,7 +164,7 @@ The rate-limit collection is server-only under the existing default-deny Firesto
 
 ### Account recovery and onboarding checks
 
-`npm run test:auth` uses local Firebase Auth and Firestore in the demo project `demo-udyammitra-auth-test`. It covers email signup, mock Google sign-in and resumption, denied writes and retry, concurrent setup, legacy workspace recovery, cross-workspace access, and reset-link use. [Auth integration suite](tests/auth/onboarding.test.mjs)
+`npm run test:auth` uses local Firebase Auth and Firestore in the demo project `demo-udyammitra-auth-test`. Test files share one emulator and run serially to avoid lock timeouts across unrelated workspaces. Individual tests still exercise concurrent requests. The suite covers email signup, mock Google sign-in and resumption, denied writes and retry, concurrent setup, legacy workspace recovery, cross-workspace access, and reset-link use. [Auth integration suite](tests/auth/onboarding.test.mjs)
 
 1. Sign up with an email, complete business details, and confirm the dashboard opens. Sign out and confirm the same account reopens the same workspace. Repeat with Google using the emulator popup.
 2. Reject the first Firestore setup commit. Confirm the account stays signed in, the submitted details remain visible, and completing setup again creates exactly one workspace. For a clinic workspace, check that the owner member, profile, and default clinic settings exist together.
@@ -339,6 +339,14 @@ Before hosted verification, provision a private Firebase Storage bucket, configu
 2. As owner, approve the bill and reject the expense with a reason. Verify the bill and its stock movement after reload and confirm the rejected expense is absent. As the requester, verify both outcomes and the rejection reason. Review controls and audit history should be absent for staff.
 3. Open **Business audit history** as owner. Confirm the accepted decision, rejected decision, and denied direct posting each show an actor, action, and timestamp. The Auth tests also cover concurrent decisions, permissions revoked before posting, cross-workspace access, and retry recovery.
 4. For hosted verification, publish the [Firestore rules](firestore.rules) and [approval composite index](firestore.indexes.json), then deploy the app and repeat the flow in a test workspace. The optional policy only applies to manual posting of purchase bills and expenses. Recurring expenses continue to use their schedule permissions.
+
+## Scheduled reminders
+
+1. Open **Notifications → Scheduled reminders** as owner. Turn on invoice due and overdue reminders and low-stock alerts. Choose the invoice lead time and workspace time zone, then save. Both categories are off by default.
+2. With an unpaid sales invoice due within the lead time and a product at or below its threshold, click **Check now** twice. Verify the inbox keeps one reminder for each event after reload. In later checks, an outstanding invoice can progress from due soon to due today to overdue. A low-stock alert is generated again after a check observes stock back above the threshold and a later check finds it low again.
+3. Confirm that staff with only Sales view access can see sales reminders, and that they cannot access low-stock reminders, workspace settings, or run history. Verify that disabling a category stops new alerts while keeping the previous deliveries.
+4. Run the Auth emulator suite to check failed delivery. The test interrupts a Firestore inbox write, confirms that the alert and its deduplication state both roll back, and verifies that the next eligible run records one delivery. The owner can use **Check now** to retry immediately.
+5. For hosted verification, publish the [Firestore rules](firestore.rules) and [index configuration](firestore.indexes.json), configure `CRON_SECRET` in Vercel Production, then deploy and confirm a daily check in a test workspace. Delivery uses the in-app inbox. The owner can see the latest 20 runs, including failures, in **Delivery history**.
 
 ## Contact and item imports
 

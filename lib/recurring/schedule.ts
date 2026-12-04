@@ -5,7 +5,7 @@ import type { SaleRequest } from '@/lib/sales/invoice';
 const day = 86_400_000;
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const scope = { businessId: id, kind: z.enum(['sales', 'expenses']), scheduleId: z.uuid() };
-const timezone = z.string().trim().min(1).max(100).refine(value => {
+export const scheduleTimeZone = z.string().trim().min(1).max(100).refine(value => {
   try {
     new Intl.DateTimeFormat('en', { timeZone: value });
     return !/^[+-]/.test(value);
@@ -16,7 +16,7 @@ const timezone = z.string().trim().min(1).max(100).refine(value => {
 
 export const recurringRequest = z.discriminatedUnion('action', [
   z.strictObject({ ...scope, action: z.literal('create'), sourceId: id, label: z.string().trim().min(1).max(100),
-    startDate: z.iso.date(), timeZone: timezone, frequency: z.enum(['weekly', 'monthly']) }),
+    startDate: z.iso.date(), timeZone: scheduleTimeZone, frequency: z.enum(['weekly', 'monthly']) }),
   z.strictObject({ ...scope, action: z.literal('cancel') }),
   z.strictObject({ ...scope, action: z.literal('run') }),
 ]);

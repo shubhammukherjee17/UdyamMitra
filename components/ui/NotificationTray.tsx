@@ -5,6 +5,8 @@ import { formatDistanceToNow } from 'date-fns';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { WorkspaceDialog } from '@/components/ui/WorkspaceDialog';
 import { useSystemNotifications } from '@/hooks/useSystemNotifications';
+import { usePermission } from '@/hooks/useAuth';
+import Link from 'next/link';
 
 const icons = { success: CheckCircle2, error: XCircle, warning: AlertTriangle, info: Info };
 const colors = { success: 'text-emerald-400', error: 'text-red-400', warning: 'text-amber-400', info: 'text-sky-400' };
@@ -14,6 +16,8 @@ export function NotificationTray({ onClose }: { onClose: () => void }) {
   const { notifications, markAsRead, markAllAsRead, clearAll, removeNotification } = useNotificationStore();
   const unreadCount = notifications.filter(notification => !notification.isRead).length;
   const { permission, requestPermission } = useSystemNotifications();
+  const sales = usePermission('sales');
+  const inventory = usePermission('inventory');
 
   return (
     <WorkspaceDialog label="Notifications" onClose={onClose}
@@ -24,6 +28,9 @@ export function NotificationTray({ onClose }: { onClose: () => void }) {
         {!!notifications.length && <button type="button" aria-label="Clear all notifications" className={buttonClass} onClick={clearAll}><Trash2 className="h-4 w-4" /></button>}
         <button type="button" autoFocus aria-label="Close notifications" className={buttonClass} onClick={onClose}><X className="h-5 w-5" /></button>
       </div>
+      {(sales || inventory) && <div className="border-b border-white/10 px-4 py-3">
+        <Link href="/reminders" onClick={onClose} className="text-sm font-semibold text-emerald-300 underline">Scheduled reminders</Link>
+      </div>}
       <div className="max-h-[60dvh] overflow-y-auto">
         {!notifications.length ? <p className="flex items-center justify-center gap-2 p-8 text-sm text-zinc-400"><Bell className="h-4 w-4" />You’re all caught up.</p> :
           <ul className="divide-y divide-white/10">{notifications.map(notification => {

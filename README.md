@@ -250,6 +250,8 @@ Recurring schedules can run manually from Sales and Expenses. The daily Vercel j
 
 Approvals uses the existing Firebase Admin configuration. Deploy the updated Firestore rules and the `business_approvals` index before releasing it. Owners can enable mandatory review for staff's manual purchase and expense postings from **Approvals**. [Approval testing and deployment](TESTING.md#approvals-and-business-audit-history)
 
+Scheduled reminders share the Production `CRON_SECRET` with recurring invoices. Deploy the updated [Firestore rules](firestore.rules) and [indexes](firestore.indexes.json) for invoice lookup, scoped inbox reads, and the reminder queue. Owners enable daily in-app alerts from **Notifications → Scheduled reminders**. [Reminder testing and deployment](TESTING.md#scheduled-reminders)
+
 For invitations, set `APP_URL` to the canonical HTTPS app origin and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, and `SMTP_PASS` for automated delivery. Owners with verified email can send automatically. The Team page offers a Gmail draft when SMTP is unavailable.
 
 Cloud AI uses the signed-in user's permissions for the selected workspace. Chat, tax, transaction extraction, and financial insights require AI Tools access. Purchase receipt scanning requires Purchases edit access. Inventory scanning requires Inventory edit access. The chat widget still answers supported ledger questions locally.

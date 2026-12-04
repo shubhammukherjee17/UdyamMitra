@@ -1,6 +1,22 @@
 {
   "indexes": [
     {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "dueDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "reminder_alerts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "deliveredAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "business_approvals",
       "queryScope": "COLLECTION",
       "fields": [
@@ -26,6 +42,11 @@
     }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "_reminderSchedules",
+      "fieldPath": "wakeAt",
+      "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }]
+    },
     {
       "collectionGroup": "recurring_schedules",
       "fieldPath": "nextRunAt",

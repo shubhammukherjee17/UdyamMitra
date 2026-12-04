@@ -68,6 +68,21 @@ test('Synthetic business and clinic fixtures load with isolated access', async (
   await assertFails(getUnauthDb().doc(patientPath).get());
 });
 
+test('reminder delivery, settings and deduplication state are accessible only through the server', async () => {
+  const paths = ['reminder_alerts/sample', 'reminder_runs/sample', '_reminderSchedules/in-app', '_reminderStock/item']
+    .map(path => `businesses/biz_main/${path}`);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    for (const path of paths) await context.firestore().doc(path).set({ status: 'completed' });
+  });
+  for (const db of [getOwnerDb(), getManagerDb(), getUnauthDb()]) {
+    for (const path of paths) {
+      await assertFails(db.doc(path).get());
+      await assertFails(db.doc(path).delete());
+      await assertFails(db.doc(`${path}-forged`).set({ status: 'completed' }));
+    }
+  }
+});
+
 test('approval requests, policy and business audit history cannot be read or changed directly', async () => {
   const paths = ['business_approvals/sample', 'business_audit/sample', '_businessPolicies/approvals']
     .map(path => `businesses/biz_main/${path}`);

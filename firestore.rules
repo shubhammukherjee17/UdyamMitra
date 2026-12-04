@@ -443,6 +443,12 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // The reminder API applies the caller's current module permissions.
+      match /reminder_alerts/{alertId} { allow read, write: if false; }
+      match /reminder_runs/{runId} { allow read, write: if false; }
+      match /_reminderSchedules/{scheduleId} { allow read, write: if false; }
+      match /_reminderStock/{itemId} { allow read, write: if false; }
+
       // Schedule templates contain ledger data. Only the server may post and advance occurrences.
       match /recurring_schedules/{scheduleId} {
         allow read: if (resource.data.kind == 'sales' && hasPermission(businessId, 'sales', 'view')) ||

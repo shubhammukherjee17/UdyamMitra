@@ -240,9 +240,11 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   - **Acceptance test.** Test requester and approver roles and verify actor, action and timestamp for accepted, rejected and denied operations.
   - **Local verification.** Edge verified a staff request for a purchase bill and an expense, an approved bill and its stock receipt, a rejected expense, and visible audit events after reload. The Firebase emulators covered concurrent decisions, role boundaries, revoked access, retry recovery, and blocked client access to the audit trail. The Node.js 24 production build passed.
   - **Hosted rollout.** Publish the updated Firestore rules and the approval requests index, deploy the app, and verify with a test workspace.
-- [ ] **38. Scheduled reminders**
+- [x] **38. Scheduled reminders**
   Add scheduled due, overdue and low-stock alerts with delivery history.
   - **Acceptance test.** Verify due-date scheduling, deduplication, permission and preference handling, and failed delivery.
+  - **Local verification.** Edge verified owner settings, invoice and stock alerts, repeat checks, persisted delivery history, and restricted staff access. The Firebase emulators covered local date boundaries, disabled categories, overlapping checks, paged scanning, and recovery after an inbox write failure. The Node.js 24 production build passed.
+  - **Hosted rollout.** Publish the updated Firestore rules and indexes, configure the shared Production `CRON_SECRET`, deploy the daily Vercel job, and verify an in-app delivery in a test workspace.
 - [ ] **39. Scheduled exports and workspace recovery**
   Add scheduled accountant exports and a documented backup/restore workflow.
   - **Acceptance test.** Validate an export schedule and restore a test workspace with balances, records and relationships intact.
@@ -262,4 +264,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 38 covers scheduled reminders. Checkpoints 33–37 are locally verified. Deploying the app and rules and completing hosted verification remain pending. Receipt attachments also need a provisioned Firebase Storage bucket.
+**Next checkpoint.** Checkpoint 39 covers scheduled exports and workspace recovery. Checkpoints 33–38 are locally verified. Deploying the app and rules and completing hosted verification remain pending. Receipt attachments also need a provisioned Firebase Storage bucket.

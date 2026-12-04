@@ -79,7 +79,8 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 - [x] Add private PDF, JPEG, and PNG attachments to expenses. [Retest steps](TESTING.md#expense-receipt-attachments)
 - [x] Schedule weekly or monthly invoices and expenses with time-zone support, cancellation, and protection against duplicate posting. [Retest steps](TESTING.md#recurring-invoices-and-expenses)
 - [x] Request owner approval for purchase bills and expenses, and review decisions, posting activity, and denied attempts in the business audit history. [Retest steps](TESTING.md#approvals-and-business-audit-history)
-- [ ] Add scheduled due-date and low-stock notifications. Keep a delivery history for email, SMS, or WhatsApp reminders.
+- [x] Deliver scheduled in-app reminders for invoices due soon, due today or overdue, and low stock. Keep delivery and failure history. [Retest steps](TESTING.md#scheduled-reminders)
+- [ ] Add external reminder channels and delivery tracking when enabled.
 - [ ] Validate financial reports using accountant-reviewed fixtures. Add accountant exports, scheduled report delivery, and full workspace backup and restore.
 
 ### P2 · Expand integrations and clinic operations
