@@ -245,9 +245,11 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   - **Acceptance test.** Verify due-date scheduling, deduplication, permission and preference handling, and failed delivery.
   - **Local verification.** Edge verified owner settings, invoice and stock alerts, repeat checks, persisted delivery history, and restricted staff access. The Firebase emulators covered local date boundaries, disabled categories, overlapping checks, paged scanning, and recovery after an inbox write failure. The Node.js 24 production build passed.
   - **Hosted rollout.** Publish the updated Firestore rules and indexes, configure the shared Production `CRON_SECRET`, deploy the daily Vercel job, and verify an in-app delivery in a test workspace.
-- [ ] **39. Scheduled exports and workspace recovery**
+- [x] **39. Scheduled exports and workspace recovery**
   Add scheduled accountant exports and a documented backup/restore workflow.
   - **Acceptance test.** Validate an export schedule and restore a test workspace with balances, records and relationships intact.
+  - **Local verification.** Edge verified a monthly workbook download and a signed backup restored into a separate workspace. The emulators verified month boundaries, duplicate-run prevention, restored ledger and bank links, receipt bytes, owner-only access, and retry recovery after workbook and receipt failures. The Node.js 24 production build passed.
+  - **Hosted rollout.** Publish the updated Firestore rules and indexes, verify the Production `CRON_SECRET` and the separate `WORKSPACE_BACKUP_SECRET`, then deploy and test a workbook and restore in a hosted test workspace. The in-app backup supports up to 400 records and a 4 MiB archive.
 - [ ] **40. GST integrations**
   Add input tax credit reconciliation, e-invoice and e-way bill workflows, and filing calendar as separately testable provider changes.
   - **Acceptance test.** Validate each supported workflow against current official schemas or sandbox responses. Verify rejection and retry behavior.
@@ -264,4 +266,4 @@ These checkpoints extend the core and clinic release. Confirm the product scope 
   Implement verified invoice payments and selected bank feeds, identity, lending, invoice financing or insurance after provider selection.
   - **Acceptance test.** Exercise each approved provider in its sandbox with test data. Verify consent, signed payment events, deduplication, and settlement where applicable.
 
-**Next checkpoint.** Checkpoint 39 covers scheduled exports and workspace recovery. Checkpoints 33–38 are locally verified. Deploying the app and rules and completing hosted verification remain pending. Receipt attachments also need a provisioned Firebase Storage bucket.
+**Next checkpoint.** Checkpoint 40 covers GST integrations. Checkpoints 33–39 are locally verified. Deploying the app and rules and completing hosted verification remain pending. Receipt attachments also need a provisioned Firebase Storage bucket.

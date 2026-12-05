@@ -92,6 +92,8 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /_workspaceRestores/{requestId} { allow read, write: if false; }
+
     // ============================================================
     // COLLECTION GROUP QUERIES FOR MULTI-TENANCY & INVITATIONS
     // ============================================================
@@ -442,6 +444,9 @@ service cloud.firestore {
       match /_businessPolicies/{policyId} {
         allow read, write: if false;
       }
+
+      match /_accountantSchedules/{scheduleId} { allow read, write: if false; }
+      match /accountant_exports/{period} { allow read, write: if false; }
 
       // The reminder API applies the caller's current module permissions.
       match /reminder_alerts/{alertId} { allow read, write: if false; }

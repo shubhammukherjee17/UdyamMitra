@@ -348,6 +348,24 @@ Before hosted verification, provision a private Firebase Storage bucket, configu
 4. Run the Auth emulator suite to check failed delivery. The test interrupts a Firestore inbox write, confirms that the alert and its deduplication state both roll back, and verifies that the next eligible run records one delivery. The owner can use **Check now** to retry immediately.
 5. For hosted verification, publish the [Firestore rules](firestore.rules) and [index configuration](firestore.indexes.json), configure `CRON_SECRET` in Vercel Production, then deploy and confirm a daily check in a test workspace. Delivery uses the in-app inbox. The owner can see the latest 20 runs, including failures, in **Delivery history**.
 
+## Scheduled exports and workspace recovery
+
+### Verify a closed-month workbook
+
+1. As the owner, open **Reports → Scheduled exports**, or **Settings → Exports and workspace recovery**. Enable monthly exports and choose the reporting time zone. The first run covers the latest closed month. Subsequent runs continue one month at a time.
+2. Select **Generate due workbook** and download the XLSX. Compare the sales and purchase registers, Day Book, P&L, Cash Flow, GST Summary, expense categories, and aging to the equivalent Reports tabs for that month. Verify that a collection timestamp after local midnight belongs to the new month.
+3. Run again and confirm there is one workbook per month. The emulator also verifies overlapping executions and blocked access for staff. A failed month stays due, and the page displays the latest failure. The hosted daily job reuses the Production `CRON_SECRET` and needs the Firestore schedule index.
+
+### Back up and restore a workspace
+
+1. Configure a stable server-only `WORKSPACE_BACKUP_SECRET` of at least 32 characters. Keep it with your deployment secrets. Restoring a backup requires that same signing key and the Firebase owner account that created the backup.
+2. Open **Settings → Exports and workspace recovery** as the owner and choose **Download workspace backup**. Store the archive in private encrypted storage. The archive is signed for integrity and can contain financial records, patient data, and receipt files.
+3. Use a synthetic test workspace first. Upload the JSON in **Restore into a new workspace**, and wait for the app to open the new copy. If the original workspace is gone and the app prompts for setup, create a fresh workspace to reach the restore screen.
+4. Compare party balances, invoice and payment links, expense receipts, bank reconciliation and matched rows, warehouse quantities, and a sample report. The original workspace stays separate. The copy starts with just the owner, with monthly export and reminder jobs disabled. Active recurring schedules are copied as cancelled, pending approvals are closed, and public report links and team invitations are excluded.
+5. If an upload fails, retry with the same file in the open page. The restore uses a request ID so a retry cannot publish a second copy. The emulator checks this behavior and verifies receipt bytes after recovery.
+
+The in-app archive supports up to 400 Firestore records, 2 MiB of combined receipt files, and a 4 MiB archive file. Larger workspaces need an administrator-managed Firestore and Storage backup workflow. The monthly workbook supports up to 8,000 records per input collection and an 800 KiB generated file. [Vercel Functions payload limits](https://vercel.com/docs/functions/limitations#request-body-size)
+
 ## Contact and item imports
 
 1. Export a customer and vendor to CSV, Excel, and vCard. Import them in a separate test workspace and check names, roles, phones, emails, and addresses. Spreadsheet files also preserve opening balances, credit limits, and payment terms. vCard displays balance notes as contact information and starts the imported ledger at zero.

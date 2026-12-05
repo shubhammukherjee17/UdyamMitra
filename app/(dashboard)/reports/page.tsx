@@ -53,7 +53,7 @@ const pageSize = 12;
 const inputClass = 'rounded-lg border border-white/10 bg-[#111] px-3 py-2 text-xs text-white focus:outline-none focus:border-[#33D17A] disabled:opacity-40 [color-scheme:dark]';
 
 export default function ReportsPage() {
-  const { profile, user, businessId } = useAuth();
+  const { profile, user, businessId, isOwner } = useAuth();
   const { transactions, access: transactionAccess, isLoading: txLoading } = useTransactionStore();
   const { items, isLoading: inventoryLoading, dataReady, canViewInventory, canViewParties } = useMasterDataStore();
   const { parties } = usePartyBalances();
@@ -227,6 +227,7 @@ export default function ReportsPage() {
           <p className="mt-1 text-sm text-zinc-400">Financial statements, registers, and stock reports.</p></div>
         <div className="flex flex-wrap gap-2 text-xs font-semibold">
           <Link href="/reports/saved" className="flex items-center gap-2 rounded-xl bg-white/5 px-4 py-2 text-white"><Bookmark className="h-4 w-4" /> Saved</Link>
+          {isOwner && <Link href="/settings/workspace-data" className="rounded-xl bg-white/5 px-4 py-2 text-white">Scheduled exports</Link>}
           <button onClick={saveReport} disabled={isLoading || saving} className="flex items-center gap-2 rounded-xl bg-white/5 px-4 py-2 text-emerald-400 disabled:opacity-50"><Save className="h-4 w-4" /> Snapshot</button>
           <div className="relative">
             <button onClick={() => setShowExport(value => !value)} aria-expanded={showExport} disabled={isLoading}

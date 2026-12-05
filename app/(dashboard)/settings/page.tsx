@@ -254,6 +254,11 @@ export default function SettingsPage() {
         )}
       </div>
 
+      {isOwner && <Link href="/settings/workspace-data"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#141714] p-5 text-sm font-semibold text-white hover:bg-white/5">
+        Exports and workspace recovery <ArrowRight className="h-4 w-4 text-emerald-300" />
+      </Link>}
+
       {/* Business Workspace Switcher Cards */}
       {allBusinesses.length > 1 && (
         <div className="p-5 rounded-2xl bg-[#141714] border border-white/[0.08] shadow-md space-y-3">

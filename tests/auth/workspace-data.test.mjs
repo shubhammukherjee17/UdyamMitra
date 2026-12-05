@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { registerHooks } from 'node:module';
+import { before, after, test } from 'node:test';
+import { deleteApp } from 'firebase-admin/app';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { read, utils } from 'xlsx';
+
+for (const key of ['FIREBASE_AUTH_EMULATOR_HOST', 'FIRESTORE_EMULATOR_HOST', 'FIREBASE_STORAGE_EMULATOR_HOST']) {
+  assert.match(process.env[key] ?? '', /^127\.0\.0\.1:\d+$/);
+}
+process.env.FIREBASE_PROJECT_ID = 'demo-udyammitra-auth-test';
+process.env.WORKSPACE_BACKUP_SECRET = 'test-only-synthetic-workspace-backup-key';
+const aliases = registerHooks({ resolve(name, context, next) {
+  return next(name.startsWith('@/') ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context);
+} });
+const { GET, POST } = await import('../../app/api/workspace-data/route.ts');
+const { GET: cron } = await import('../../app/api/workspace-data/cron/route.ts');
+const { getFirebaseAdmin } = await import('../../lib/firebase/admin.ts');
+const { manageAccountantExports, runAccountantQueue } = await import('../../lib/workspace/accountantExports.ts');
+const { createWorkspaceBackup, restoreWorkspaceBackup } = await import('../../lib/workspace/backup.ts');
+const { verifyWorkspaceBackup } = await import('../../lib/workspace/backupCodec.ts');
+const { downloadExpenseReceipt, uploadExpenseReceipt } = await import('../../lib/expenses/saveReceipt.ts');
+const { receiptBucket } = await import('../../lib/expenses/receiptStorage.ts');
+const { scheduleDueAt } = await import('../../lib/recurring/schedule.ts');
+const { buildPartyLedger } = await import('../../lib/parties/ledger.ts');
+const app = getFirebaseAdmin();
+const db = getFirestore(app);
+const workspace = db.collection('businesses').doc();
+const actors = {};
+const zone = 'Asia/Kolkata';
+const now = scheduleDueAt('2026-12-01', zone);
+const receiptBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
+let receipt;
+const party = { name: 'Customer', type: 'customer', openingBalance: 0, currentBalance: -78 };
+const invoice = { number: 'BOOK-001', type: 'sale_invoice', status: 'partially_paid', partyId: 'customer',
+  partyName: 'Customer', date: '2026-11-20', grandTotal: 118, subTotal: 100, taxAmountTotal: 18, amountPaid: 40,
+  items: [{ itemId: 'widget', quantity: 1, purchasePrice: 35, totalAmount: 118 }] };
+const payment = { type: 'payment_in', status: 'paid', partyId: 'customer', partyName: 'Customer',
+  date: '2026-11-21', grandTotal: 40, amountPaid: 40, linkedInvoiceId: 'invoice', bankAccountId: 'bank' };
+const nextMonthPayment = { ...payment, partyId: 'walk-in', linkedInvoiceId: null, grandTotal: 15,
+  date: '2026-11-30T19:00:00.000Z', paymentSource: 'collection' };
+
+before(async () => {
+  for (const name of ['owner', 'staff', 'outsider']) {
+    const auth = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=synthetic`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `workspace-data-${name}@example.test`, password: 'Synthetic-Test-Only', returnSecureToken: true }),
+    });
+    assert.equal(auth.status, 200);
+    actors[name] = await auth.json();
+  }
+  const batch = db.batch();
+  batch.set(workspace, { ownerId: actors.owner.localId, name: 'Recovery Traders', createdAt: new Timestamp(1_700_000_000, 700),
+    industry: 'retail' });
+  batch.set(db.collection('users').doc(actors.owner.localId), { name: 'Owner', currentBusinessId: workspace.id,
+    businesses: [{ businessId: workspace.id, role: 'owner' }] });
+  batch.set(workspace.collection('members').doc(actors.staff.localId), { status: 'active', permissions: { reports: 'view' } });
+  batch.set(workspace.collection('invites').doc('staff-invite'), { status: 'pending' });
+  for (const [path, data] of [
+    ['parties/customer', party],
+    ['items/widget', { type: 'product', name: 'Widget', purchasePrice: 35, currentStock: 8, stockByGodown: [{ godownId: 'main', quantity: 8 }] }],
+    ['godowns/main', { name: 'Main' }],
+    ['transactions/invoice', invoice], ['transactions/payment', payment],
+    ['transactions/next-month-payment', nextMonthPayment],
+    ['transactions/new-month', { ...invoice, number: 'OUTSIDE-MONTH', date: '2026-12-01' }],
+    ['expenseCategories/rent', { name: 'Rent' }],
+    ['expenses/rent-record', { date: '2026-11-20', amount: 20, paymentMethod: 'cash', categoryId: 'rent', categoryName: 'Rent' }],
+    ['bank_accounts/bank', { accountName: 'Bank', type: 'bank', openingBalance: 100, currentBalance: 140 }],
+    ['bank_accounts/bank/statements/november', { openingPaise: 10_000, closingPaise: 14_000, importedAt: new Timestamp(1_785_000_000, 700_000) }],
+    ['bank_accounts/bank/statement_rows/deposit', { statementId: 'november', match: { recordId: 'payment' } }],
+    ['_bankMatches/payment-payment', { accountId: 'bank', rowId: 'deposit' }],
+    ['recurring_schedules/monthly-sale', { status: 'active', kind: 'sales', sourceId: 'invoice', nextRunAt: now + 1e12 }],
+    ['business_approvals/pending', { status: 'pending', submission: { input: { businessId: workspace.id } } }],
+  ]) batch.set(db.doc(`${workspace.path}/${path}`), data);
+  batch.set(db.collection('report_snapshots').doc('workspace-data-report'), { businessId: workspace.id,
+    createdBy: actors.owner.localId, name: 'Sample report', shareId: 'old-public-link' });
+  await batch.commit();
+  receipt = await uploadExpenseReceipt(db, receiptBucket(app), actors.owner.localId,
+    { businessId: workspace.id, expenseId: 'rent-record' }, { name: 'receipt.pdf', size: receiptBytes.length, contentType: 'application/pdf' }, receiptBytes);
+});
+after(async () => { await deleteApp(app); aliases.deregister(); });
+
+const headers = actor => ({ 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${actors[actor].idToken}` } : {}) });
+const request = (actor, query = '', body) => new Request(`http://localhost/api/workspace-data?businessId=${workspace.id}${query}`, {
+  headers: headers(actor), ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+});
+
+test('monthly scheduling produces one private workbook for the closed local period', async () => {
+  const input = { action: 'save', businessId: workspace.id, timeZone: zone, enabled: true };
+  assert.equal((await GET(request(null))).status, 401);
+  assert.equal((await POST(request('staff', '', input))).status, 403);
+  assert.equal((await GET(request('outsider'))).status, 403);
+  const set = await manageAccountantExports(db, actors.owner.localId, input, now);
+  assert.equal(set.nextPeriod, '2026-11');
+  assert.deepEqual(await runAccountantQueue(db, now - 1), { checked: 0, created: 0, failed: 0 });
+  const results = await Promise.all([runAccountantQueue(db, now), runAccountantQueue(db, now)]);
+  assert.equal(results.reduce((sum, result) => sum + result.created, 0), 1);
+  assert.equal((await workspace.collection('accountant_exports').get()).size, 1);
+  assert.equal((await GET(request('staff', '&action=workbook&period=2026-11'))).status, 403);
+  const response = await GET(request('owner', '&action=workbook&period=2026-11'));
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const workbook = read(Buffer.from(await response.arrayBuffer()));
+  const register = utils.sheet_to_json(workbook.Sheets['Sales Register'], { header: 1 });
+  assert.deepEqual(register[3], ['2026-11-20', 'BOOK-001', 'Customer', 100, 18, 118]);
+  assert.equal(register.length, 4);
+  const cash = utils.sheet_to_json(workbook.Sheets['Cash Flow'], { header: 1 });
+  assert.deepEqual(cash.slice(3), [['Total Inflows', 40], ['Total Outflows', 20], ['Net Operating Cash Flow', 20]]);
+  assert.equal((await (await GET(request('owner'))).json()).nextPeriod, '2026-12');
+  await manageAccountantExports(db, actors.owner.localId, { ...input, enabled: false }, now);
+  assert.deepEqual(await runAccountantQueue(db, scheduleDueAt('2027-01-01', zone)), { checked: 0, created: 0, failed: 0 });
+  process.env.CRON_SECRET = 'synthetic-accountant-cron-secret';
+  assert.equal((await cron(new Request('http://localhost/api/workspace-data/cron'))).status, 401);
+  assert.equal((await cron(new Request('http://localhost/api/workspace-data/cron', {
+    headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+  }))).status, 200);
+});
+
+test('signed recovery preserves balances, linked documents and receipt bytes in an owner-only copy', async () => {
+  assert.equal((await GET(request('staff', '&action=backup'))).status, 403);
+  const download = await GET(request('owner', '&action=backup'));
+  assert.equal(download.status, 200);
+  const backup = await download.json();
+  const query = `&action=restore&requestId=${randomUUID()}`;
+  assert.equal((await POST(request('outsider', query, backup))).status, 403);
+  assert.equal((await POST(request('owner', query, { ...backup, payload: backup.payload + 'a' }))).status, 400);
+  const restores = await Promise.all([POST(request('owner', query, backup)), POST(request('owner', query, backup))]);
+  assert.deepEqual(restores.map(response => response.status), [200, 200]);
+  const [{ businessId }, replay] = await Promise.all(restores.map(response => response.json()));
+  assert.equal(replay.businessId, businessId);
+  assert.notEqual(businessId, workspace.id);
+  const recovered = db.collection('businesses').doc(businessId);
+  assert.equal((await recovered.get()).get('name'), 'Recovery Traders (restored)');
+  assert.equal((await recovered.collection('members').get()).size, 1);
+  assert.equal((await recovered.collection('invites').get()).size, 0);
+  const restoredRecords = (await recovered.collection('transactions').get()).docs.map(doc => ({ ...doc.data(), id: doc.id }));
+  assert.equal(buildPartyLedger(party, restoredRecords).balance, buildPartyLedger(party, [
+    { ...invoice, id: 'invoice' }, { ...payment, id: 'payment' }, { ...invoice, id: 'new-month' },
+    { ...nextMonthPayment, id: 'next-month-payment' },
+  ]).balance);
+  assert.equal(restoredRecords.find(doc => doc.id === 'payment').linkedInvoiceId, 'invoice');
+  assert.deepEqual((await recovered.collection('items').doc('widget').get()).get('stockByGodown'), [{ godownId: 'main', quantity: 8 }]);
+  assert.equal((await db.doc(`${recovered.path}/bank_accounts/bank`).get()).get('currentBalance'), 140);
+  assert.ok((await db.doc(`${recovered.path}/bank_accounts/bank/statements/november`).get()).get('importedAt')
+    .isEqual(new Timestamp(1_785_000_000, 700_000)));
+  assert.equal((await db.doc(`${recovered.path}/bank_accounts/bank/statement_rows/deposit`).get()).get('match.recordId'), 'payment');
+  assert.equal((await recovered.collection('recurring_schedules').doc('monthly-sale').get()).get('status'), 'cancelled');
+  assert.equal((await workspace.collection('recurring_schedules').doc('monthly-sale').get()).get('status'), 'active');
+  assert.equal((await recovered.collection('business_approvals').doc('pending').get()).get('status'), 'rejected');
+  const reports = await db.collection('report_snapshots').where('businessId', '==', businessId).get();
+  assert.equal(reports.size, 1);
+  assert.equal(reports.docs[0].get('shareId'), undefined);
+  const restoredReceipt = await downloadExpenseReceipt(db, receiptBucket(app), actors.owner.localId,
+    { businessId, expenseId: 'rent-record', receiptId: receipt.id });
+  assert.deepEqual(restoredReceipt.bytes, receiptBytes);
+  const exportDoc = 'accountant_exports/2026-11';
+  assert.deepEqual((await db.doc(`${recovered.path}/${exportDoc}`).get()).get('workbook'),
+    (await db.doc(`${workspace.path}/${exportDoc}`).get()).get('workbook'));
+});
+
+test('a receipt write failure leaves no restored workspace visible and the same request can be retried', async () => {
+  const backup = JSON.parse(await createWorkspaceBackup(workspace, actors.owner.localId, () => receiptBucket(app)));
+  const archive = verifyWorkspaceBackup(backup);
+  const restoreId = randomUUID();
+  const previous = (await db.collection('businesses').get()).size;
+  await assert.rejects(() => restoreWorkspaceBackup(db, actors.owner.localId, restoreId, archive, () => ({
+    file: () => ({ save: async () => { throw new Error('Synthetic Storage failure'); }, delete: async () => {} }),
+  })), /Synthetic Storage failure/);
+  assert.equal((await db.collection('businesses').get()).size, previous);
+  const saved = await restoreWorkspaceBackup(db, actors.owner.localId, restoreId, archive, () => receiptBucket(app));
+  assert.ok(saved.businessId);
+});
+
+test('a failed workbook stays due and is generated once on the next eligible check', async () => {
+  const target = db.collection('businesses').doc();
+  await target.set({ ownerId: actors.owner.localId });
+  await manageAccountantExports(db, actors.owner.localId, { action: 'save', businessId: target.id, timeZone: zone, enabled: true }, now);
+  const run = db.runTransaction.bind(db);
+  let failed = false;
+  db.runTransaction = async (callback, options) => {
+    if (!failed && options?.readOnly) {
+      failed = true;
+      throw new Error('Synthetic workbook read failure');
+    }
+    return run(callback, options);
+  };
+  try {
+    assert.deepEqual(await runAccountantQueue(db, now), { checked: 1, created: 0, failed: 1 });
+  } finally {
+    delete db.runTransaction;
+  }
+  const schedule = target.collection('_accountantSchedules').doc('monthly');
+  assert.equal((await schedule.get()).get('nextPeriod'), '2026-11');
+  assert.match((await schedule.get()).get('lastFailure'), /could not be generated/);
+  assert.deepEqual(await runAccountantQueue(db, now + 3_599_999), { checked: 0, created: 0, failed: 0 });
+  assert.deepEqual(await runAccountantQueue(db, now + 3_600_000), { checked: 1, created: 1, failed: 0 });
+  assert.equal((await target.collection('accountant_exports').get()).size, 1);
+  assert.equal((await schedule.get()).get('lastFailure'), undefined);
+});

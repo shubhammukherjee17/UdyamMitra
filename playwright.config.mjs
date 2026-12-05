@@ -35,6 +35,7 @@ export default defineConfig({
       NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: `${projectId}.firebaseapp.com`,
       NEXT_PUBLIC_FIREBASE_PROJECT_ID: projectId,
       FIREBASE_PROJECT_ID: projectId,
+      WORKSPACE_BACKUP_SECRET: 'release-test-workspace-backups-only',
       APP_URL: baseURL,
       SMTP_USER: '', SMTP_PASS: '', EMAIL_USER: '', EMAIL_PASS: '',
     },

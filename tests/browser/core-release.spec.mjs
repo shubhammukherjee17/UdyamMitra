@@ -560,6 +560,41 @@ test('owner and billing staff complete the core business journey', async ({ page
       await expect(staff.getByRole('button', { name: 'Check now' })).toHaveCount(0);
       await expect(staff.getByRole('heading', { name: 'Delivery history' })).toHaveCount(0);
     });
+
+    await test.step('Owner downloads a scheduled workbook and restores a backup into a separate workspace', async () => {
+      await owner.goto('/reports');
+      await owner.getByRole('link', { name: 'Scheduled exports', exact: true }).click();
+      await owner.getByLabel('Enable monthly exports').check();
+      await owner.getByRole('button', { name: 'Save export schedule' }).click();
+      await expect(owner.getByText('Export schedule saved.', { exact: true })).toBeVisible();
+      const generate = owner.getByRole('button', { name: 'Generate due workbook' });
+      await generate.click();
+      await expect(owner.getByText(/Workbook generated for/)).toBeVisible();
+      const workbookButton = owner.getByRole('button', { name: /^Download \d{4}-\d{2} XLSX$/ });
+      await expect(workbookButton).toHaveCount(1);
+      const workbookPromise = owner.waitForEvent('download');
+      await workbookButton.click();
+      const workbook = await workbookPromise;
+      expect(workbook.suggestedFilename()).toMatch(/^accountant-\d{4}-\d{2}\.xlsx$/);
+      const contents = await readFile(await workbook.path());
+      expect(contents.subarray(0, 2).toString()).toBe('PK');
+
+      const backupPromise = owner.waitForEvent('download');
+      await owner.getByRole('button', { name: 'Download workspace backup' }).click();
+      const backup = await backupPromise;
+      const file = await readFile(await backup.path());
+      expect(JSON.parse(file).format).toBe('udyammitra-backup-v1');
+      await owner.getByLabel('UdyamMitra backup file').setInputFiles({ name: backup.suggestedFilename(), mimeType: 'application/json', buffer: file });
+      await owner.getByRole('button', { name: 'Restore as new workspace' }).click();
+      await expect(owner).toHaveURL(/\/dashboard$/);
+      await owner.goto('/inventory');
+      await expect(stockCell(owner, 7)).toBeVisible();
+      await owner.goto('/sales');
+      await expect(row(owner, secondInvoiceNumber)).toBeVisible();
+      await owner.goto('/settings');
+      await expect(owner.getByText('Release Test Traders (restored)', { exact: true }).first()).toBeVisible();
+      await expect(owner.getByText('Release Test Traders', { exact: true }).first()).toBeVisible();
+    });
   } finally {
     await staffContext.close();
   }

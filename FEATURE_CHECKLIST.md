@@ -81,7 +81,8 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 - [x] Request owner approval for purchase bills and expenses, and review decisions, posting activity, and denied attempts in the business audit history. [Retest steps](TESTING.md#approvals-and-business-audit-history)
 - [x] Deliver scheduled in-app reminders for invoices due soon, due today or overdue, and low stock. Keep delivery and failure history. [Retest steps](TESTING.md#scheduled-reminders)
 - [ ] Add external reminder channels and delivery tracking when enabled.
-- [ ] Validate financial reports using accountant-reviewed fixtures. Add accountant exports, scheduled report delivery, and full workspace backup and restore.
+- [x] Generate private monthly accountant workbooks and restore signed workspace backups within the in-app limits. [Retest steps](TESTING.md#scheduled-exports-and-workspace-recovery)
+- [ ] Validate financial reports using accountant-reviewed fixtures and add external scheduled report delivery when enabled.
 
 ### P2 · Expand integrations and clinic operations
 

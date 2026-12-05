@@ -6,9 +6,9 @@ UdyamMitra is a business management web app for Indian MSMEs and healthcare prac
 
 ## Project status
 
-**Checkpoint 38 — Scheduled Reminders is complete and verified locally.** That checkpoint's verification included 248 automated tests, six signed-in Edge tests, and the Node.js 24 production build. The project checklist tracks hosted verification separately.
+**Checkpoint 39 — Scheduled Exports and Workspace Recovery is complete and verified locally.** Verification included 253 automated tests, six signed-in Edge tests, and the Node.js 24 production build. The project checklist tracks hosted verification separately.
 
-**Next checkpoint: 39 — Scheduled Exports and Workspace Recovery.** It covers scheduled accountant exports and a backup and restore workflow that preserves workspace records, balances, and relationships. [Checkpoint roadmap](PROJECT_CHECKPOINTS.md)
+**Next checkpoint: 40 — GST Integrations.** It covers input tax credit reconciliation, e-invoicing, e-way bills, and a filing calendar. [Checkpoint roadmap](PROJECT_CHECKPOINTS.md)
 
 ## What the app does
 
@@ -21,6 +21,7 @@ UdyamMitra is a business management web app for Indian MSMEs and healthcare prac
 | Banking and reports | Manual bank and cash accounts, CSV statement imports and reconciliation, financial statements, saved report snapshots, and PDF, CSV, and Excel exports. GSTR-1 output is available as a review draft. |
 | Recurring transactions | Weekly or monthly invoices and expenses with a workspace-selected time zone, manual checks for due records, and cancellation of future occurrences. |
 | Approvals and reminders | Optional owner approval for staff's manual purchase bills and expenses, business audit history, and an in-app inbox for invoice and low-stock reminders. |
+| Workspace data | Private monthly accountant workbooks and signed backups that restore business records and eligible receipts into a new workspace. |
 | Clinic workspace | Patient, doctor, and service directories, clinic billing and collections, refunds, pharmacy stock and expiry tracking, supplier purchases, expenses, and clinic reports and audit history. |
 | AI tools | Local answers to common bookkeeping questions, optional NVIDIA NIM assistance, and receipt or item extraction for review before saving. |
 
@@ -55,7 +56,8 @@ Use the same Firebase project for the browser SDK and Firebase Admin. For server
 | Feature | Additional configuration |
 | --- | --- |
 | Expense receipt attachments | Provision a private Cloud Storage bucket and set `FIREBASE_STORAGE_BUCKET` to its name. The server also accepts `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` as a fallback. Give Firebase Admin access to manage receipt objects and publish the Storage rules. |
-| Daily recurring postings and reminders | Set a random, Production-only `CRON_SECRET` of at least 16 characters. Both jobs share this secret. Owners enable reminders under **Notifications → Scheduled reminders**. |
+| Scheduled jobs | Set a random, Production-only `CRON_SECRET` of at least 16 characters. Recurring postings, reminders, and accountant exports share it. |
+| Workspace backups | Set a separate, stable server-only `WORKSPACE_BACKUP_SECRET` of at least 32 characters. Recovery needs the same key used to sign the backup. [Backup and restore workflow](TESTING.md#back-up-and-restore-a-workspace) |
 | Cloud AI and document extraction | Set the server-only `NVIDIA_API_KEY`. Staff need the relevant workspace permission. |
 | Optional automated invitation email | Set `APP_URL` to the deployed HTTPS origin and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, and `SMTP_PASS`. The team page also provides an invitation link and a Gmail draft option. |
 

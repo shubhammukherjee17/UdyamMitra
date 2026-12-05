@@ -43,6 +43,16 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "accountant_exports",
+      "fieldPath": "workbook",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "_accountantSchedules",
+      "fieldPath": "wakeAt",
+      "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }]
+    },
+    {
       "collectionGroup": "_reminderSchedules",
       "fieldPath": "wakeAt",
       "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }]
