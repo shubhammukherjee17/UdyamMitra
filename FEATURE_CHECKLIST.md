@@ -86,8 +86,10 @@ Use a test workspace with sample data. Since these workflows were reviewed in co
 
 ### P2 · Expand integrations and clinic operations
 
-- [ ] Complete GST portal-compatible filing exports, add input tax credit reconciliation, and implement e-invoice and e-way bill workflows and a filing calendar. Verify current portal requirements when implementing.
-- [ ] Add inventory barcodes, unit conversions, item variants, and batch or serial tracking for general inventory. Extend clinic pharmacy lot tracking where needed.
+- [x] Review GSTR-2B B2B matches, view the standard filing calendar, and prepare single-document e-invoice and road e-way bill requests with manual portal-result tracking. [Retest steps](TESTING.md#gst-integrations)
+- [ ] Connect and verify live GST provider submission, additional GST document types, and portal-compatible return filing exports.
+- [x] Use unique workspace barcodes, alternate-unit conversion, and separate variant and batch stock items. Round-trip the catalog through XLSX. [Retest steps](TESTING.md#inventory-extensions)
+- [ ] Add individual serial-number tracking and extend clinic pharmacy lot tracking where needed.
 - [ ] Add clinic payment reconciliation and finer permissions for reception, pharmacy, accounting, and doctors.
 - [ ] Add offline PWA workflows with queued writes and sync conflict handling, and integrations for accounting and commerce systems.
 

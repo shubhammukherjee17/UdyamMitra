@@ -11,6 +11,7 @@ import { useNotificationStore } from '@/store/useNotificationStore';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { usePermission } from '@/hooks/useAuth';
 import { isInventoryLossCategory, type RecordExpense } from '@/lib/expenses/request';
+import { itemDisplayName } from '@/lib/inventory/catalog';
 import { workspaceRevision } from '@/lib/workspace/revision';
 import { moneyPaise } from '@/lib/parties/ledger';
 import { ExpenseReceiptActions } from '@/components/expenses/ExpenseReceiptActions';
@@ -303,7 +304,7 @@ export default function ExpensesPage() {
                         >
                           <option value="">Select Item</option>
                           {items.filter(i => i.type === 'product').map(i => (
-                            <option key={i.id} value={i.id}>{i.name} (Stock: {i.currentStock})</option>
+                            <option key={i.id} value={i.id}>{itemDisplayName(i)} (Stock: {i.currentStock})</option>
                           ))}
                         </select>
                       </div>

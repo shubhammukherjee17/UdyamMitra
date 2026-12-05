@@ -11,6 +11,8 @@ import { ArrowLeft, Plus, Trash2, Save } from 'lucide-react';
 import { format } from 'date-fns';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { itemDisplayName, lookupBarcode } from '@/lib/inventory/catalog';
+import { AlternateQuantity } from '@/components/inventory/AlternateQuantity';
 
 type InvoiceFormData = {
   partyId: string;
@@ -39,6 +41,8 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
   const documentLabel = isQuotation ? 'Quotation' : 'Invoice';
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [barcode, setBarcode] = useState('');
+  const [barcodeError, setBarcodeError] = useState('');
   const submitting = useRef(false);
   const requestId = useRef<string | null>(null);
   const invoiceToEdit = transactions.find(t => t.id === editId && t.type === 'sale_invoice');
@@ -103,10 +107,25 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
   const handleItemSelect = (index: number, itemId: string) => {
     const selectedItem = inventoryItems.find(i => i.id === itemId);
     if (selectedItem) {
-      setValue(`items.${index}.name`, selectedItem.name);
+      setValue(`items.${index}.name`, itemDisplayName(selectedItem));
       setValue(`items.${index}.rate`, selectedItem.salePrice);
       setValue(`items.${index}.taxRate`, selectedItem.taxRate);
     }
+  };
+
+  const addByBarcode = () => {
+    const item = lookupBarcode(inventoryItems, barcode);
+    if (!item) { setBarcodeError('No item matches this barcode.'); return; }
+    const empty = watchItems.findIndex(line => !line.itemId);
+    if (empty >= 0) {
+      setValue(`items.${empty}.itemId`, item.id, { shouldValidate: true });
+      handleItemSelect(empty, item.id);
+    } else {
+      append({ itemId: item.id, name: itemDisplayName(item), quantity: 1, rate: item.salePrice,
+        discount: 0, taxRate: item.taxRate, taxAmount: 0, totalAmount: 0, netAmount: 0 }, { shouldFocus: false });
+    }
+    setBarcode('');
+    setBarcodeError('');
   };
 
   const onSubmit = async (data: InvoiceFormData) => {
@@ -285,6 +304,15 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
         <div className="bg-[#141414] rounded-2xl shadow-sm border border-zinc-800 overflow-hidden">
           <div className="p-5 border-b border-zinc-800/80">
             <h2 className="font-semibold text-white">Items</h2>
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+              <label className="grid gap-1 text-xs text-zinc-300">Scan or enter barcode
+                <input value={barcode} onChange={event => { setBarcode(event.target.value); setBarcodeError(''); }}
+                  onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addByBarcode(); } }}
+                  className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white" />
+              </label>
+              <button type="button" onClick={addByBarcode} className="rounded-lg border border-white/15 px-3 py-2 text-sm text-white">Add by barcode</button>
+            </div>
+            {barcodeError && <p role="alert" className="mt-2 text-sm text-red-300">{barcodeError}</p>}
           </div>
           <div className="overflow-x-auto px-5 pb-5 pt-2">
             <table className="w-full text-left font-medium">
@@ -301,7 +329,9 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60">
-                {fields.map((field, index) => (
+                {fields.map((field, index) => {
+                  const item = inventoryItems.find(item => item.id === watchItems[index]?.itemId);
+                  return (
                   <tr key={field.id} className="group">
                     <td className="py-3 pr-4">
                       <select
@@ -314,7 +344,7 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
                       >
                         <option value="">Select Item</option>
                         {inventoryItems.map(item => (
-                          <option key={item.id} value={item.id}>{item.name}</option>
+                          <option key={item.id} value={item.id}>{itemDisplayName(item)}</option>
                         ))}
                       </select>
                       <input type="hidden" {...register(`items.${index}.name`)} />
@@ -325,6 +355,8 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
                         {...register(`items.${index}.quantity`, { valueAsNumber: true })}
                         className="w-full min-w-[80px] px-3 py-2 text-sm font-medium bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white transition-colors"
                       />
+                      {item && <AlternateQuantity key={item.id} item={item}
+                        onUse={quantity => setValue(`items.${index}.quantity`, quantity, { shouldValidate: true })} />}
                     </td>
                     <td className="px-4 py-3">
                       <input
@@ -372,7 +404,8 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

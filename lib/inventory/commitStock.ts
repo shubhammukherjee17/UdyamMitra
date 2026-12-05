@@ -1,6 +1,8 @@
 import { doc, runTransaction, type Firestore } from 'firebase/firestore';
 import type { Item, StockTransfer } from '@/types';
-import { planInventoryOperation, type InventoryOperation } from '@/lib/inventory/stock';
+import { planInventoryOperation, type InventoryOperation, type ItemDetails } from '@/lib/inventory/stock';
+import { itemCatalogFields, itemDisplayName } from '@/lib/inventory/catalog';
+import { updateBarcodeClaim } from '@/lib/inventory/barcodes';
 
 export interface StockCommit {
   item: Item;
@@ -48,13 +50,18 @@ export async function commitStock(
       if (!godown.exists()) throw new Error('A selected godown is no longer available.');
     }
 
-    const details = operation.kind === 'edit' ? operation.details : {};
+    const details: Partial<ItemDetails> = operation.kind === 'edit' ? {
+      ...operation.details, ...itemCatalogFields({ ...item, ...operation.details }),
+    } : {};
+    if (operation.kind === 'edit' && !await updateBarcodeClaim(
+      transaction, scope, item.id, item.barcode ?? '', details.barcode ?? '',
+    )) throw new Error('This barcode already belongs to another item.');
     const hasChanges = operation.kind !== 'adjust' || adjustments.length > 0;
     const updates = { ...details, currentStock, stockByGodown, stockRevision: (item.stockRevision ?? 0) + 1 };
     if (hasChanges) transaction.update(itemRef, updates);
     if (operation.kind === 'transfer') {
       const transfer = {
-        date, itemId: item.id, itemName: item.name,
+        date, itemId: item.id, itemName: itemDisplayName(item),
         fromGodownId: operation.fromGodownId, toGodownId: operation.toGodownId,
         quantity: operation.quantity, reason: operation.reason ?? '',
       };
@@ -65,7 +72,7 @@ export async function commitStock(
 
     for (const [index, adjustment] of adjustments.entries()) {
       transaction.set(doc(scope, 'stock_adjustments', `${operationId}_${index}`), {
-        ...adjustment, date, itemId: item.id, itemName: operation.kind === 'edit' ? operation.details.name : item.name,
+        ...adjustment, date, itemId: item.id, itemName: itemDisplayName({ ...item, ...details }),
         reason: operation.kind === 'adjust' ? operation.reason : 'Direct Edit (Item Details)',
         notes: operation.kind === 'adjust' ? operation.notes ?? '' : 'Stock updated via Edit Item page',
       });

@@ -7,13 +7,15 @@ import { ArrowLeftRight, X, AlertTriangle } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useStockSubmission } from '@/hooks/useStockSubmission';
 import { stockAt } from '@/lib/inventory/stock';
+import { itemDisplayName } from '@/lib/inventory/catalog';
+import { AlternateQuantity } from '@/components/inventory/AlternateQuantity';
 
 export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => void, onCancel?: () => void }) {
     const { items, godowns } = useMasterDataStore();
     const { submitStock, saving: isSubmitting } = useStockSubmission();
     const [errorStr, setErrorStr] = useState<string | null>(null);
 
-    const { register, handleSubmit, control, reset } = useForm<Omit<StockTransfer, 'id' | 'date' | 'itemName'>>({
+    const { register, handleSubmit, control, reset, setValue } = useForm<Omit<StockTransfer, 'id' | 'date' | 'itemName'>>({
         defaultValues: {
             itemId: '',
             fromGodownId: '',
@@ -97,7 +99,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                         >
                             <option value="">-- Choose Item --</option>
                             {items.filter(item => item.type === 'product').map(item => (
-                                <option key={item.id} value={item.id}>{item.name}</option>
+                                <option key={item.id} value={item.id}>{itemDisplayName(item)}</option>
                             ))}
                         </select>
                     </div>
@@ -145,6 +147,8 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                                 placeholder="0"
                                 className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
                             />
+                            {selectedItem && <AlternateQuantity key={selectedItem.id} item={selectedItem}
+                                onUse={quantity => setValue('quantity', quantity, { shouldValidate: true })} />}
                         </div>
 
                         <div className="space-y-2">

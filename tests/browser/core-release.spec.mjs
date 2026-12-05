@@ -595,6 +595,151 @@ test('owner and billing staff complete the core business journey', async ({ page
       await expect(owner.getByText('Release Test Traders (restored)', { exact: true }).first()).toBeVisible();
       await expect(owner.getByText('Release Test Traders', { exact: true }).first()).toBeVisible();
     });
+
+    await test.step('Owner reviews GSTR-2B, checks filing dates and prepares GST portal documents', async () => {
+      const recipientGstin = '27AAAAA0000A1Z2';
+      const buyerGstin = '29BBBBB0000B1ZP';
+      const vendorGstin = '07CCCCC0000C1ZM';
+      const app = initializeApp({ projectId: 'demo-udyammitra-release' }, 'core-release-gst-fixture');
+      let purchase;
+      try {
+        const { uid } = await getAuth(app).getUserByEmail(ownerEmail);
+        const db = getFirestore(app);
+        const id = (await db.collection('users').doc(uid).get()).get('currentBusinessId');
+        const workspace = db.collection('businesses').doc(id);
+        const customerDoc = (await workspace.collection('parties').where('name', '==', customer).get()).docs[0];
+        const vendorDoc = (await workspace.collection('parties').where('name', '==', supplier).get()).docs[0];
+        purchase = (await workspace.collection('transactions').where('number', '==', billNumber).get()).docs[0].data();
+        const batch = db.batch();
+        batch.update(workspace, { gstin: recipientGstin });
+        batch.update(customerDoc.ref, { gstin: buyerGstin });
+        batch.update(vendorDoc.ref, { gstin: vendorGstin });
+        await batch.commit();
+      } finally {
+        await deleteApp(app);
+      }
+      await owner.goto('/reports');
+      await owner.getByRole('link', { name: 'GST workspace' }).click();
+      const day = purchase.date.slice(0, 10);
+      const selectedMonth = day.slice(0, 7);
+      await owner.getByLabel('Return month').fill(selectedMonth);
+      await expect(owner.getByText('GSTR-3B', { exact: true })).toBeVisible();
+      const statement = { data: { gstin: recipientGstin, rtnprd: selectedMonth.slice(5) + selectedMonth.slice(0, 4),
+        docdata: { b2b: [{ ctin: vendorGstin, inv: [{ inum: billNumber, dt: day.split('-').reverse().join('-'),
+          txval: purchase.subTotal - purchase.discountTotal, igst: purchase.taxAmountTotal, itcavl: 'Y', rev: 'N' }] }] } } };
+      await owner.getByLabel('GSTR-2B JSON file').setInputFiles({ name: 'gstr2b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(statement)) });
+      await owner.getByRole('button', { name: 'Compare purchase bills' }).click();
+      await expect(row(owner, billNumber).getByText('Matched amounts', { exact: true })).toBeVisible();
+
+      await owner.goto('/sales');
+      await row(owner, secondInvoiceNumber).getByTitle('View details').click();
+      await owner.getByRole('link', { name: 'GST documents' }).click();
+      async function prepare(road) {
+        await owner.getByLabel('Dispatch street').fill('10 Main Road');
+        await owner.getByLabel('Dispatch city').fill('Pune');
+        await owner.getByLabel('Dispatch PIN code').fill('411001');
+        await owner.getByLabel('Destination street').fill('22 Market Road');
+        await owner.getByLabel('Destination city').fill('Bengaluru');
+        await owner.getByLabel('Destination PIN code').fill('560001');
+        await owner.getByLabel('Place of supply').selectOption('29');
+        await owner.getByLabel('HSN/SAC for line 1').fill('847130');
+        await owner.getByLabel('Unit for line 1').selectOption('PCS');
+        if (road) {
+          await owner.getByLabel('Vehicle number').fill('MH12AB1234');
+          await owner.getByLabel('Road distance (km)').fill('800');
+        }
+        await owner.getByLabel('I confirmed the regular domestic B2B sale details.').check();
+        await owner.getByRole('button', { name: 'Prepare GST payload' }).click();
+        await expect(owner.getByText('GST payload prepared.', { exact: true })).toBeVisible();
+      }
+      await prepare(false);
+      const download = owner.waitForEvent('download');
+      await owner.getByRole('button', { name: 'Download request JSON' }).click();
+      const payload = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+      expect(payload.DocDtls.No).toBe(secondInvoiceNumber);
+      await owner.getByLabel('Portal rejection reason').fill('Check dispatch PIN');
+      await owner.getByRole('button', { name: 'Record rejection' }).click();
+      await expect(owner.getByText('Portal rejection · Check dispatch PIN', { exact: true })).toBeVisible();
+      await prepare(false);
+      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      await owner.getByLabel('Invoice Reference Number').fill('a'.repeat(64));
+      await owner.getByLabel('Acknowledgement number').fill('123456789012345');
+      await owner.getByLabel('Portal issue date').fill(today);
+      await owner.getByRole('button', { name: 'Record official reference' }).click();
+      await expect(owner.getByText(/Acknowledgement 123456789012345/)).toBeVisible();
+      await owner.reload();
+      await expect(owner.getByText(/Acknowledgement 123456789012345/)).toBeVisible();
+
+      await owner.getByRole('button', { name: 'E-way bill', exact: true }).click();
+      await prepare(true);
+      await owner.getByLabel('E-way bill number').fill('987654321012');
+      await owner.getByLabel('Portal issue date').fill(today);
+      await owner.getByRole('button', { name: 'Record official reference' }).click();
+      await expect(owner.getByText(/Official reference recorded · 987654321012/)).toBeVisible();
+    });
+
+    await test.step('Owner moves and invoices an exact batch by barcode and round-trips its catalog workbook', async () => {
+      const barcode = '0012345678905';
+      const name = 'Release Tube';
+      const stockRow = page => row(page, 'Release Tube · Blue · Batch LOT-01');
+      const lotStock = (page, quantity) =>
+        stockRow(page).getByRole('cell', { name: new RegExp(`^${String(quantity).split('').join('\\s*')}\\s+PCS`) });
+      await owner.goto('/inventory');
+      await owner.getByRole('button', { name: 'Add Item', exact: true }).click();
+      await field(owner, 'name').fill(name);
+      await owner.getByLabel('Barcode', { exact: true }).fill(barcode);
+      await owner.getByLabel('Variant', { exact: true }).fill('Blue');
+      await owner.getByLabel('Batch number', { exact: true }).fill('LOT-01');
+      await owner.getByLabel('Batch expiry', { exact: true }).fill('2099-12-31');
+      await owner.getByLabel('Alternate unit', { exact: true }).fill('BOX');
+      await owner.getByLabel('Base units per alternate', { exact: true }).fill('12');
+      await field(owner, 'purchasePrice').fill('5');
+      await field(owner, 'openingStock').fill('24');
+      await owner.getByRole('button', { name: 'Save Item', exact: true }).click();
+      await expect(owner).toHaveURL(/\/inventory$/);
+      await expect(lotStock(owner, 24)).toBeVisible();
+      await stockRow(owner).getByTitle('Restock', { exact: true }).click();
+      await owner.getByText('Convert BOX', { exact: true }).click();
+      await owner.getByLabel('BOX quantity', { exact: true }).fill('1');
+      await owner.getByRole('button', { name: 'Use base quantity', exact: true }).click();
+      await owner.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(lotStock(owner, 36)).toBeVisible();
+
+      await owner.goto('/sales/new');
+      await field(owner, 'partyId').selectOption({ label: `${customer} (29BBBBB0000B1ZP)` });
+      await field(owner, 'number').fill('RELEASE-LOT-01');
+      await owner.getByLabel('Scan or enter barcode').fill(barcode);
+      await owner.getByLabel('Scan or enter barcode').press('Enter');
+      await expect(field(owner, 'items.0.rate')).toHaveValue('6');
+      await owner.getByText('Convert BOX', { exact: true }).click();
+      await owner.getByLabel('BOX quantity', { exact: true }).fill('1');
+      await owner.getByRole('button', { name: 'Use base quantity', exact: true }).click();
+      await expect(field(owner, 'items.0.quantity')).toHaveValue('12');
+      await owner.getByRole('button', { name: 'Save Invoice', exact: true }).click();
+      await row(owner, 'RELEASE-LOT-01').getByTitle('View details').click();
+      await expect(owner.getByText('Release Tube · Blue · Batch LOT-01', { exact: true })).toBeVisible();
+      await expect(owner.getByText('12 PCS', { exact: true })).toBeVisible();
+
+      await owner.goto('/inventory');
+      await owner.getByPlaceholder('Search by item, variant, batch, or barcode').fill(barcode);
+      await expect(lotStock(owner, 24)).toBeVisible();
+      const workbookPromise = owner.waitForEvent('download');
+      await owner.getByRole('button', { name: 'Export catalog XLSX', exact: true }).click();
+      const workbook = await workbookPromise;
+      const bytes = await readFile(await workbook.path());
+      await owner.goto('/settings');
+      await owner.getByRole('button').filter({ has: owner.getByText('Release Test Traders', { exact: true }) }).click();
+      await expect(owner.getByRole('button').filter({ has: owner.getByText('Release Test Traders', { exact: true }) })).toHaveAttribute('aria-pressed', 'true');
+      await owner.goto('/inventory/import');
+      await owner.locator('input[type="file"]').setInputFiles({ name: 'catalog.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: bytes });
+      await expect(stockRow(owner).getByText(barcode, { exact: true })).toBeVisible();
+      await expect(stockRow(owner).getByText('1 BOX = 12 PCS', { exact: true })).toBeVisible();
+      await owner.getByRole('button', { name: 'Import 1 Items', exact: true }).click();
+      await expect(stockRow(owner).getByText('Saved', { exact: true })).toBeVisible();
+      await owner.goto('/inventory');
+      await expect(lotStock(owner, 24)).toBeVisible();
+    });
   } finally {
     await staffContext.close();
   }

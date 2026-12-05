@@ -389,9 +389,40 @@ service cloud.firestore {
       }
 
       // Inventory items
+      function currentBarcode(data) {
+        return data.get('barcode', '');
+      }
+
+      function validBarcodeClaim(itemId) {
+        let barcode = currentBarcode(request.resource.data);
+        return barcode == '' || (barcode is string && barcode.matches('[A-Z0-9][A-Z0-9._-]{0,63}') &&
+          existsAfter(/databases/$(database)/documents/businesses/$(businessId)/item_barcodes/$(barcode)) &&
+          getAfter(/databases/$(database)/documents/businesses/$(businessId)/item_barcodes/$(barcode)).data.itemId == itemId);
+      }
+
+      function oldBarcodeReleased() {
+        let barcode = currentBarcode(resource.data);
+        return barcode == '' || !existsAfter(/databases/$(database)/documents/businesses/$(businessId)/item_barcodes/$(barcode));
+      }
+
+      match /item_barcodes/{barcode} {
+        allow get: if hasPermission(businessId, 'inventory', 'edit');
+        allow create: if hasPermission(businessId, 'inventory', 'edit') &&
+          barcode.matches('[A-Z0-9][A-Z0-9._-]{0,63}') &&
+          request.resource.data.keys().hasOnly(['itemId']) && request.resource.data.itemId is string &&
+          existsAfter(/databases/$(database)/documents/businesses/$(businessId)/items/$(request.resource.data.itemId)) &&
+          getAfter(/databases/$(database)/documents/businesses/$(businessId)/items/$(request.resource.data.itemId)).data.barcode == barcode;
+        allow delete: if hasPermission(businessId, 'inventory', 'edit') &&
+          (!existsAfter(/databases/$(database)/documents/businesses/$(businessId)/items/$(resource.data.itemId)) ||
+            getAfter(/databases/$(database)/documents/businesses/$(businessId)/items/$(resource.data.itemId)).data.get('barcode', '') != barcode);
+      }
+
       match /items/{itemId} {
         allow read: if hasPermission(businessId, 'inventory', 'view');
-        allow write: if hasPermission(businessId, 'inventory', 'edit');
+        allow create: if hasPermission(businessId, 'inventory', 'edit') && validBarcodeClaim(itemId);
+        allow update: if hasPermission(businessId, 'inventory', 'edit') &&
+          (currentBarcode(resource.data) == currentBarcode(request.resource.data) || (validBarcodeClaim(itemId) && oldBarcodeReleased()));
+        allow delete: if hasPermission(businessId, 'inventory', 'edit') && oldBarcodeReleased();
       }
 
       // Godowns / warehouses
@@ -444,6 +475,9 @@ service cloud.firestore {
       match /_businessPolicies/{policyId} {
         allow read, write: if false;
       }
+
+      match /gst_documents/{documentId} { allow read, write: if false; }
+      match /_gstDocumentKeys/{key} { allow read, write: if false; }
 
       match /_accountantSchedules/{scheduleId} { allow read, write: if false; }
       match /accountant_exports/{period} { allow read, write: if false; }

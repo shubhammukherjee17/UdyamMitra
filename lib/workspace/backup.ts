@@ -10,10 +10,10 @@ import { OWNER_PERMISSIONS } from '@/types/team';
 // Access grants, support tickets and delivery credentials are tied to the source workspace.
 const collections = [
   'transactions', 'sales', 'purchases', 'parties', 'items', 'godowns', 'expenses', 'expenseCategories', 'bank_accounts',
-  'stock_transfers', 'stock_adjustments', 'stock_operations', 'contact_import_keys', 'item_import_keys', '_bankMatches',
+  'stock_transfers', 'stock_adjustments', 'stock_operations', 'contact_import_keys', 'item_import_keys', 'item_barcodes', '_bankMatches',
   '_saleRequests', '_purchaseRequests', '_expenseRequests', '_returnRequests', 'recurring_schedules', 'business_approvals',
   'business_audit', '_businessPolicies', 'reminder_alerts', 'reminder_runs', '_reminderSchedules', '_reminderStock',
-  '_accountantSchedules', 'accountant_exports', 'clinic_bills', 'clinic_patients', 'clinic_doctors', 'clinic_services',
+  '_accountantSchedules', 'accountant_exports', 'gst_documents', '_gstDocumentKeys', 'clinic_bills', 'clinic_patients', 'clinic_doctors', 'clinic_services',
   'clinic_inventory', 'clinic_suppliers', 'clinic_expenses', 'clinic_purchases', 'clinic_payments', 'clinic_stock_adjustments',
   'clinic_audits', 'clinic_settings', '_clinicBillRequests', '_clinicSettlementRequests', '_clinicOperationRequests', '_clinicPurchaseNumbers',
 ];

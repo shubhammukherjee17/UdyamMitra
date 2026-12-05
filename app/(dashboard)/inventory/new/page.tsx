@@ -10,6 +10,7 @@ import { useForm } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Item } from '@/types';
+import { ItemCatalogFields } from '@/components/inventory/ItemCatalogFields';
 import { ArrowLeft, Save, Sparkles, Loader2, Camera, Percent, TrendingUp } from 'lucide-react';
 
 const PRESET_MARGINS = [10, 15, 20, 25, 30, 40, 50];
@@ -118,12 +119,14 @@ export default function NewInventoryItemPage() {
   const onSubmit = async (data: Omit<Item, 'id' | 'currentStock'>) => {
     if (isScanning) return;
     try {
-      await addItem(data);
+      await addItem(data.type === 'product' ? data : {
+        ...data, openingStock: 0, batchNumber: '', batchExpiry: '', alternateUnit: '', unitsPerAlternate: 0,
+      });
       addNotification('Item saved successfully to inventory', 'success');
       router.push('/inventory');
     } catch (error) {
       console.error("Error saving item:", error);
-      addNotification("Failed to save item.", 'error');
+      addNotification(error instanceof Error ? error.message : 'Failed to save item.', 'error');
     }
   };
 
@@ -176,6 +179,7 @@ export default function NewInventoryItemPage() {
       </div>
 
       <form id="item-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <ItemCatalogFields register={register} product={itemType === 'product'} />
         <div className="bg-[#111315] p-6 sm:p-8 rounded-2xl shadow-sm border border-zinc-800/80 relative">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
             <div className="space-y-2">

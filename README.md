@@ -6,9 +6,9 @@ UdyamMitra is a business management web app for Indian MSMEs and healthcare prac
 
 ## Project status
 
-**Checkpoint 39 — Scheduled Exports and Workspace Recovery is complete and verified locally.** Verification included 253 automated tests, six signed-in Edge tests, and the Node.js 24 production build. The project checklist tracks hosted verification separately.
+**Checkpoint 41 — Inventory Extensions is complete and verified locally.** Verification included 264 automated tests, six signed-in Edge tests, and the Node.js 24 production build. The project checklist tracks hosted and provider verification separately.
 
-**Next checkpoint: 40 — GST Integrations.** It covers input tax credit reconciliation, e-invoicing, e-way bills, and a filing calendar. [Checkpoint roadmap](PROJECT_CHECKPOINTS.md)
+**Next checkpoint: 42 — Clinic Reconciliation and Finer Roles.** It covers clinic payment matching and narrower access for reception, pharmacy, doctors, and finance. [Checkpoint roadmap](PROJECT_CHECKPOINTS.md)
 
 ## What the app does
 
@@ -17,11 +17,13 @@ UdyamMitra is a business management web app for Indian MSMEs and healthcare prac
 | Workspace and team | Email/password and Google sign-in, password recovery, workspace switching, team invitations, and module-level access for staff. |
 | Sales | GST invoice calculations, branded invoice PDFs, UPI QR codes, quotations that convert into invoices, collections, and linked credit notes. |
 | Purchases and inventory | Purchase orders, partial receipts across multiple bills, supplier payments, linked debit notes, multi-godown stock, adjustments, transfers, and item imports. |
+| Inventory catalog | Workspace-unique barcodes, alternate-unit conversions, separate variant and batch stock, expiry checks on sales, and XLSX export and import. |
 | Parties and bookkeeping | Customer and supplier ledgers, contact imports and exports, operating expenses, inventory-loss posting, and private receipt attachments. |
 | Banking and reports | Manual bank and cash accounts, CSV statement imports and reconciliation, financial statements, saved report snapshots, and PDF, CSV, and Excel exports. GSTR-1 output is available as a review draft. |
 | Recurring transactions | Weekly or monthly invoices and expenses with a workspace-selected time zone, manual checks for due records, and cancellation of future occurrences. |
 | Approvals and reminders | Optional owner approval for staff's manual purchase bills and expenses, business audit history, and an in-app inbox for invoice and low-stock reminders. |
 | Workspace data | Private monthly accountant workbooks and signed backups that restore business records and eligible receipts into a new workspace. |
+| GST workflows | GSTR-2B review for regular B2B purchases, standard filing dates, and e-invoice and road e-way bill request JSON with manual portal-result tracking. |
 | Clinic workspace | Patient, doctor, and service directories, clinic billing and collections, refunds, pharmacy stock and expiry tracking, supplier purchases, expenses, and clinic reports and audit history. |
 | AI tools | Local answers to common bookkeeping questions, optional NVIDIA NIM assistance, and receipt or item extraction for review before saving. |
 

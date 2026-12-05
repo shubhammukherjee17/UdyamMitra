@@ -172,7 +172,7 @@ export function InvoiceTemplate({ invoice, business, buyer, itemUnits }: Invoice
             </thead>
             <tbody>
               {invoice.items.map((item, index) => {
-                const unit = itemUnits?.[item.itemId];
+                const unit = item.unit || itemUnits?.[item.itemId];
                 const qtyLabel = unit ? `${item.quantity} ${unit}` : String(item.quantity);
                 const meta = [
                   item.discount > 0 ? `Disc: ${rupees(item.discount)}` : '',

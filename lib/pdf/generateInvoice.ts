@@ -248,7 +248,7 @@ export async function generateInvoicePDF(
     margin: { top: 14, right: margin, bottom: 18, left: margin },
     head: [['Item Description', 'Rate', 'Unit', 'Subtotal']],
     body: invoice.items.map((item) => {
-      const unit = itemUnits?.[item.itemId];
+      const unit = item.unit || itemUnits?.[item.itemId];
       const qtyLabel = unit ? `${item.quantity} ${unit}` : String(item.quantity);
       const extras = [
         item.discount > 0 ? `Disc: ${money(item.discount)}` : '',

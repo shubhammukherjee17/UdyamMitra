@@ -38,7 +38,7 @@ export function requireLedgerEdit(tx: Transaction, business: DocumentReference, 
 }
 
 export async function requireLedgerAccess(
-  tx: Transaction, business: DocumentReference, uid: string, module: 'sales' | 'purchases' | 'expenses' | 'inventory' | 'banking', level: 'edit' | 'view',
+  tx: Transaction, business: DocumentReference, uid: string, module: 'sales' | 'purchases' | 'expenses' | 'inventory' | 'banking' | 'parties', level: 'edit' | 'view',
 ) {
   const denied = () => new SaleError(403, `${module[0].toUpperCase()}${module.slice(1)} ${level} access is required.`);
   const workspace = await tx.get(business);

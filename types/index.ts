@@ -61,6 +61,12 @@ export interface Item {
   lowStockAlertLimit: number;
   stockByGodown?: { godownId: string; quantity: number }[];
   stockRevision?: number;
+  barcode?: string;
+  variant?: string;
+  batchNumber?: string;
+  batchExpiry?: string;
+  alternateUnit?: string;
+  unitsPerAlternate?: number;
 }
 
 export interface Godown {
@@ -105,6 +111,7 @@ export interface TransactionItem {
   purchasePrice?: number; // Snapshot of cost at time of sale
   returnedCost?: number;
   orderLineIndex?: number;
+  unit?: string;
 }
 
 export interface Transaction {

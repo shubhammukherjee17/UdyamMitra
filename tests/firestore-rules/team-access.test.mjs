@@ -68,6 +68,20 @@ test('Synthetic business and clinic fixtures load with isolated access', async (
   await assertFails(getUnauthDb().doc(patientPath).get());
 });
 
+test('GST document preparations and reference claims are server-only', async () => {
+  const paths = ['businesses/biz_main/gst_documents/einvoice-sale', 'businesses/biz_main/_gstDocumentKeys/sample'];
+  await testEnv.withSecurityRulesDisabled(async context => {
+    for (const path of paths) await context.firestore().doc(path).set({ status: 'recorded' });
+  });
+  for (const db of [getOwnerDb(), getManagerDb(), getUnauthDb()]) {
+    for (const path of paths) {
+      await assertFails(db.doc(path).get());
+      await assertFails(db.doc(path).update({ status: 'prepared' }));
+      await assertFails(db.doc(`${path}-forged`).set({ status: 'recorded' }));
+    }
+  }
+});
+
 test('accountant workbooks, schedules and restore receipts are server-only', async () => {
   const paths = ['businesses/biz_main/accountant_exports/2026-11', 'businesses/biz_main/_accountantSchedules/monthly', '_workspaceRestores/sample'];
   await testEnv.withSecurityRulesDisabled(async context => {

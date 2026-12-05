@@ -19,6 +19,7 @@ const rupees = (amount: number | null) => amount === null ? 'Unavailable' : `₹
 export default function InvoiceViewPage() {
   const { id } = useParams<{ id: string }>();
   const canEdit = usePermission('sales', 'edit');
+  const canViewParties = usePermission('parties');
   const { transactions, isLoading } = useTransactionStore();
   const { parties, items: inventoryItems } = useMasterDataStore();
   const { business, loadingBusiness } = useInvoiceBusiness();
@@ -90,6 +91,8 @@ export default function InvoiceViewPage() {
           <ArrowLeft className="h-4 w-4" /> Back to Invoices
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+          {canViewParties && invoice.status !== 'draft' && invoice.status !== 'cancelled' && <Link
+            href={`/sales/${encodeURIComponent(invoice.id)}/gst`} className="rounded-lg bg-[#121c17] px-4 py-2 text-white">GST documents</Link>}
           {canEdit && !hasReturns(invoice) && (invoice.status === 'draft' || invoice.status === 'unpaid') && (
             <Link href={`/sales/new?editId=${invoice.id}`} className="flex gap-2 rounded-lg bg-[#121c17] px-4 py-2 text-white">
               <Edit className="h-4 w-4" /> Edit

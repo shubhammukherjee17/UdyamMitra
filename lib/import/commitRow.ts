@@ -1,6 +1,7 @@
 import { doc, runTransaction, type Firestore } from 'firebase/firestore';
 import type { Item, Party } from '@/types';
 import { contactKeys, itemKeys } from '@/lib/import/identity';
+import { updateBarcodeClaim } from '@/lib/inventory/barcodes';
 
 type ImportedRow =
   | { kind: 'items'; row: Omit<Item, 'id'> }
@@ -35,6 +36,9 @@ export async function commitImportRow(db: Firestore, businessId: string, token: 
       return 'duplicate';
     }
     if (!isCurrent()) return 'cancelled';
+    if (input.kind === 'items' && input.row.barcode && !await updateBarcodeClaim(
+      tx, doc(db, 'businesses', businessId), recordId, '', input.row.barcode,
+    )) return 'duplicate';
     tx.set(record, row);
     for (const claim of claims) tx.set(claim, { recordId });
     return 'saved';

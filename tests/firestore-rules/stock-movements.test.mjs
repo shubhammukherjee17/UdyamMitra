@@ -226,3 +226,47 @@ test('an invalid claim rolls back the item record and does not block retry of ot
   const viewer = client('sales_user');
   await assert.rejects(commitImportRow(viewer, 'biz_main', 'viewer-attempt', product, [], () => true), { code: 'permission-denied' });
 });
+
+test('unique barcode claims survive stock operations and release on controlled reassignment', async () => {
+  const { commitImportRow } = await import('../../lib/import/commitRow.ts');
+  const { updateBarcodeClaim } = await import('../../lib/inventory/barcodes.ts');
+  const { doc, runTransaction } = await import('firebase/firestore');
+  const owner = client();
+  const input = { kind: 'items', row: { type: 'product', name: 'Tube', unit: 'PCS', currentStock: 24, openingStock: 24,
+    barcode: '000123', variant: 'Blue', batchNumber: 'LOT-1', alternateUnit: 'BOX', unitsPerAlternate: 12 } };
+  const duplicates = await Promise.all([
+    commitImportRow(owner, 'biz_main', 'tube', input, [], () => true),
+    commitImportRow(client('storekeeper_user'), 'biz_main', 'other-tube', { ...input, row: { ...input.row, variant: 'Red' } }, [], () => true),
+  ]);
+  assert.deepEqual(duplicates.toSorted(), ['duplicate', 'saved']);
+  const id = duplicates[0] === 'saved' ? 'import-tube' : 'import-other-tube';
+  const item = owner.doc(`${root}/items/${id}`);
+  const claim = owner.doc(`${root}/item_barcodes/000123`);
+  assert.equal((await claim.get()).get('itemId'), id);
+  await assertFails(owner.doc(`${root}/items/forged`).set(input.row));
+  await assertFails(item.update({ barcode: 'DIFFERENT' }));
+  await assertFails(claim.delete());
+  await assertFails(item.delete());
+  await assertFails(client('other_owner').doc(`${root}/item_barcodes/000123`).get());
+  await submit(owner, 'box-adjust', { kind: 'adjust', itemId: id, change: { type: 'add', quantity: 12, godownId: 'north' }, reason: 'Stock check' });
+  await submit(owner, 'box-transfer', { ...transfer(12), itemId: id });
+  assert.deepEqual((await item.get()).get('stockByGodown'), [{ godownId: 'north', quantity: 0 }, { godownId: 'south', quantity: 12 }]);
+  assert.equal((await item.get()).get('currentStock'), 36);
+  assert.match((await owner.doc(`${root}/stock_transfers/box-transfer`).get()).get('itemName'), /Batch LOT-1/);
+
+  const newCode = '000124';
+  const details = { type: 'product', name: 'Tube', unit: 'PCS', barcode: newCode, batchNumber: 'LOT-1',
+    variant: (await item.get()).get('variant'), alternateUnit: 'BOX', unitsPerAlternate: 12 };
+  await submit(owner, 'change-tube-barcode', { kind: 'edit', itemId: id, details, counts: [] });
+  assert.equal((await owner.doc(`${root}/item_barcodes/${newCode}`).get()).get('itemId'), id);
+  assert.equal((await claim.get()).exists, false);
+  assert.equal(await commitImportRow(owner, 'biz_main', 'new-blue-tube', {
+    ...input, row: { ...input.row, batchNumber: 'LOT-2' },
+  }, [], () => true), 'saved');
+  await runTransaction(owner, async tx => {
+    const itemRef = doc(owner, root, 'items', id);
+    await updateBarcodeClaim(tx, doc(owner, root), id, newCode, '');
+    tx.delete(itemRef);
+  });
+  assert.equal((await owner.doc(`${root}/item_barcodes/${newCode}`).get()).exists, false);
+});

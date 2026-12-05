@@ -10,8 +10,11 @@ export function contactKeys(contact: Pick<Party, 'name' | 'phone'>) {
   return [`name:${nameKey(contact.name)}`, ...(phone ? [`phone:${phone}`] : [])];
 }
 
-export function itemKeys(item: Pick<Item, 'name' | 'type'>) {
-  return [`${item.type}:${nameKey(item.name)}`];
+export function itemKeys(item: Pick<Item, 'name' | 'type' | 'variant' | 'batchNumber' | 'barcode'>) {
+  const identity = item.variant || item.batchNumber
+    ? `${item.type}:${JSON.stringify([nameKey(item.name), nameKey(item.variant ?? ''), nameKey(item.batchNumber ?? '')])}`
+    : `${item.type}:${nameKey(item.name)}`;
+  return [identity, ...(item.barcode ? [`barcode:${item.barcode}`] : [])];
 }
 
 export function contactIssue(contact: Pick<Party, 'name' | 'phone' | 'email' | 'openingBalance'>) {

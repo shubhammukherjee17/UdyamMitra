@@ -13,6 +13,11 @@ import { useNotificationStore } from '@/store/useNotificationStore';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useStockSubmission } from '@/hooks/useStockSubmission';
 import { stockAt } from '@/lib/inventory/stock';
+import { itemDisplayName } from '@/lib/inventory/catalog';
+import { itemCatalogColumns, itemCatalogRows } from '@/lib/import/itemRows';
+import { downloadXLSX } from '@/utils/export';
+import { scheduleDay } from '@/lib/recurring/schedule';
+import { AlternateQuantity } from '@/components/inventory/AlternateQuantity';
 
 type InventoryTab = 'items' | 'godowns' | 'transfers';
 
@@ -35,6 +40,7 @@ function InventoryList({ record }: { record: string | null }) {
   
   const [activeTab, setActiveTab] = useState<InventoryTab>('items');
   const [searchTerm, setSearchTerm] = useState('');
+  const [today] = useState(() => scheduleDay(Date.now(), 'Asia/Kolkata'));
 
   // Adjustment Modal State
   const [isAdjModalOpen, setIsAdjModalOpen] = useState(false);
@@ -49,7 +55,7 @@ function InventoryList({ record }: { record: string | null }) {
   const [adjGodownId, setAdjGodownId] = useState('');
 
   const filteredItems = items.filter(i =>
-    (!record || i.id === record) && i.name.toLowerCase().includes(searchTerm.toLowerCase())
+    (!record || i.id === record) && `${itemDisplayName(i)} ${i.barcode ?? ''}`.toLowerCase().includes(searchTerm.trim().toLowerCase())
   );
 
   const openAdjModal = (item: Item, initialType?: 'add' | 'reduce') => {
@@ -87,8 +93,12 @@ function InventoryList({ record }: { record: string | null }) {
 
   const handleDelete = async (id: string, name: string) => {
     if (confirm(`Are you sure you want to delete ${name}?`)) {
-      await deleteItem(id);
-      addNotification(`Item ${name} deleted successfully`, 'success');
+      try {
+        await deleteItem(id);
+        addNotification(`Item ${name} deleted successfully`, 'success');
+      } catch (error) {
+        addNotification(error instanceof Error ? error.message : 'Could not delete the item.', 'error');
+      }
     }
   };
 
@@ -99,8 +109,15 @@ function InventoryList({ record }: { record: string | null }) {
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Inventory</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Manage your products, services, godowns, and stock levels.</p>
         </div>
-        {activeTab === 'items' && canEditInventory && (
-          <div className="flex items-center gap-3">
+        {activeTab === 'items' && (
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" disabled={!filteredItems.length}
+              onClick={() => void downloadXLSX('Inventory catalog', itemCatalogRows(filteredItems), itemCatalogColumns).catch(() =>
+                addNotification('Could not export the catalog.', 'error'))}
+              className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+              Export catalog XLSX
+            </button>
+            {canEditInventory && <>
             <button
               onClick={() => router.push('/inventory/import')}
               className="flex items-center gap-2 bg-white/[0.05] hover:bg-white/[0.08] text-white font-heading font-semibold px-4 py-2.5 rounded-xl border border-white/[0.08] transition-all active:scale-[0.98] shadow-sm text-sm"
@@ -113,6 +130,7 @@ function InventoryList({ record }: { record: string | null }) {
             >
               <Plus className="h-4 w-4 stroke-[2.5]" /> Add Item
             </button>
+            </>}
           </div>
         )}
       </div>
@@ -160,7 +178,7 @@ function InventoryList({ record }: { record: string | null }) {
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
               <input
                 type="text"
-                placeholder="Search by product/service name..."
+                placeholder="Search by item, variant, batch, or barcode"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
@@ -195,7 +213,11 @@ function InventoryList({ record }: { record: string | null }) {
                   {filteredItems.map((item) => (
                     <tr key={item.id} className="hover:bg-white/[0.02] transition-colors group">
                       <td className="px-6 py-4 text-white font-semibold text-sm">
-                        {item.name}
+                        {itemDisplayName(item)}
+                        {item.barcode && <span className="block font-mono text-xs text-zinc-400">{item.barcode}</span>}
+                        {item.batchExpiry && <span className={`block text-xs ${item.batchExpiry < today ? 'text-red-300' : 'text-zinc-400'}`}>
+                          {item.batchExpiry < today ? 'Expired' : 'Expires'} {item.batchExpiry}
+                        </span>}
                         <span className="block text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase mt-1">GST: <NumberFlow value={item.taxRate} />%</span>
                       </td>
                       <td className="px-6 py-4">
@@ -290,7 +312,7 @@ function InventoryList({ record }: { record: string | null }) {
               {/* Current Stock Information */}
               <div className="mb-4 flex gap-3 p-4 bg-white/[0.02] rounded-xl border border-white/[0.04] items-center">
                 <div className="flex-1">
-                  <p className="text-sm font-semibold text-white mb-1.5">{adjustingItem.name}</p>
+                  <p className="text-sm font-semibold text-white mb-1.5">{itemDisplayName(adjustingItem)}</p>
                   <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase flex items-center gap-1">
                     Current Stock ({adjGodownId ? (godowns.find(g => g.id === adjGodownId)?.name || 'Godown') : 'Global Pool'}): 
                     <span className="text-brand-primary">
@@ -397,6 +419,9 @@ function InventoryList({ record }: { record: string | null }) {
                     })()}
                   </div>
                 )}
+
+                <AlternateQuantity key={`${adjustingItem.id}:${adjMode}`} item={adjustingItem}
+                  onUse={adjMode === 'relative' ? setAdjQty : setAbsoluteQty} />
 
                 <div className="space-y-2">
                   <label className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Reason</label>

@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 
 const handles = registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier.startsWith('@/')) return nextResolve(new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, context);
     return nextResolve(specifier === './vcardParser' ? new URL('lib/import/vcardParser.ts', new URL('../', import.meta.url)).href : specifier, context);
   },
 });

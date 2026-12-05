@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { itemDisplayName } from '@/lib/inventory/catalog';
 import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
 import { invoiceLine, invoicePayment, invoiceTotals, quantityUnits } from '@/lib/sales/invoice';
@@ -117,7 +118,8 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
       const oldLine = itemId ? prior?.items?.find((row) => row.itemId === itemId) : undefined;
       if (itemId && !item && (!legacyPosted || !oldLine)) throw new SaleError(400, `Line ${index + 1}. This inventory item is unavailable.`);
       const { net, tax } = amounts[index];
-      return { ...line, itemId, name: oldLine?.name ?? item?.name ?? name ?? 'Item',
+      const unit = oldLine?.unit || item?.unit;
+      return { ...line, itemId, name: oldLine?.name ?? (item ? itemDisplayName(item) : name ?? 'Item'), ...(unit ? { unit } : {}),
         ...(orderLineIndex !== undefined ? { orderLineIndex } : {}),
         netAmount: net / 100, taxAmount: tax / 100, totalAmount: (net + tax) / 100 };
     });
@@ -140,7 +142,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
           throw new SaleError(409, `${item.name}. ${(error as Error).message}`);
         }
         tx.create(business.collection('stock_adjustments').doc(`purchase-${input.requestId}-${doc.id}`), {
-          ...change, godownId: null, itemId: doc.id, itemName: item.name ?? 'Item', date: now,
+          ...change, godownId: null, itemId: doc.id, itemName: itemDisplayName(item), date: now,
           reason: 'Purchase Bill', notes: `Received for bill ${input.number}`, invoiceId: billRef.id,
         });
       }

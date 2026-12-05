@@ -20,6 +20,8 @@ import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { orderProgress, partialOrderDiscount, remainingOrderLines } from '@/lib/purchases/orderProgress';
 import { approvalsFetch, requestedApproval } from '@/lib/approvals/client';
+import { itemDisplayName } from '@/lib/inventory/catalog';
+import { AlternateQuantity } from '@/components/inventory/AlternateQuantity';
 
 type InvoiceFormData = {
   partyId: string;
@@ -133,7 +135,7 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
   const handleItemSelect = (index: number, itemId: string) => {
     const selectedItem = inventoryItems.find(i => i.id === itemId);
     if (selectedItem) {
-      setValue(`items.${index}.name`, selectedItem.name);
+      setValue(`items.${index}.name`, itemDisplayName(selectedItem));
       setValue(`items.${index}.rate`, selectedItem.purchasePrice);
       setValue(`items.${index}.taxRate`, selectedItem.taxRate);
     }
@@ -370,7 +372,9 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60">
-                {fields.map((field, index) => (
+                {fields.map((field, index) => {
+                  const item = inventoryItems.find(item => item.id === watchItems[index]?.itemId);
+                  return (
                   <tr key={field.id} className="group">
                     <td className="py-3 pr-4">
                       {orderId ? <>
@@ -387,7 +391,7 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
                         <option value="">Select Item</option>
                         <option value="walk-in">Custom Item</option>
                         {inventoryItems.map(item => (
-                          <option key={item.id} value={item.id}>{item.name}</option>
+                          <option key={item.id} value={item.id}>{itemDisplayName(item)}</option>
                         ))}
                       </select>}
                       {!orderId && (watchItems[index]?.itemId === 'walk-in' || watchItems[index]?.itemId === '') ? (
@@ -413,6 +417,10 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
                         className="w-full min-w-[80px] px-3 py-2 text-sm font-medium bg-zinc-900/60 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white transition-colors"
                       />
                       {receiving && <p className="mt-1 text-xs text-zinc-400">{field.quantity} remaining</p>}
+                      {item && (!orderId || receiving) && <AlternateQuantity key={item.id} item={item} onUse={quantity => {
+                        setValue(`items.${index}.quantity`, quantity, { shouldValidate: true });
+                        if (receiving) updateReceiptDiscount(index, quantity);
+                      }} />}
                     </td>
                     <td className="px-4 py-3">
                       <input
@@ -460,7 +468,8 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
                       </button>}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

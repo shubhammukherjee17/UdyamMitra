@@ -7,6 +7,9 @@ import { db } from '@/lib/firebase/config';
 import { commitStock } from '@/lib/inventory/commitStock';
 import type { InventoryOperation } from '@/lib/inventory/stock';
 import { commitImportRow } from '@/lib/import/commitRow';
+import { doc, collection, runTransaction } from 'firebase/firestore';
+import { itemCatalogFields } from '@/lib/inventory/catalog';
+import { updateBarcodeClaim } from '@/lib/inventory/barcodes';
 
 interface MasterDataState {
   parties: Party[];
@@ -147,8 +150,16 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     if (!businessId) throw new Error("No business selected");
 
     // Initial stock
-    const newItemData = { ...itemData, currentStock: itemData.openingStock };
-    const docId = await addDocument(`businesses/${businessId}/items`, newItemData);
+    const newItemData = { ...itemData, ...itemCatalogFields(itemData), currentStock: itemData.openingStock };
+    const business = doc(db, 'businesses', businessId);
+    const itemRef = doc(collection(business, 'items'));
+    await runTransaction(db, async tx => {
+      if (!await updateBarcodeClaim(tx, business, itemRef.id, '', newItemData.barcode)) {
+        throw new Error('This barcode already belongs to another item.');
+      }
+      tx.set(itemRef, newItemData);
+    });
+    const docId = itemRef.id;
 
     const newItem = { id: docId, ...newItemData } as Item;
     if (isCurrent()) set({ items: [...items, newItem] });
@@ -158,7 +169,7 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   importItem: (item, token) => {
     const { businessId, items } = get();
     if (!businessId) throw new Error('Open a workspace first.');
-    return commitImportRow(db, businessId, token, { kind: 'items', row: { ...item, currentStock: item.openingStock } },
+    return commitImportRow(db, businessId, token, { kind: 'items', row: { ...item, ...itemCatalogFields(item), currentStock: item.openingStock } },
       items, workspaceRevision.capture());
   },
 
@@ -179,7 +190,14 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const { businessId, items } = get();
     if (!businessId) throw new Error("No business selected");
 
-    await deleteDocument(`businesses/${businessId}/items`, id);
+    const business = doc(db, 'businesses', businessId);
+    const itemRef = doc(business, 'items', id);
+    await runTransaction(db, async tx => {
+      const saved = await tx.get(itemRef);
+      if (!saved.exists()) return;
+      await updateBarcodeClaim(tx, business, id, saved.get('barcode') ?? '', '');
+      tx.delete(itemRef);
+    });
 
     if (isCurrent()) set({
       items: items.filter(i => i.id !== id)

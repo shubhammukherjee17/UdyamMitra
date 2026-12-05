@@ -11,18 +11,8 @@ import * as XLSX from 'xlsx';
 import { ArrowLeft, Download, Upload, AlertCircle, FileText, Sparkles, Image as ImageIcon, FileSpreadsheet, Loader2, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { itemKeys } from '@/lib/import/identity';
-import { parseItemRow } from '@/lib/import/itemRows';
-
-const TEMPLATE_HEADERS = [
-  'Item Name (Required)',
-  'Type (product/service)',
-  'Sale Price (₹)',
-  'Purchase Price (₹)',
-  'Tax Rate (%)',
-  'Opening Stock',
-  'Low Stock Alert Limit',
-  'Unit (e.g. pcs, kg)'
-];
+import { itemCatalogColumns, parseItemRow } from '@/lib/import/itemRows';
+import { itemDisplayName } from '@/lib/inventory/catalog';
 const scanDefaults = {
   type: 'type', salePrice: 'sale price', purchasePrice: 'purchase price', taxRate: 'GST',
   openingStock: 'stock', lowStockAlertLimit: 'low-stock limit', unit: 'unit',
@@ -53,7 +43,8 @@ export default function ImportItemsPage() {
   };
 
   const handleDownloadTemplate = () => {
-    const csv = Papa.unparse([TEMPLATE_HEADERS, ['Example Product', 'product', 500, 300, 18, 50, 10, 'pcs']]);
+    const csv = Papa.unparse([itemCatalogColumns, ['Example Product', 'product', 500, 300, 18, 50, 10, 'PCS',
+      '', '001234567890', 'Blue', 'BATCH-01', '', 'BOX', 12]]);
     const link = document.createElement('a');
     link.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
     link.download = 'UdyamMitra_Item_Import_Template.csv';
@@ -98,9 +89,9 @@ export default function ImportItemsPage() {
       const seen = new Set(useMasterDataStore.getState().items.flatMap(itemKeys));
       setImportRows(rawRows.map(({ raw, sourceRow, defaultFields, issue: parseError }) => {
         const { item, issue } = parseItemRow(raw);
-        const [key] = itemKeys(item);
-        const duplicate = !parseError && !issue && seen.has(key);
-        if (!parseError && !issue) seen.add(key);
+        const keys = itemKeys(item);
+        const duplicate = !parseError && !issue && keys.some(key => seen.has(key));
+        if (!parseError && !issue && !duplicate) keys.forEach(key => seen.add(key));
         return { item, sourceRow, defaultFields, issue: parseError || issue, token: crypto.randomUUID(), status: duplicate ? 'duplicate' : undefined };
       }));
       if (!rawRows.length) setErrors(['No item rows were found in this file.']);
@@ -319,7 +310,11 @@ export default function ImportItemsPage() {
                 {importRows.map(({ item: row, sourceRow, token, status, issue, error, defaultFields }) => (
                   <tr key={token} className="hover:bg-white/[0.02]">
                     <td className="py-2.5 pr-4 text-slate-500">{sourceRow}</td>
-                    <td className="py-2.5 pr-4 text-white font-bold">{row.name || '—'}</td>
+                    <td className="py-2.5 pr-4 text-white font-bold">{itemDisplayName(row) || '—'}
+                      {row.barcode && <div className="text-slate-400">{row.barcode}</div>}
+                      {row.batchExpiry && <div className="text-slate-400">Expiry {row.batchExpiry}</div>}
+                      {row.alternateUnit && <div className="text-slate-400">1 {row.alternateUnit} = {row.unitsPerAlternate} {row.unit}</div>}
+                    </td>
                     <td className="py-2.5 pr-4 capitalize">{row.type}</td>
                     <td className="py-2.5 pr-4 text-emerald-400 font-semibold">₹{row.salePrice}</td>
                     <td className="py-2.5 pr-4">₹{row.purchasePrice}</td>

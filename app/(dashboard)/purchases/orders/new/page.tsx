@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { itemDisplayName } from '@/lib/inventory/catalog';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { Transaction, TransactionItem } from '@/types';
 import { ArrowLeft, Plus, Trash2, Save, Send } from 'lucide-react';
@@ -65,7 +66,7 @@ export default function NewPurchaseOrderPage() {
   const handleItemSelect = (index: number, itemId: string) => {
     const selectedItem = inventoryItems.find(i => i.id === itemId);
     if (selectedItem) {
-      setValue(`items.${index}.name`, selectedItem.name);
+      setValue(`items.${index}.name`, itemDisplayName(selectedItem));
       setValue(`items.${index}.rate`, selectedItem.purchasePrice);
       setValue(`items.${index}.taxRate`, selectedItem.taxRate);
     }
@@ -242,7 +243,7 @@ export default function NewPurchaseOrderPage() {
                       >
                         <option value="">Select Item</option>
                         {inventoryItems.map(item => (
-                          <option key={item.id} value={item.id}>{item.name}</option>
+                          <option key={item.id} value={item.id}>{itemDisplayName(item)}</option>
                         ))}
                       </select>
                       <input type="hidden" {...register(`items.${index}.name`)} />

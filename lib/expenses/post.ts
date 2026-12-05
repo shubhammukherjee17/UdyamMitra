@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import type { Expense, Item } from '@/types';
 import { planInventoryOperation } from '@/lib/inventory/stock';
+import { itemDisplayName } from '@/lib/inventory/catalog';
 import { moneyPaise } from '@/lib/parties/ledger';
 import { quantityUnits } from '@/lib/sales/invoice';
 import { requireLedgerEdit, SaleError } from '@/lib/sales/server';
@@ -80,11 +81,11 @@ async function recordExpense(db: Firestore, business: DocumentReference, uid: st
       await readLocations(tx, business, [movement.godownId]);
       writeStock(tx, business, moveStock(item, movement));
       tx.create(business.collection('stock_adjustments').doc(`expense-${ref.id}-loss`), {
-        ...movement, itemName: item.name, date: new Date(createdAt).toISOString(), reason: 'Inventory Loss', notes: input.notes,
+        ...movement, itemName: itemDisplayName(item), date: new Date(createdAt).toISOString(), reason: 'Inventory Loss', notes: input.notes,
       });
       details = {
         amount: moneyPaise(cost) / 100, paymentMethod: 'inventory_loss',
-        lostItemId: item.id, lostItemName: item.name, lostQuantity: loss.quantity, lostGodownId: movement.godownId,
+        lostItemId: item.id, lostItemName: itemDisplayName(item), lostQuantity: loss.quantity, lostGodownId: movement.godownId,
       };
     } else {
       if (input.amount === undefined || !input.paymentMethod) throw new SaleError(400, 'Enter an amount and payment method.');
@@ -141,7 +142,7 @@ async function removeExpenses(db: Firestore, business: DocumentReference, uid: s
       if (item?.type !== 'product') throw new SaleError(409, 'A product for this inventory loss is no longer available.');
       items.set(item.id, moveStock(item, movement));
       tx.create(adjustments.doc(`expense-${movement.expenseId}-restore`), {
-        ...movement, itemName: item.name, date: now, reason: 'Inventory Loss Reversal', notes: '',
+        ...movement, itemName: itemDisplayName(item), date: now, reason: 'Inventory Loss Reversal', notes: '',
       });
     }
     for (const item of items.values()) writeStock(tx, business, item);

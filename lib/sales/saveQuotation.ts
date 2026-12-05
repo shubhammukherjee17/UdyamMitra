@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
-import type { Transaction } from '@/types';
+import type { Item, Transaction } from '@/types';
+import { itemDisplayName } from '@/lib/inventory/catalog';
 import { invoiceLine, invoiceTotals, type QuotationRequest } from '@/lib/sales/invoice';
 import { requireSalesEdit, SaleError } from '@/lib/sales/server';
 
@@ -44,7 +45,9 @@ export async function saveQuotation(db: Firestore, uid: string, input: Exclude<Q
         const item = documents.get(line.itemId);
         if (!item?.exists) throw new Error(`Line ${index + 1}. This inventory item is unavailable.`);
         const { net, tax } = amounts[index];
-        return { ...line, name: item.get('name') ?? 'Item', netAmount: net / 100, taxAmount: tax / 100, totalAmount: (net + tax) / 100 };
+        const catalog = item.data() as Item;
+        return { ...line, name: itemDisplayName(catalog) || 'Item', ...(catalog.unit ? { unit: catalog.unit } : {}),
+          netAmount: net / 100, taxAmount: tax / 100, totalAmount: (net + tax) / 100 };
       });
     } catch (error) {
       throw new SaleError(400, (error as Error).message);

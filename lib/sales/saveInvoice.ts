@@ -6,6 +6,7 @@ import { planSaleStock, type Allocation } from '@/lib/sales/stock';
 import { requireSalesEdit, SaleError } from '@/lib/sales/server';
 import { invoicePaymentEntry } from '@/lib/sales/payment';
 import { buildPartyLedger, hasReturns, moneyPaise } from '@/lib/parties/ledger';
+import { itemDisplayName } from '@/lib/inventory/catalog';
 
 type SaleInvoice = Omit<Transaction, 'id'> & { stockPosting?: Record<string, Allocation[]> };
 
@@ -80,6 +81,11 @@ export async function saveInvoice(
     }
     if (input.invoiceId) {
       if (!previous || previous.type !== 'sale_invoice') throw new SaleError(404, 'Sales invoice not found.');
+      const gst = business.collection('gst_documents');
+      const documents = await tx.getAll(gst.doc(`einvoice-${input.invoiceId}`), gst.doc(`eway-${input.invoiceId}`));
+      if (documents.some(document => document.get('status') === 'recorded')) {
+        throw new SaleError(409, 'An official GST reference is recorded. Review the portal correction workflow before changing this invoice.');
+      }
       if (hasReturns(previous)) throw new SaleError(409, 'An invoice with posted returns cannot be edited.');
       if (previous.status === 'paid' || previous.status === 'partially_paid' || previous.status === 'cancelled' || previous.amountPaid > 0) {
         throw new SaleError(409, 'Only unpaid, active sales invoices can be edited.');
@@ -126,9 +132,14 @@ export async function saveInvoice(
       const item = items.get(line.itemId);
       const oldLine = previous?.items.find(({ itemId }) => itemId === line.itemId);
       if (!item && (previous?.stockPosting || !oldLine)) throw new SaleError(400, `Line ${index + 1}. This inventory item is unavailable.`);
+      if (item?.type === 'product' && item.batchExpiry && input.date > item.batchExpiry) {
+        throw new SaleError(409, `Line ${index + 1}. Batch ${item.batchNumber} expired on ${item.batchExpiry}.`);
+      }
       const { net, tax } = lineAmounts[index];
+      const unit = oldLine?.unit || item?.unit;
       return {
-        ...line, name: oldLine?.name ?? item?.name ?? 'Item', purchasePrice: oldLine?.purchasePrice ?? item?.purchasePrice ?? 0,
+        ...line, name: oldLine?.name ?? (item ? itemDisplayName(item) : 'Item'), purchasePrice: oldLine?.purchasePrice ?? item?.purchasePrice ?? 0,
+        ...(unit ? { unit } : {}),
         netAmount: net / 100, taxAmount: tax / 100, totalAmount: (net + tax) / 100,
       };
     });
@@ -157,7 +168,7 @@ export async function saveInvoice(
         });
         for (const move of plan.moves) {
           tx.create(business.collection('stock_adjustments').doc(`${input.requestId}-${movementIndex++}`), {
-            ...move, itemId: doc.id, itemName: item.name ?? 'Item', date, reason: 'Sale Invoice',
+            ...move, itemId: doc.id, itemName: itemDisplayName(item), date, reason: 'Sale Invoice',
             notes: `${input.invoiceId ? 'Edited' : 'Posted'} invoice ${input.number}`, invoiceId: invoiceRef.id,
           });
         }

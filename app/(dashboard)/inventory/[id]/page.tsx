@@ -8,6 +8,7 @@ import { useStockSubmission } from '@/hooks/useStockSubmission';
 import { stockAt, type ItemDetails } from '@/lib/inventory/stock';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Item } from '@/types';
+import { ItemCatalogFields } from '@/components/inventory/ItemCatalogFields';
 import { ArrowLeft, Save, Percent, TrendingUp } from 'lucide-react';
 
 const PRESET_MARGINS = [10, 15, 20, 25, 30, 40, 50];
@@ -119,6 +120,11 @@ export default function EditInventoryItemPage() {
       type: data.type, name: data.name, description: data.description, unit: data.unit,
       purchasePrice: data.purchasePrice, salePrice: data.salePrice, salePercent: data.salePercent ?? 20,
       taxRate: data.taxRate, lowStockAlertLimit: data.lowStockAlertLimit,
+      barcode: data.barcode ?? '', variant: data.variant ?? '',
+      batchNumber: data.type === 'product' ? data.batchNumber ?? '' : '',
+      batchExpiry: data.type === 'product' ? data.batchExpiry ?? '' : '',
+      alternateUnit: data.type === 'product' ? data.alternateUnit ?? '' : '',
+      unitsPerAlternate: data.type === 'product' ? data.unitsPerAlternate ?? 0 : 0,
     };
     const counts = data.type === 'product'
       ? Object.entries(stockValues)
@@ -153,6 +159,7 @@ export default function EditInventoryItemPage() {
       </div>
 
       <form id="item-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <ItemCatalogFields register={register} product={itemType === 'product'} />
         <div className="bg-[#111315] p-6 sm:p-8 rounded-2xl shadow-sm border border-zinc-800/80 relative">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
             <div className="space-y-2">

@@ -168,6 +168,29 @@ test('an accepted quotation posts exactly one linked invoice under concurrent co
   assert.equal((await (await postQuotation(convert)).json()).invoice.id, invoice.id);
 });
 
+test('batch sales snapshot the variant and unit, consume only the selected stock, and reject expired batch dates', async () => {
+  const { convertStockQuantity } = await import('../../lib/inventory/catalog.ts');
+  const sameProduct = business.collection('items').doc('rice-second');
+  await item.update({ variant: 'Premium', batchNumber: 'LOT-1', batchExpiry: '2026-12-02', unit: 'PCS',
+    currentStock: 24, stockByGodown: [], alternateUnit: 'BOX', unitsPerAlternate: 12 });
+  await sameProduct.set({ type: 'product', name: 'Rice', variant: 'Premium', batchNumber: 'LOT-2', unit: 'PCS', currentStock: 24 });
+  const quantity = convertStockQuantity(1, 12);
+  const rejected = await post(input({ date: '2026-12-03', dueDate: undefined, items: [line('rice', quantity)] }));
+  assert.equal(rejected.status, 409);
+  assert.match((await rejected.json()).error, /LOT-1 expired/);
+  assert.equal((await transactions.get()).size, 0);
+  assert.equal((await movements.get()).size, 0);
+  const payload = input({ date: '2026-12-02', items: [line('rice', quantity, 10, 18)] });
+  const saved = await post(payload);
+  assert.equal(saved.status, 200, await saved.clone().text());
+  const { invoice } = await saved.json();
+  assert.deepEqual([invoice.items[0].name, invoice.items[0].unit, invoice.items[0].quantity, invoice.grandTotal],
+    ['Rice · Premium · Batch LOT-1', 'PCS', 12, 141.6]);
+  assert.equal((await post(payload)).status, 200);
+  assert.equal((await item.get()).get('currentStock'), 12);
+  assert.equal((await sameProduct.get()).get('currentStock'), 24);
+});
+
 test('billing editors can post a rounded taxed invoice with a discount and no service stock deduction', async () => {
   const payload = input({ amountPaid: 1 });
   const response = await post(payload);
