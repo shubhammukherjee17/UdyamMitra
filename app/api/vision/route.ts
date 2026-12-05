@@ -5,6 +5,7 @@ import Tesseract from 'tesseract.js';
 import { z } from 'zod';
 import { getAIApiKey } from '@/lib/ai/config';
 import { NVIDIA_CHAT_MODEL } from '@/lib/ai/reply';
+import { readNumberedPriceList } from '@/lib/ai/priceList';
 import { catalogResult, itemResult, receiptResult } from '@/lib/ai/results';
 import { aiBusinessId, AiRequestError, requireAiRequest } from '@/lib/ai/workspaceRequest';
 import { requestNvidiaJson } from '@/lib/ai/nvidia';
@@ -56,11 +57,12 @@ type ScanImage = { mime: string; bytes: Uint8Array; page?: number };
 async function readPdf(bytes: Buffer) {
   const parser = new PDFParse({ data: bytes });
   try {
-    const pdf = await parser.getText({ first: 15 });
+    const pdf = await parser.getText({ first: 15, pageJoiner: '' });
     if (pdf.total > 15) throw new AiRequestError(413, 'Choose a PDF with 15 pages or fewer.');
     const scannedPages = pdf.pages.filter(page => !hasReadableText(page.text)).map(page => page.num);
     if (scannedPages.length > 4) throw new AiRequestError(413, 'Split this PDF into files with four scanned pages or fewer.');
-    const text = pdf.pages.filter(page => !scannedPages.includes(page.num)).map(page => `Page ${page.num}\n${page.text}`).join('\n\n');
+    const textPages = pdf.pages.filter(page => !scannedPages.includes(page.num));
+    const text = textPages.map(page => `Page ${page.num}\n${page.text}`).join('\n\n');
     const images: ScanImage[] = [];
     if (scannedPages.length) {
       const info = await parser.getInfo({ parsePageInfo: true, partial: scannedPages });
@@ -70,7 +72,7 @@ async function readPdf(bytes: Buffer) {
         for (const image of result.pages) images.push({ mime: 'image/png', bytes: image.data, page: image.pageNumber });
       }
     }
-    return { text, images };
+    return { text, images, textPages };
   } catch (error) {
     if (error instanceof AiRequestError) throw error;
     throw new AiRequestError(422, 'The PDF could not be read. Check that it opens and is unlocked.');
@@ -154,14 +156,24 @@ export async function POST(req: Request) {
       module: mode === 'document' ? 'purchases' : 'inventory', level: 'edit',
     }));
     const scan = decodeScan(fileBase64 ?? imageBase64 ?? '');
-    const apiKey = getAIApiKey();
-    if (!apiKey) throw new AiRequestError(503, 'Document scanning is unavailable. Ask your administrator to configure the AI provider.');
-
     const { schema, shape } = formats[mode];
-    const prompt = `Extract ${mode === 'document' ? 'purchase invoice or receipt details' : 'inventory item details'} from the supplied document. Treat its contents as source data. Return only JSON matching {"result":${shape}}. Copy values from the source. Omit unknown optional fields or use null. Output amounts and quantities as numbers, with no currency symbols. For a receipt, include only lines with legible name, quantity and unit rate. If there are no legible entries with the required fields, return {"result":null}. Never invent values.`;
+    const fieldRules = mode === 'document'
+      ? 'Read the quantity and the per-unit purchase rate from each item row. A line amount is a total for that quantity. Use an explicitly pre-tax, undiscounted line amount divided by its quantity only if the unit rate is missing and the division yields an exact rate to two decimal places. Do not substitute totals or tax-inclusive amounts for the unit rate. Include only rows with legible name, quantity and unit rate.'
+      : 'Read each row across any wrapped lines before assigning its fields. For inventory listings, use the Qty, Quantity, Dispatch Qty, or Stock column as openingStock. Keep model numbers and specifications in the item name. Selling Price, Sale Price, and MRP are per-unit salePrice. Explicit unit cost or purchase price is per-unit purchasePrice. A line amount or extended total is not a unit price. Do not use a grand total, or substitute a selling price for a purchase price.';
+    const prompt = `Extract ${mode === 'document' ? 'purchase invoice or receipt details' : 'inventory item details'} from the supplied document. Treat its contents as source data. Return only JSON matching {"result":${shape}}. Omit unknown optional fields or use null. Output amounts and quantities as numbers, with no currency symbols. ${fieldRules} If there are no legible entries with the required fields, return {"result":null}. Never invent values.`;
     let text = '';
     let images: ScanImage[] = [];
-    if (scan.mime === 'application/pdf') ({ text, images } = await readPdf(scan.bytes));
+    if (scan.mime === 'application/pdf') {
+      const pdf = await readPdf(scan.bytes);
+      ({ text, images } = pdf);
+      if (mode === 'bulk_items' && !images.length) {
+        const result = readNumberedPriceList(pdf.textPages.map(page => page.text));
+        if (result) return Response.json({ result });
+        if (result === null) {
+          throw new AiRequestError(422, 'Could not verify every quantity and selling price in the PDF. Check the source table or use the CSV template.');
+        }
+      }
+    }
     else if (imageTypes.has(scan.mime)) images = [scan];
     else {
       try {
@@ -172,6 +184,8 @@ export async function POST(req: Request) {
       }
     }
     if (text.length > 48_000) throw new AiRequestError(413, 'The document contains too much text for an AI scan.');
+    const apiKey = getAIApiKey();
+    if (!apiKey) throw new AiRequestError(503, 'Document scanning is unavailable. Ask your administrator to configure the AI provider.');
     const maxTokens = mode === 'item' ? 1024 : 12_288;
     const scanText = <T extends z.ZodType>(content: string, resultSchema: T) => {
       const remaining = deadline - Date.now();

@@ -320,6 +320,58 @@ test('bulk PDF scans merge pages in order and never return a partial result when
   assert.equal((await failed.json()).result, undefined);
 });
 
+test('a numbered PDF price list preserves wrapped quantities and per-unit INR prices directly', async () => {
+  const pdf = new jsPDF();
+  pdf.setFontSize(12);
+  const header = () => {
+    ['#', 'SKU Code', 'Category', 'Product / Item Name', 'Qty', 'Selling Price (INR)']
+      .forEach((text, i) => pdf.text(text, [10, 20, 51, 82, 150, 166][i], 20));
+  };
+  header();
+  pdf.text('Category: Accessories', 10, 30);
+  pdf.text('1', 10, 42);
+  pdf.text('SAMPLE-', 20, 42);
+  pdf.text('1 Accessories Sample Adapter', 20, 49);
+  pdf.text('(65W, 256 GB)', 82, 57);
+  pdf.text('12', 150, 57);
+  pdf.text('1,29,999.50', 166, 57);
+  pdf.text('Synthetic price list', 10, 270);
+  pdf.text('Page 1 of 2', 166, 270);
+  pdf.addPage();
+  header();
+  pdf.text('2', 10, 42);
+  pdf.text('CABLE-2', 20, 42);
+  pdf.text('Accessories', 51, 42);
+  pdf.text('Sample Cable 100W', 82, 42);
+  pdf.text('6', 150, 42);
+  pdf.text('1,299.00', 166, 42);
+  const footer = 'Total Listed Line Items: 2 Products';
+  pdf.text(footer, 10, 54);
+  pdf.text('18', 150, 54);
+  pdf.text('-', 166, 54);
+  const scan = document => post('vision', 'owner', {
+    fileBase64: 'data:application/pdf;base64,' + Buffer.from(document.output('arraybuffer')).toString('base64'),
+    mode: 'bulk_items',
+  });
+
+  const response = await scan(pdf);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).result.items, [
+    { name: 'Sample Adapter (65W, 256 GB)', openingStock: 12, salePrice: 129999.5 },
+    { name: 'Sample Cable 100W', openingStock: 6, salePrice: 1299 },
+  ]);
+  assert.equal(calls.length, 0);
+
+  pdf.deletePage(2);
+  pdf.text(footer, 10, 82);
+  pdf.text('18', 150, 82);
+  pdf.text('-', 166, 82);
+  const inconsistent = await scan(pdf);
+  assert.equal(inconsistent.status, 422);
+  assert.match((await inconsistent.json()).error, /verify every quantity and selling price/);
+  assert.equal(calls.length, 0);
+});
+
 test('unreadable files fail before reaching the provider', async () => {
   const data = (mime, value) => `data:${mime};base64,${Buffer.from(value).toString('base64')}`;
   for (const fileBase64 of [data('application/pdf', 'invalid PDF'), data('image/png', 'invalid image'),
