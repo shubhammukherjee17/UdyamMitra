@@ -94,9 +94,9 @@ RULES:
 * Use human tone
 
 OUTPUT FORMAT:
-Return structured JSON:
+Return a single JSON object with every field below. Use numeric INR amounts in breakdown and zero for any bucket with no supported spending. Exclude sales or other income from spending. Classify each expense at most once and leave out expenses that cannot be classified from the data. Use a numeric health_score from 0 to 100 and plain strings in all three lists. If there is no evidence for a pattern or observation, use an empty list. Keep summary non-empty, explain limits of the available data, and do not invent transactions.
 {
-"breakdown": {},
+"breakdown": {"growth": 0, "lifestyle": 0, "waste": 0},
 "patterns": [],
 "observations": [],
 "recommendations": [],

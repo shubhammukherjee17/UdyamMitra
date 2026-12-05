@@ -9,8 +9,8 @@ const completion = z.object({
   })).min(1),
 });
 
-export async function requestNvidia(apiKey: string, payload: object) {
-  const signal = AbortSignal.timeout(15_000);
+export async function requestNvidia(apiKey: string, payload: object, timeoutMs = 15_000) {
+  const signal = AbortSignal.timeout(timeoutMs);
   let data: unknown;
   try {
     const response = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
@@ -38,8 +38,15 @@ export async function requestNvidia(apiKey: string, payload: object) {
   return text;
 }
 
-export async function requestNvidiaJson<T extends z.ZodType>(apiKey: string, payload: object, schema: T): Promise<z.output<T>> {
-  const text = await requestNvidia(apiKey, payload);
+export async function requestNvidiaJson<T extends z.ZodType>(
+  apiKey: string, payload: object, schema: T, timeoutMs?: number,
+): Promise<z.output<T>> {
+  const responseSchema = z.toJSONSchema(schema, { io: 'input', target: 'draft-07' });
+  delete responseSchema.$schema;
+  const text = await requestNvidia(apiKey, {
+    ...payload,
+    response_format: { type: 'json_schema', json_schema: { name: 'udyammitra_result', schema: responseSchema } },
+  }, timeoutMs);
   const wrapped = /^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i.exec(text);
   let data: unknown;
   try {

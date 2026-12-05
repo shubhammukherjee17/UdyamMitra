@@ -47,11 +47,13 @@ const catalogItem = { name: 'Synthetic Clips', type: 'product', purchasePrice: 2
 
 function fulfill(payload) {
   const prompt = payload.messages[0].content;
-  if (prompt.includes('purchase invoice or receipt')) return receipt;
-  if (prompt.includes('inventory item details')) return prompt.includes('{"items":') ? { items: [catalogItem] } : catalogItem;
+  if (prompt.includes('purchase invoice or receipt')) return { result: receipt };
+  if (prompt.includes('inventory item details')) {
+    return { result: prompt.includes('{"items":') ? { items: [catalogItem] } : catalogItem };
+  }
   if (prompt.includes('financial context extraction')) return { amount: 200, type: 'expense' };
   if (prompt.includes('advanced financial intelligence')) {
-    return { breakdown: { growth: 200 }, patterns: [], observations: [], recommendations: [], health_score: 72, summary: 'Stub provider reply' };
+    return { breakdown: { growth: 200, lifestyle: 0, waste: 0 }, patterns: [], observations: [], recommendations: [], health_score: 72, summary: 'Stub provider reply' };
   }
   return 'Stub provider reply';
 }
@@ -240,11 +242,15 @@ test('structured routes reject malformed, truncated, or incompatible responses a
   assert.equal((await post('extract', 'owner')).status, 502);
   providerOverride = () => completion('{"summary":"text only"}');
   assert.equal((await post('insights', 'owner')).status, 502);
-  providerOverride = () => completion(JSON.stringify({ items: [{ name: 'Clips', quantity: -2, rate: 5 }] }));
+  assert.equal(calls.at(-1).response_format.type, 'json_schema');
+  const schema = calls.at(-1).response_format.json_schema.schema;
+  assert.ok(schema.required.includes('health_score'));
+  assert.deepEqual(schema.properties.breakdown.required, ['growth', 'lifestyle', 'waste']);
+  providerOverride = () => completion(JSON.stringify({ result: { items: [{ name: 'Clips', quantity: -2, rate: 5 }] } }));
   assert.equal((await post('vision', 'owner')).status, 502);
   providerOverride = () => completion('{"amount":25,"type":"income"}', 'length');
   assert.equal((await post('extract', 'owner')).status, 502);
-  providerOverride = () => completion('\x60\x60\x60json\n'+JSON.stringify(receipt)+'\n\x60\x60\x60');
+  providerOverride = () => completion('\x60\x60\x60json\n'+JSON.stringify({ result: receipt })+'\n\x60\x60\x60');
   const result = await post('vision', 'owner');
   assert.equal(result.status, 200);
   assert.deepEqual((await result.json()).result, receipt);
@@ -268,7 +274,7 @@ test('image-only PDF pages are rendered for vision and mixed PDFs keep their exi
 
 test('invalid vision output falls back to OCR and never returns an empty preview', async () => {
   providerOverride = payload => typeof payload.messages[1].content === 'string'
-    ? completion(JSON.stringify(receipt)) : completion('{}');
+    ? completion(JSON.stringify({ result: receipt })) : completion('{"result":null}');
   localOcrText = 'Synthetic Supplier, Clips, 2 x 25, 18% GST';
   const success = await post('vision', 'owner', { fileBase64: png });
   assert.equal(success.status, 200);
@@ -281,6 +287,37 @@ test('invalid vision output falls back to OCR and never returns an empty preview
   assert.match((await unreadable.json()).error, /Could not read text/);
   assert.equal(workersTerminated, 2);
   assert.equal(calls.length, 3);
+});
+
+test('a readable document with no matching entries returns a scan error', async () => {
+  providerOverride = () => completion('{"result":null}');
+  const response = await post('vision', 'owner', { mode: 'bulk_items' });
+  assert.equal(response.status, 422);
+  assert.match((await response.json()).error, /No readable entries matched/);
+  assert.equal(calls.length, 1);
+});
+
+test('bulk PDF scans merge pages in order and never return a partial result when a batch fails', async () => {
+  const pdf = new jsPDF();
+  pdf.text('Synthetic price list: marker A', 10, 20);
+  pdf.addPage();
+  pdf.text('Synthetic price list: marker B', 10, 20);
+  const fileBase64 = 'data:application/pdf;base64,' + Buffer.from(pdf.output('arraybuffer')).toString('base64');
+  let failSecondPage = false;
+  providerOverride = async payload => {
+    const secondPage = payload.messages[1].content.includes('marker B');
+    if (!secondPage) await new Promise(resolve => setTimeout(resolve, 30));
+    if (secondPage && failSecondPage) throw new DOMException('batch timed out', 'TimeoutError');
+    return completion(JSON.stringify({ result: { items: [{ name: secondPage ? 'Page B item' : 'Page A item' }] } }));
+  };
+  const input = { fileBase64, mode: 'bulk_items' };
+  const complete = await post('vision', 'owner', input);
+  assert.equal(complete.status, 200);
+  assert.deepEqual((await complete.json()).result.items.map(item => item.name), ['Page A item', 'Page B item']);
+  failSecondPage = true;
+  const failed = await post('vision', 'owner', input);
+  assert.equal(failed.status, 504);
+  assert.equal((await failed.json()).result, undefined);
 });
 
 test('unreadable files fail before reaching the provider', async () => {

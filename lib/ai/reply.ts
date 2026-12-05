@@ -44,7 +44,7 @@ export function stripModelThinking(raw: string | undefined | null): string {
   return text.trim();
 }
 
-export const NVIDIA_CHAT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+export const NVIDIA_CHAT_MODEL = 'nvidia/nemotron-3.5-bolt-e4b';
 
 export function nvidiaChatPayload(messages: { role: string; content: string }[]) {
   return {

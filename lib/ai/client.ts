@@ -61,7 +61,7 @@ export async function postWorkspaceAI<Endpoint extends AiEndpoint>(
   const isCurrent = workspaceRevision.capture();
   const token = await user.getIdToken();
   if (!isCurrent()) throw new Error('The active workspace changed.');
-  const signal = AbortSignal.timeout(endpoint === '/api/vision' ? 55_000 : 20_000);
+  const signal = AbortSignal.timeout(endpoint === '/api/vision' ? 65_000 : 20_000);
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
