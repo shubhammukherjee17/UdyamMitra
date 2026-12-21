@@ -72,13 +72,21 @@ export async function postClinicBill(db: Firestore, user: { uid: string; name?: 
     }
 
     const settingsRef = business.collection('clinic_settings').doc('general');
-    const [settings, doctorDoc, existingPatient, stockDocs, serviceDocs] = await Promise.all([
-      tx.get(settingsRef),
-      input.doctorId ? clinicRecord(tx, business.collection('clinic_doctors'), input.doctorId, 'The doctor') : undefined,
-      'id' in input.patient ? clinicRecord(tx, patients, input.patient.id, 'The patient') : undefined,
-      Promise.all([...quantities.keys()].map(id => clinicRecord(tx, inventory, id, 'A pharmacy item'))),
-      Promise.all([...services].map(id => clinicRecord(tx, business.collection('clinic_services'), id, 'A service'))),
-    ]);
+    const settings = await tx.get(settingsRef);
+    const doctorDoc = input.doctorId
+      ? await clinicRecord(tx, business.collection('clinic_doctors'), input.doctorId, 'The doctor')
+      : undefined;
+    const existingPatient = 'id' in input.patient
+      ? await clinicRecord(tx, patients, input.patient.id, 'The patient')
+      : undefined;
+    const stockDocs = [];
+    for (const id of quantities.keys()) {
+      stockDocs.push(await clinicRecord(tx, inventory, id, 'A pharmacy item'));
+    }
+    const serviceDocs = [];
+    for (const id of services) {
+      serviceDocs.push(await clinicRecord(tx, business.collection('clinic_services'), id, 'A service'));
+    }
     const doctor = doctorDoc && asRecord<ClinicDoctor>(doctorDoc);
     if (doctor?.isActive === false) throw new SaleError(409, 'Choose an active doctor.');
     if (serviceDocs.some(doc => asRecord<ClinicService>(doc)?.isActive === false)) {
