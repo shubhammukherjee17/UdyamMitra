@@ -1,72 +1,20 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useInvoicePages } from '@/hooks/useInvoicePages';
 import Link from 'next/link';
 import NumberFlow from '@number-flow/react';
 import {
-  Plus, Search, Bell, Calendar, ChevronDown, Filter,
+  Plus, Search,
   TrendingUp, Wallet, Landmark, UploadCloud, Zap, MoreHorizontal
 } from 'lucide-react';
-import { useTransactionStore } from '@/store/useTransactionStore';
 import { usePermission } from '@/hooks/useAuth';
-import { isPostedTransaction, isPurchaseDraft } from '@/lib/parties/ledger';
-import { format, startOfMonth, endOfMonth, isWithinInterval } from 'date-fns';
-import { invoiceBalanceDue } from '@/lib/sales/payment';
+import { isPurchaseDraft } from '@/lib/parties/ledger';
+import { format } from 'date-fns';
 
 export default function PurchasesPage() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const { transactions, isLoading } = useTransactionStore();
+  const list = useInvoicePages('purchases');
+  const { totals, rows: filteredPurchases, loading: isLoading } = list;
   const canEditPurchases = usePermission('purchases', 'edit');
-
-  const purchaseInvoices = useMemo(() => {
-    return transactions.filter(t => t.type === 'purchase_invoice');
-  }, [transactions]);
-
-  const { filteredPurchases, totalExpensesMonth, pendingPayments, totalITC, upcomingVendors } = useMemo(() => {
-    const today = new Date();
-    const start = startOfMonth(today);
-    const end = endOfMonth(today);
-
-    let expensesMonth = 0;
-    let pending = 0;
-    let itc = 0;
-
-    const vendorsOwed: Record<string, number> = {};
-
-    for (const t of purchaseInvoices) {
-      if (!isPostedTransaction(t)) continue;
-      const txDate = new Date(t.date);
-      if (isWithinInterval(txDate, { start, end })) {
-        expensesMonth += t.grandTotal;
-      }
-
-      const balance = invoiceBalanceDue(t) ?? 0;
-      if (balance > 0) {
-        pending += balance;
-        vendorsOwed[t.partyName] = (vendorsOwed[t.partyName] || 0) + balance;
-      }
-
-      // Simplified ITC calculation: assuming all tax paid on purchases is eligible ITC for now
-      itc += (t.taxAmountTotal || 0);
-    }
-    for (const note of transactions) {
-      if (note.type !== 'purchase_debit_note' || !isPostedTransaction(note)) continue;
-      if (isWithinInterval(new Date(note.date), { start, end })) expensesMonth -= note.grandTotal;
-      itc -= note.taxAmountTotal;
-    }
-
-    const filtered = purchaseInvoices.filter(t => {
-      return t.partyName.toLowerCase().includes(searchTerm.toLowerCase()) || 
-             t.number.toLowerCase().includes(searchTerm.toLowerCase());
-    });
-
-    const upcoming = Object.entries(vendorsOwed)
-      .map(([name, amount]) => ({ name, amount }))
-      .sort((a, b) => b.amount - a.amount)
-      .slice(0, 3);
-
-    return { filteredPurchases: filtered, totalExpensesMonth: expensesMonth, pendingPayments: pending, totalITC: itc, upcomingVendors: upcoming };
-  }, [purchaseInvoices, searchTerm, transactions]);
 
   return (
     <div className="space-y-6 text-zinc-200 w-full max-w-[1400px] mx-auto pb-8 font-sans pt-4">
@@ -82,16 +30,14 @@ export default function PurchasesPage() {
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
             <input
               type="text"
-              placeholder="Search explicitly or loosely..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search bill number or supplier"
+              maxLength={300} value={list.search}
+              onChange={(e) => list.changeSearch(e.target.value)}
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-brand-primary/50 focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium"
             />
           </div>
 
-          <button className="p-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-zinc-400 hover:text-white transition-colors">
-            <Bell className="h-4 w-4" />
-          </button>
+
 
           {canEditPurchases && <Link
             href="/purchases/new"
@@ -106,23 +52,14 @@ export default function PurchasesPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 py-2">
         <div className="flex items-center gap-3">
           <Link href="/approvals" className="rounded-xl border border-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/5">Approvals</Link>
-          <button className="flex items-center gap-2 px-4 py-2 bg-[#0A0A0A] border border-white/[0.04] rounded-xl text-[11px] font-semibold tracking-wide text-zinc-400 hover:text-white transition-colors uppercase shadow-sm">
-            <Calendar className="h-4 w-4 text-zinc-500" />
-            Filter by Date
-            <ChevronDown className="h-4 w-4 ml-1 text-zinc-500" />
-          </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-[#0A0A0A] border border-white/[0.04] rounded-xl text-[11px] font-semibold tracking-wide text-zinc-400 hover:text-white transition-colors uppercase shadow-sm">
-            <Filter className="h-4 w-4 text-zinc-500" />
-            Filter by Vendor
-            <ChevronDown className="h-4 w-4 ml-1 text-zinc-500" />
-          </button>
+          <Link href="/purchases/orders" className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Purchase Orders</Link>
         </div>
         <div className="text-xs font-semibold tracking-wide text-zinc-500">
-          Showing {filteredPurchases.length} of {purchaseInvoices.length} transactions
+          Page {list.page + 1} · {filteredPurchases.length} bills
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {totals ? (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-[#0A0A0A] rounded-2xl border border-white/[0.04] p-6 relative overflow-hidden group hover:bg-white/[0.02] transition-colors shadow-sm">
           <div className="flex justify-between items-start mb-6">
@@ -131,9 +68,9 @@ export default function PurchasesPage() {
             </div>
           </div>
           <div>
-            <p className="text-[9px] tracking-[0.2em] uppercase font-mono font-semibold text-zinc-500 mb-1.5">Total Expenses (Month)</p>
+            <p className="text-[9px] tracking-[0.2em] uppercase font-mono font-semibold text-zinc-500 mb-1.5">Net purchases (month)</p>
             <h3 className="text-3xl font-semibold text-white tracking-tight flex items-center">
-              <span>₹</span><NumberFlow value={totalExpensesMonth} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={totals.net} format={{ maximumFractionDigits: 2 }} />
             </h3>
           </div>
         </div>
@@ -147,7 +84,7 @@ export default function PurchasesPage() {
           <div>
             <p className="text-[9px] tracking-[0.2em] uppercase font-mono font-semibold text-zinc-500 mb-1.5">Pending Payments</p>
             <h3 className="text-3xl font-semibold text-white tracking-tight flex items-center">
-              <span>₹</span><NumberFlow value={pendingPayments} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={totals.due} format={{ maximumFractionDigits: 2 }} />
             </h3>
           </div>
         </div>
@@ -159,13 +96,15 @@ export default function PurchasesPage() {
             </div>
           </div>
           <div>
-            <p className="text-[9px] tracking-[0.2em] uppercase font-mono font-semibold text-zinc-500 mb-1.5">GST Input Tax Credit (ITC)</p>
+            <p className="text-[9px] tracking-[0.2em] uppercase font-mono font-semibold text-zinc-500 mb-1.5">Net purchase tax</p>
             <h3 className="text-3xl font-semibold text-white tracking-tight flex items-center">
-              <span>₹</span><NumberFlow value={totalITC} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={totals.tax} format={{ maximumFractionDigits: 2 }} />
             </h3>
           </div>
         </div>
       </div>
+
+      ) : <div role="status">{list.summaryFailed ? <>Could not load totals. <button className="underline" onClick={list.retry}>Retry</button></> : 'Preparing purchase totals and search…'}</div>}
 
       <div className="flex flex-col xl:flex-row gap-6 pt-2">
         {/* Main Table Area */}
@@ -182,13 +121,15 @@ export default function PurchasesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {isLoading ? (
+                {list.failed ? (
+                  <tr><td colSpan={5} className="p-6">Could not load bills. <button onClick={list.retry} className="underline">Retry</button></td></tr>
+                ) : isLoading ? (
                   <tr>
                     <td colSpan={5} className="py-12 text-center text-zinc-500 font-medium">Loading purchases...</td>
                   </tr>
                 ) : filteredPurchases.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-zinc-500 font-medium">No purchase bills found.</td>
+                    <td colSpan={5} className="py-12 text-center text-zinc-500 font-medium">{list.more ? 'No matches in this batch. Continue to the next page.' : 'No purchase bills found.'}</td>
                   </tr>
                 ) : (
                   filteredPurchases.map((tx) => (
@@ -231,32 +172,29 @@ export default function PurchasesPage() {
               </tbody>
             </table>
           </div>
+          {!isLoading && (list.more || list.page > 0) && <nav aria-label="Bill pages" className="flex justify-end gap-6 px-6 py-4">
+            <button disabled={!list.page} className="disabled:opacity-40" onClick={() => list.move(false)}>Previous</button>
+            <button disabled={!list.more} className="disabled:opacity-40" onClick={() => list.move(true)}>Next</button>
+          </nav>}
         </div>
 
         {/* Right Sidebar Area */}
         <div className="w-full xl:w-80 flex flex-col gap-6">
-          {/* Quick Summary Card */}
+          {totals && (
           <div className="bg-[#0A0A0A] border border-white/[0.04] rounded-2xl p-6 shadow-sm">
             <h3 className="flex items-center gap-2 text-white font-heading font-semibold text-sm tracking-wide mb-6">
               <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-brand-primary/10 border border-brand-primary/20">
                 <TrendingUp className="w-4 h-4 text-brand-primary" />
               </div>
-              Quick Summary
+              Largest supplier balances
             </h3>
 
-            <div className="space-y-4 mb-6">
-              <div className="flex justify-between items-center text-xs">
-                <span className="font-medium text-zinc-400">Upcoming Payments</span>
-                <span className="font-semibold text-white">{upcomingVendors.length} Vendors</span>
-              </div>
-            </div>
-
             <div className="space-y-4 mb-6 pt-4 border-t border-white/[0.04]">
-              {upcomingVendors.length === 0 ? (
+              {totals.vendors.length === 0 ? (
                 <div className="text-xs text-zinc-500 italic">No pending payments.</div>
               ) : (
-                upcomingVendors.map((vendor, i) => (
-                  <div key={i} className="flex justify-between items-center">
+                totals.vendors.map((vendor) => (
+                  <div key={vendor.id} className="flex justify-between items-center">
                     <div className="flex items-center gap-3">
                       <div className="w-6 h-6 rounded border border-white/[0.06] bg-white/[0.02] flex items-center justify-center text-[9px] font-semibold text-zinc-400 uppercase">
                         {vendor.name.substring(0,2).toUpperCase()}
@@ -274,14 +212,15 @@ export default function PurchasesPage() {
             </Link>
           </div>
 
+          )}
           {/* Upload Receipt Card */}
-          {canEditPurchases && <Link href="/purchases/new" className="bg-[#0A0A0A] border border-dashed border-brand-primary/30 rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-brand-primary/5 transition-colors group block shadow-sm">
+          {canEditPurchases && <Link href="/purchases/import" className="bg-[#0A0A0A] border border-dashed border-brand-primary/30 rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-brand-primary/5 transition-colors group block shadow-sm">
             <div className="w-10 h-10 rounded-xl bg-brand-primary/10 border border-brand-primary/20 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform mx-auto">
               <UploadCloud className="w-5 h-5 text-brand-primary" />
             </div>
             <h4 className="font-semibold font-heading text-white text-sm mb-1">Upload Receipt</h4>
             <p className="text-[11px] font-medium text-zinc-500 mb-6 px-2">
-              Drag & drop or click to scan invoice
+              Scan and review a supplier receipt
             </p>
             <div className="flex items-center justify-center gap-1.5 text-[9px] font-semibold tracking-[0.2em] font-mono uppercase text-brand-primary">
               <Zap className="w-3 h-3 fill-current" />

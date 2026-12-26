@@ -4,7 +4,8 @@ import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
 assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
-const projectId = 'demo-udyammitra-sales-load';
+const purchases = process.argv[2] === 'purchases';
+const projectId = purchases ? 'demo-udyammitra-purchases-load' : 'demo-udyammitra-sales-load';
 assert.equal(process.env.GCLOUD_PROJECT, projectId);
 const hooks = registerHooks({
   resolve(name, context, resolve) {
@@ -12,6 +13,7 @@ const hooks = registerHooks({
   },
 });
 const { prepareSalesIndex, readSalesTotals, searchInvoices } = await import('../../lib/sales/salesIndex.ts');
+const { preparePurchases, readPurchaseTotals } = await import('../../lib/purchases/purchaseIndex.ts');
 const app = initializeApp({ projectId });
 const db = getFirestore(app);
 const business = db.collection('businesses').doc();
@@ -26,8 +28,9 @@ try {
     for (let i = offset; i < offset + 250; i++) {
       const number = 'INV-' + String(i).padStart(5, '0');
       batch.create(ledger.doc(number), {
-        number, type: 'sale_invoice', date: '2026-12-12', status: 'partially_paid',
-        partyName: 'Sample Buyer ' + (i % 100), amountPaid: 20.11, grandTotal: 100.22,
+        number, type: purchases ? 'purchase_invoice' : 'sale_invoice', date: '2026-12-12', status: 'partially_paid',
+        partyName: (purchases ? 'Sample Vendor ' : 'Sample Buyer ') + (i % 100),
+        partyId: 'party-' + i % 100, taxAmountTotal: 10.02, amountPaid: 20.11, grandTotal: 100.22,
       });
     }
     await batch.commit();
@@ -35,21 +38,29 @@ try {
   console.log('seed', size, elapsed(start), 'ms');
   const indexing = performance.now();
   for (let i = 0; i <= size / 50; i++) {
-    const ready = await db.runTransaction(tx => prepareSalesIndex(tx, business));
+    const ready = await db.runTransaction(tx => purchases ? preparePurchases(tx, business) : prepareSalesIndex(tx, business));
     assert.equal(ready, i === size / 50);
     if (i % 50 === 0) console.log('indexed', i * 50, elapsed(indexing), 'ms');
   }
-  const totals = async () => assert.deepEqual(await readSalesTotals(business, '2026-12'),
+  const totals = async () => {
+    if (purchases) {
+      const { vendors, ...amounts } = await readPurchaseTotals(business, '2026-12');
+      assert.deepEqual(amounts, { net: 1002200, tax: 100200, due: 801100 });
+      assert.deepEqual(vendors.map(row => row.amount), [8011, 8011, 8011]);
+      return;
+    }
+    assert.deepEqual(await readSalesTotals(business, '2026-12'),
     { sales: 1002200, received: 201100, due: 801100 });
+  };
   const broad = async () => {
-    const result = await searchInvoices(business, 'sample buyer');
+    const result = await searchInvoices(business, purchases ? 'sample vendor' : 'sample buyer', undefined, purchases);
     assert.equal(result.rows.length, 50);
     assert.equal(result.rows[0].id, 'INV-09999');
     assert.ok(result.next);
   };
   const exact = async i => {
     const id = 'INV-' + String(i * 97).padStart(5, '0');
-    const result = await searchInvoices(business, id.toLowerCase());
+    const result = await searchInvoices(business, id.toLowerCase(), undefined, purchases);
     assert.deepEqual(result.rows.map(row => row.id), [id]);
   };
   for (const run of [totals, exact, broad]) {

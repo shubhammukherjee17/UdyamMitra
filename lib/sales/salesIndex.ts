@@ -18,7 +18,7 @@ export function normalizeSearch(text: string) {
 }
 
 // Use code points so a token never splits a surrogate pair.
-function termsFor(values: string[]) {
+export function termsFor(values: string[]) {
   const terms = new Set<string>();
   for (const value of values) {
     const chars = Array.from(value);
@@ -109,12 +109,12 @@ export async function readSalesTotals(business: DocumentReference, month: string
 }
 
 type Cursor = { date: string; id: string };
-export async function searchInvoices(business: DocumentReference, term: string, after?: Cursor) {
+export async function searchInvoices(business: DocumentReference, term: string, after?: Cursor, purchases = false) {
   const chars = Array.from(term);
   const width = widths.filter(n => n <= chars.length).at(-1);
   if (!width) throw new Error('Missing search term');
   const token = chars.slice(-width).join('');
-  const page = business.collection('_salesIndex').where('terms', 'array-contains', token)
+  const page = business.collection(purchases ? '_purchaseIndex' : '_salesIndex').where('terms', 'array-contains', token)
     .orderBy('date', 'desc').orderBy(FieldPath.documentId(), 'desc')
     .select('date', 'number', 'customer').limit(51);
   const ids: string[] = [];
@@ -131,6 +131,6 @@ export async function searchInvoices(business: DocumentReference, term: string, 
     if (!next || ids.length === 50) break;
   }
   const docs = ids.length ? await business.firestore.getAll(...ids.map(id => business.collection('transactions').doc(id))) : [];
-  const rows = docs.filter(doc => doc.get('type') === 'sale_invoice').map(doc => ({ ...doc.data(), id: doc.id }));
+  const rows = docs.filter(doc => doc.get('type') === (purchases ? 'purchase_invoice' : 'sale_invoice')).map(doc => ({ ...doc.data(), id: doc.id }));
   return { rows, next };
 }

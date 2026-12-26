@@ -1,3 +1,4 @@
+import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
 import { createHash } from 'node:crypto';
 import { itemDisplayName } from '@/lib/inventory/catalog';
 import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
@@ -96,6 +97,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
       : (await tx.get(business.collection('parties').doc(input.partyId))).data() as Party | undefined;
     if (input.partyId !== 'walk-in' && vendor?.type !== 'vendor') throw new SaleError(400, 'Choose an existing vendor.');
 
+    const index = await tx.get(purchaseIndexRef(business, billRef.id));
     const legacyPosted = Boolean(prior && !isPurchaseDraft(prior) && !prior.stockPosting);
     const units = new Map<string, number>();
     for (const { itemId, quantity } of input.items) {
@@ -162,6 +164,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
       bill, billRef.id, paymentRef.id, payment.amountPaid, prior && !isPurchaseDraft(prior) ? now : billDate, 'at_invoice', approval?.actor ?? uid,
     ) : null;
     tx.set(billRef, bill);
+    writePurchases(tx, business, [{ row: { ...bill, id: billRef.id }, previous: index.data() as PurchaseAmounts | undefined }]);
     if (initial) tx.create(paymentRef, initial);
     tx.create(receipt, { signature, billId: billRef.id, hasPayment: Boolean(initial), date: now });
     const order = conversion && receiptQuantities ? recordOrderReceipt(tx, conversion, billRef.id, receiptQuantities, now) : undefined;

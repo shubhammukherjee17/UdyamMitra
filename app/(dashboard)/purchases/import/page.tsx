@@ -15,7 +15,7 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 export default function AIImportPurchasesPage() {
   const router = useRouter();
   const { user, businessId } = useAuth();
-  const addTransaction = useTransactionStore(state => state.addTransaction);
+  const requestId = useRef<string | null>(null);
   const parties = useMasterDataStore(state => state.parties);
   const busy = useRef(false);
   const [processing, setProcessing] = useState<'scan' | 'save'>();
@@ -30,6 +30,7 @@ export default function AIImportPurchasesPage() {
     const isCurrent = workspaceRevision.capture();
     busy.current = true;
     setProcessing('scan');
+    requestId.current = null;
     setPreview(undefined);
     setError('');
     setFilename(file.name);
@@ -48,7 +49,7 @@ export default function AIImportPurchasesPage() {
   async function saveDraft() {
     if (!preview || busy.current) return;
     const isCurrent = workspaceRevision.capture();
-    const { receipt, totals } = preview;
+    const { receipt } = preview;
     busy.current = true;
     setProcessing('save');
     setError('');
@@ -56,12 +57,21 @@ export default function AIImportPurchasesPage() {
       const name = receipt.vendorName?.toLocaleLowerCase('en-IN');
       const matchingVendors = name ? parties.filter(party => party.type === 'vendor' &&
         party.name.trim().toLocaleLowerCase('en-IN') === name) : [];
-      const docId = await addTransaction({
-        type: 'purchase_invoice', status: 'draft', number: receipt.number ?? `PI-AI-${Date.now().toString().slice(-6)}`,
-        date: receipt.date ?? new Date().toISOString(), partyId: matchingVendors.length === 1 ? matchingVendors[0].id : 'walk-in',
-        partyName: receipt.vendorName ?? '', ...totals, amountPaid: 0, tags: ['AI Generated'], category: 'Scanned Receipt',
+      requestId.current ??= crypto.randomUUID();
+      const token = await user?.getIdToken();
+      if (!token || !isCurrent()) return;
+      const response = await fetch('/api/purchases/draft', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ businessId, requestId: requestId.current, receipt,
+          partyId: matchingVendors.length === 1 ? matchingVendors[0].id : 'walk-in' }),
       });
+      if (!response.ok) throw new Error();
+      const { invoice } = await response.json();
+      const docId = invoice.id;
       if (isCurrent()) {
+        useTransactionStore.setState(state => ({
+          transactions: [invoice, ...state.transactions.filter(row => row.id !== docId)],
+        }));
         setPreview(undefined);
         router.push(`/purchases/new?editId=${encodeURIComponent(docId)}`);
       }

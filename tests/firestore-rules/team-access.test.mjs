@@ -48,8 +48,9 @@ const getStorekeeperDb = () => testEnv.authenticatedContext('storekeeper_user', 
 const getRevokedDb = () => testEnv.authenticatedContext('revoked_user', { email: 'revoked@sample.test' }).firestore();
 const getUnauthDb = () => testEnv.unauthenticatedContext().firestore();
 
-test('Sales summaries and search terms are server-managed even for owners', async () => {
-  for (const key of ['_salesIndex/invoice', '_salesTotals/all-0', '_salesTotals/progress']) {
+test('Financial summaries and search terms are server-managed even for owners', async () => {
+  for (const key of ['_salesIndex/invoice', '_salesTotals/all-0', '_salesTotals/progress',
+    '_purchaseIndex/bill', '_supplierDues/vendor', '_purchaseTotals/progress', '_purchaseTotals/all-0']) {
     const ref = getOwnerDb().doc('businesses/biz_main/' + key);
     await assertFails(ref.get());
     await assertFails(ref.set({ ready: true, due: 0 }));

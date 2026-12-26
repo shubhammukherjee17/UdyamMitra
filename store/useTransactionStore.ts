@@ -25,6 +25,7 @@ interface TransactionState {
 
   setAccess: (access: TransactionAccess | null) => void;
   fetchTransactions: () => Promise<void>;
+  loadPurchase: (id: string, order?: boolean) => Promise<void>;
   loadInvoice: (id: string) => Promise<void>;
   request: symbol | null;
 
@@ -32,6 +33,7 @@ interface TransactionState {
   saveSaleInvoice: (invoice: Omit<SaleRequest, 'businessId'>) => Promise<boolean>;
   saveQuotation: (input: QuoteInput) => Promise<{ quotation: Transaction; invoice?: Transaction } | null>;
   savePurchaseBill: (bill: Omit<PurchaseRequest, 'businessId'>) => Promise<{ billId: string; alreadyBilled?: boolean } | null>;
+  recordPurchasePayment: (payment: Omit<PaymentRequest, 'businessId'>) => Promise<boolean>;
   recordSalePayment: (payment: Omit<PaymentRequest, 'businessId'>) => Promise<boolean>;
   postReturn: (input: Omit<ReturnRequest, 'businessId'>) => Promise<Transaction | null>;
   updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
@@ -51,7 +53,7 @@ const cleanUndefined = <T>(obj: T): T => {
 };
 
 async function postTransaction(
-  endpoint: 'sales/invoice' | 'sales/payment' | 'purchases/bill' | 'sales/quotation' | 'transactions/return',
+  endpoint: 'purchases/payment' | 'sales/invoice' | 'sales/payment' | 'purchases/bill' | 'sales/quotation' | 'transactions/return',
   input: Omit<SaleRequest, 'businessId'> | Omit<PaymentRequest, 'businessId'> | Omit<PurchaseRequest, 'businessId'> | Omit<ReturnRequest, 'businessId'> | QuoteInput,
   access: TransactionAccess | null,
   currentAccess: () => TransactionAccess | null,
@@ -76,7 +78,7 @@ async function postTransaction(
   }
   if (!response.ok || !body ||
       (endpoint === 'sales/quotation' ? !body.quotation : !body.invoice) ||
-      (endpoint === 'sales/payment' && !body.payment) || (endpoint === 'transactions/return' && !body.note)) {
+      (endpoint.endsWith('/payment') && !body.payment) || (endpoint === 'transactions/return' && !body.note)) {
     throw new Error(body?.error ?? 'Could not save the transaction. Try again.');
   }
   return body;
@@ -106,6 +108,34 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   setAccess: (access) => {
     if (get().access === access) return;
     set({ access, transactions: [], transactionsReady: false, isLoading: false, request: null });
+  },
+
+  loadPurchase: async (id, order = false) => {
+    const { access, transactionsReady } = get();
+    if (!access?.scope || access.scope === 'sales' || transactionsReady || !id || id.includes('/')) return;
+    const request = Symbol();
+    set({ request, isLoading: true, transactions: [] });
+    const path = `businesses/${access.businessId}/transactions`;
+    try {
+      const [record, related] = await Promise.all([
+        getDocument<Transaction>(path, id),
+        getCollection<Transaction>(path, [
+          where('type', '==', order ? 'purchase_invoice' : 'purchase_debit_note'),
+          where(order ? 'linkedPurchaseBillId' : 'returnOfId', '==', id),
+        ]),
+      ]);
+      const linked = !order && record?.type === 'purchase_invoice' && record.linkedPurchaseBillId;
+      const parent = linked ? await getDocument<Transaction>(path, linked) : null;
+      if (get().request === request) set({
+        transactions: record?.type === (order ? 'purchase_order' : 'purchase_invoice')
+          ? [{ ...record, id }, ...related, ...(parent?.type === 'purchase_order' ? [parent] : [])] : [],
+        isLoading: false, request: null,
+      });
+    } catch (error) {
+      if (get().request !== request) return;
+      console.error('Purchase lookup failed', error);
+      set({ isLoading: false, request: null });
+    }
   },
 
   loadInvoice: async (id) => {
@@ -208,6 +238,14 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       if (inventory.businessId === access?.businessId && inventory.canViewInventory) void inventory.fetchData();
     }
     return { quotation, invoice };
+  },
+
+  recordPurchasePayment: async (input) => {
+    const { access } = get();
+    const posted = await postTransaction('purchases/payment', input, access, () => get().access);
+    if (!posted || get().access !== access) return false;
+    set(state => ({ transactions: mergePostedTransaction(state.transactions, posted) }));
+    return true;
   },
 
   recordSalePayment: async (input) => {

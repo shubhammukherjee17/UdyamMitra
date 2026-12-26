@@ -76,6 +76,12 @@ function WorkspaceContent({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
     const store = useTransactionStore.getState();
     if (!store.access?.scope || store.transactionsReady || path === '/sales' || path === '/sales/new') return;
+    if (['/purchases', '/purchases/new', '/purchases/import', '/purchases/orders', '/purchases/orders/new'].includes(path)) return;
+    const purchase = /^\/purchases\/(orders\/)?([^/]+)$/.exec(path);
+    if (purchase && !['orders', 'new'].includes(purchase[2])) {
+      void store.loadPurchase(purchase[2], !!purchase[1]);
+      return;
+    }
     const invoice = /^\/sales\/([^/]+)(?:\/gst|\/payment\/new)?$/.exec(path);
     if (invoice && !['quotations', 'recurring'].includes(invoice[1])) {
       void store.loadInvoice(invoice[1]);

@@ -793,6 +793,30 @@ test('owner and billing staff complete the core business journey', async ({ page
         await nav.getByRole('button', { name: 'Next' }).click();
         await expect(owner.locator('tbody tr')).toHaveCount(1);
         await expect(row(owner, 'PAGE-0')).toBeVisible();
+        const bills = db.batch();
+        for (let i = 0; i < 51; i++) {
+          bills.set(ledger.doc('bill-' + String(i).padStart(2, '0')), {
+            type: 'purchase_invoice', number: 'BATCH-' + i, date: '2099-01-01', status: 'unpaid',
+            partyId: 'test-vendor', partyName: 'Batch Supplier', items: [], grandTotal: 10, amountPaid: 0,
+          });
+        }
+        bills.delete(db.collection('businesses').doc(id).collection('_purchaseTotals').doc('progress'));
+        await bills.commit();
+        await owner.goto('/purchases');
+        await expect(owner.locator('tbody tr')).toHaveCount(50);
+        const billPages = owner.getByRole('navigation', { name: 'Bill pages' });
+        await billPages.getByRole('button', { name: 'Next' }).click();
+        await expect(row(owner, 'BATCH-0')).toBeVisible();
+        await owner.getByPlaceholder('Search bill number or supplier').fill('ATCH supp');
+        await expect(owner.locator('tbody tr')).toHaveCount(50);
+        await billPages.getByRole('button', { name: 'Next' }).click();
+        await expect(owner.locator('tbody tr')).toHaveCount(1);
+        await owner.getByRole('link', { name: 'View bill BATCH-0', exact: true }).click();
+        await field(owner, 'amount').fill('4');
+        await owner.getByRole('button', { name: 'Record supplier payment' }).click();
+        await expect(owner.getByText('Payment recorded.')).toBeVisible();
+        await owner.reload();
+        await expect(owner.getByText('₹6.00', { exact: true })).toBeVisible();
       } finally {
         await deleteApp(app);
       }

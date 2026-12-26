@@ -1,24 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useInvoicePages } from '@/hooks/useInvoicePages';
 import Link from 'next/link';
-import { useTransactionStore } from '@/store/useTransactionStore';
 import { usePermission } from '@/hooks/useAuth';
 import NumberFlow from '@number-flow/react';
 import { Plus, Search, FileDiff } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function PurchaseOrdersPage() {
-  const { transactions, isLoading } = useTransactionStore();
+  const list = useInvoicePages('orders');
   const canEditPurchases = usePermission('purchases', 'edit');
-  const [searchTerm, setSearchTerm] = useState('');
-
-  const purchaseOrders = transactions.filter(t => t.type === 'purchase_order');
-
-  const filteredOrders = purchaseOrders.filter(t =>
-    t.partyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    t.number.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredOrders = list.rows;
 
   return (
     <div className="space-y-6 max-w-[1400px] mx-auto pb-12 w-full pt-4">
@@ -42,19 +34,19 @@ export default function PurchaseOrdersPage() {
             <input
               type="text"
               placeholder="Search by PO # or Vendor Name..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              value={list.search}
+              onChange={(e) => list.changeSearch(e.target.value)}
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm font-medium text-white placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-colors"
             />
           </div>
         </div>
 
-        {isLoading ? (
+        {list.failed ? <button className="p-6 underline" onClick={list.retry}>Could not load orders. Retry</button> : list.loading ? (
           <div className="p-12 text-center text-zinc-500 font-medium">Loading orders...</div>
         ) : filteredOrders.length === 0 ? (
           <div className="p-16 text-center text-zinc-500 font-medium">
-            <p className="mb-3">No purchase orders found.</p>
-            {canEditPurchases && <Link href="/purchases/orders/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
+            <p className="mb-3">{list.more ? 'No matches in this batch. Continue to the next page.' : 'No purchase orders found.'}</p>
+            {canEditPurchases && !list.search && <Link href="/purchases/orders/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
               Create your first PO
             </Link>}
           </div>
@@ -110,6 +102,10 @@ export default function PurchaseOrdersPage() {
             </table>
           </div>
         )}
+        {!list.loading && (list.page > 0 || list.more) && <nav aria-label="Order pages" className="flex justify-end gap-5 p-4">
+          <button disabled={!list.page} className="disabled:opacity-40" onClick={() => list.move(false)}>Previous</button>
+          <button disabled={!list.more} className="disabled:opacity-40" onClick={() => list.move(true)}>Next</button>
+        </nav>}
       </div>
     </div>
   );

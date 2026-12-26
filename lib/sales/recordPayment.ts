@@ -1,10 +1,13 @@
+import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
+import { requireDirectPosting } from '@/lib/approvals/audit';
+import { isPostedTransaction } from '@/lib/parties/ledger';
 import type { Firestore } from 'firebase-admin/firestore';
 import { salesIndexRef, writeSalesIndex, type Amounts } from '@/lib/sales/salesIndex';
 import type { Transaction } from '@/types';
 import { collectionCents, invoicePaymentEntry, recordedInvoiceAmounts, type PaymentRequest } from '@/lib/sales/payment';
-import { requireSalesEdit, SaleError } from '@/lib/sales/server';
+import { requireLedgerEdit, SaleError } from '@/lib/sales/server';
 
-export async function recordPayment(db: Firestore, uid: string, input: PaymentRequest) {
+export async function recordPayment(db: Firestore, uid: string, input: PaymentRequest, purchase = false) {
   let cents: number;
   try {
     cents = collectionCents(input.amount);
@@ -16,17 +19,21 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
   const paymentRef = business.collection('transactions').doc(`pay-${input.requestId}`);
   const date = new Date().toISOString();
   return db.runTransaction(async (tx) => {
-    await requireSalesEdit(tx, business, uid);
-    const [invoiceSnapshot, paymentSnapshot, index] = await tx.getAll(invoiceRef, paymentRef, salesIndexRef(business, invoiceRef.id));
+    await requireLedgerEdit(tx, business, uid, purchase ? 'purchases' : 'sales');
+    const [invoiceSnapshot, paymentSnapshot, index] = await tx.getAll(invoiceRef, paymentRef, (purchase ? purchaseIndexRef : salesIndexRef)(business, invoiceRef.id));
     const saved = invoiceSnapshot.data() as Omit<Transaction, 'id'> | undefined;
-    if (!saved || saved.type !== 'sale_invoice') throw new SaleError(404, 'Sales invoice not found.');
+    if (!saved || saved.type !== (purchase ? 'purchase_invoice' : 'sale_invoice')) throw new SaleError(404, 'Invoice or bill not found.');
     const previous = paymentSnapshot.data() as Omit<Transaction, 'id'> | undefined;
     if (previous) {
-      if (previous.type !== 'payment_in' || previous.paymentSource !== 'collection' ||
+      if (previous.type !== (purchase ? 'payment_out' : 'payment_in') || previous.paymentSource !== 'collection' ||
         previous.recordedBy !== uid || previous.linkedInvoiceId !== input.invoiceId || previous.amountPaid !== cents / 100) {
         throw new SaleError(409, 'This payment request was already used for a different payment.');
       }
       return { invoice: { ...saved, id: invoiceRef.id }, payment: { ...previous, id: paymentRef.id } };
+    }
+    if (purchase) {
+      await requireDirectPosting(tx, business, uid, input.requestId);
+      if (!isPostedTransaction({ ...saved, id: invoiceRef.id })) throw new SaleError(409, 'Post the bill before recording a payment.');
     }
     if (saved.status === 'cancelled') throw new SaleError(409, 'This invoice is cancelled.');
     if (saved.status === 'paid') throw new SaleError(409, 'This invoice is already fully paid.');
@@ -40,11 +47,13 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
     const updates = {
       amountPaid: (amounts.paid + cents) / 100,
       status: cents === amounts.remaining ? 'paid' as const : 'partially_paid' as const,
-      lastModifiedAt: date, saleRevision: (saved.saleRevision ?? 0) + 1,
+      lastModifiedAt: date, ...(purchase ? { purchaseRevision: (saved.purchaseRevision ?? 0) + 1 }
+        : { saleRevision: (saved.saleRevision ?? 0) + 1 }),
     };
     const payment = invoicePaymentEntry(saved, invoiceRef.id, paymentRef.id, cents / 100, date, 'collection', uid);
     tx.update(invoiceRef, updates);
-    writeSalesIndex(tx, business, [{ row: { ...saved, ...updates, id: invoiceRef.id }, previous: index.data() as Amounts | undefined }]);
+    if (purchase) writePurchases(tx, business, [{ row: { ...saved, ...updates, id: invoiceRef.id }, previous: index.data() as PurchaseAmounts | undefined }]);
+    else writeSalesIndex(tx, business, [{ row: { ...saved, ...updates, id: invoiceRef.id }, previous: index.data() as Amounts | undefined }]);
     tx.create(paymentRef, payment);
     return { invoice: { ...saved, ...updates, id: invoiceRef.id }, payment: { ...payment, id: paymentRef.id } };
   });

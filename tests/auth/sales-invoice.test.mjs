@@ -20,6 +20,10 @@ const { POST: POST_PAYMENT } = await import('../../app/api/sales/payment/route.t
 const { POST: POST_QUOTATION } = await import('../../app/api/sales/quotation/route.ts');
 const { POST: POST_RETURN } = await import('../../app/api/transactions/return/route.ts');
 const { POST: POST_PURCHASE } = await import('../../app/api/purchases/bill/route.ts');
+const { POST: purchaseOverview } = await import('../../app/api/purchases/overview/route.ts');
+const { POST: supplierPayment } = await import('../../app/api/purchases/payment/route.ts');
+const { POST: purchaseDraft } = await import('../../app/api/purchases/draft/route.ts');
+const { readPurchaseTotals } = await import('../../lib/purchases/purchaseIndex.ts');
 const { purchaseCashPayments, salesCashReceipts } = await import('../../lib/sales/payment.ts');
 const { buildPartyLedger, isPostedTransaction } = await import('../../lib/parties/ledger.ts');
 const { invoiceBalanceDue } = await import('../../lib/sales/payment.ts');
@@ -438,6 +442,74 @@ const postPurchase = (payload, actor = 'buyer') => POST_PURCHASE(new Request('ht
   method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${tokens[actor]}` } : {}) },
   body: JSON.stringify(payload),
 }));
+
+const requestPurchase = (handler, fields, actor = 'buyer') => handler(new Request('http://localhost/api/purchases', {
+  method: 'POST', headers: actor ? { Authorization: 'Bearer ' + tokens[actor] } : {},
+  body: JSON.stringify({ businessId: business.id, ...fields }),
+}));
+
+test('Purchase migration resumes, separates same-name suppliers and excludes drafts, sales and cancellations', async () => {
+  for (const actor of [null, 'billing', 'revoked', 'outsider']) {
+    assert.equal((await requestPurchase(purchaseOverview, {}, actor)).status, actor ? 403 : 401);
+  }
+  const batch = db.batch();
+  for (let i = 0; i < 53; i++) batch.set(transactions.doc('seed-' + i), {
+    type: 'purchase_invoice', status: i === 51 ? 'draft' : i === 52 ? 'cancelled' : 'unpaid',
+    number: 'BILL-' + i, partyName: 'भारत Supplies', partyId: 'id' + (i % 2),
+    date: '2026-12-01', grandTotal: 12, taxAmountTotal: 2, amountPaid: 0,
+  });
+  batch.set(transactions.doc('sale'), { type: 'sale_invoice', grandTotal: 100 });
+  await batch.commit();
+  assert.equal((await requestPurchase(purchaseOverview, {}, 'viewer')).status, 202);
+  const summary = await (await requestPurchase(purchaseOverview, {}, 'viewer')).json();
+  assert.equal(summary.due, 612);
+  assert.equal(summary.tax, 102);
+  assert.deepEqual(summary.vendors.map(row => row.amount), [312, 300]);
+  const term = 'रत sUpp';
+  const first = await (await requestPurchase(purchaseOverview, { term })).json();
+  const last = await (await requestPurchase(purchaseOverview, { term, after: first.next })).json();
+  assert.equal(first.rows.length, 50);
+  assert.equal(last.rows.length, 3);
+  assert.equal(new Set([...first.rows, ...last.rows].map(row => row.id)).size, 53);
+});
+
+test('Supplier payment retries, concurrent payments, edits, tax and debit notes reconcile', async () => {
+  const create = purchase({ items: [line('rice', 2, 50, 0)], date: '2026-11-30' });
+  assert.equal((await postPurchase(create)).status, 200);
+  const invoiceId = create.requestId;
+  const edit = purchase({ billId: invoiceId, revision: 1, items: [line('rice', 2, 50, 18)], number: 'REVISED-323' });
+  assert.equal((await postPurchase(edit)).status, 200);
+  assert.equal((await readPurchaseTotals(business, '2026-11')).net, 0);
+  assert.equal((await (await requestPurchase(purchaseOverview, { term: 'bill-qa' })).json()).rows.length, 0);
+  const payment = { invoiceId, requestId: randomUUID(), amount: 20.15 };
+  for (const actor of [null, 'billing', 'revoked', 'outsider', 'viewer']) {
+    assert.equal((await requestPurchase(supplierPayment, payment, actor)).status, actor ? 403 : 401);
+  }
+  for (let i = 0; i < 2; i++) assert.equal((await requestPurchase(supplierPayment, payment)).status, 200);
+  assert.equal((await linkedReceipts(invoiceId)).size, 1);
+  const credit = returnPayload('purchases', invoiceId, 1);
+  for (let i = 0; i < 2; i++) assert.equal((await sendReturn(credit, 'buyer')).status, 200);
+  const totals = await readPurchaseTotals(business, '2026-12');
+  assert.equal(totals.net, 59);
+  assert.equal(totals.tax, 9);
+  assert.equal(totals.due, 38.85);
+  assert.equal(totals.vendors[0].amount, 38.85);
+  const results = await Promise.all([1, 2].map(() => requestPurchase(supplierPayment, { invoiceId, requestId: randomUUID(), amount: 38.85 })));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  assert.deepEqual((await readPurchaseTotals(business, '2026-12')).vendors, []);
+  assert.equal((await linkedReceipts(invoiceId)).size, 2);
+});
+
+test('Scanned drafts are searchable after migration but cannot accrue payments', async () => {
+  await requestPurchase(purchaseOverview, {});
+  const input = { requestId: randomUUID(), partyId: 'supplier',
+    receipt: { number: 'SCAN-25', vendorName: 'Test', items: [{ name: 'Rice', quantity: 1, rate: 55 }] } };
+  const draft = await (await requestPurchase(purchaseDraft, input)).json();
+  const result = await (await requestPurchase(purchaseOverview, { term: 'can-2' })).json();
+  assert.equal(result.rows[0].id, draft.invoice.id);
+  assert.equal((await requestPurchase(supplierPayment, { invoiceId: draft.invoice.id, requestId: randomUUID(), amount: 5 })).status, 409);
+  assert.equal((await readPurchaseTotals(business, '2026-12')).due, 0);
+});
 
 const returnPayload = (side, sourceId, quantity) => ({
   side, sourceId, businessId: business.id, requestId: randomUUID(), date: '2026-12-02',

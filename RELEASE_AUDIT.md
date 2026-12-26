@@ -18,6 +18,16 @@ Search matches normalized substrings, using an indexed token and checking the co
 
 Run `npm run test:load:sales` with Node 24 and the local Firestore emulator. It seeds 10,000 synthetic invoices, checks the migration, then runs 100 requests per operation with ten workers. The initial local run took 29 seconds for indexing and measured p95 of 23 ms for totals, 9,073 ms for invoice-number searches and 9,015 ms for customer searches. These timings cover the data layer only. They exclude the network path to Vercel, authentication and browser rendering. The slow emulator search needs comparison with hosted index execution before drawing capacity conclusions. Dashboard, global search and assistant flows can still load the full permitted ledger.
 
+### Phase 2A.3 · Purchases and suppliers
+
+Deploy the collection-scoped `_purchaseIndex` terms/date index before releasing the client. Purchases uses the same 50-row cursor approach as Sales. Opening Purchases also initializes legacy bills and debit notes in batches of 50. Each transaction commits its progress with the new entries and monetary changes. Until preparation finishes, the list remains available and the UI withholds incomplete summaries. Purchase orders use separate date pages. Their substring search checks up to five pages per request and can continue from the last cursor.
+
+The server updates bill search, monthly net purchases, all-time net purchase tax, outstanding bills and supplier rankings alongside each post, edit, payment and return. Net purchase tax is the tax on posted bills less debit notes. It does not determine tax-credit eligibility. The supplier panel ranks remaining bill balances by vendor ID, using normalized names for walk-ins. The panel excludes opening balances and unallocated payments. A settled or overpaid bill contributes zero due. Later payments record a linked payment-out entry and respect the workspace direct-posting policy.
+
+Summary reads use 16 partitioned documents and up to three ranked suppliers. The source ledger remains authoritative. Backups omit derived collections. After out-of-band edits or deletes, pause writes and rebuild `_purchaseIndex`, `_purchaseTotals` and `_supplierDues` together. Resetting the progress document alone only covers newly inserted bills. The global ledger, reports and master data remain separate scaling concerns.
+
+Run `npm run test:load:purchases` with Node 24 and Java. The local emulator run used 10,000 bills across 100 vendors, ten concurrent workers and 100 requests per operation. Indexing took 30.275 seconds. The 95th percentile was 41 ms for summaries, 9,583 ms for bill search and 10,435 ms for supplier search. These are data-layer measurements for synthetic records. They do not establish hosted throughput or concurrent user capacity.
+
 ## Hosted verification
 
 - The original text model timed out. Two replacement NVIDIA models passed structured-response checks. The new primary can fall back once to the second model within the original timeout. Live chat, transaction extraction, financial insights, tax assistant and CSV document scanning all returned 200 with nonempty results. These checks do not establish accounting or tax accuracy.

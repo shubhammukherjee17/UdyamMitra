@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "_purchaseIndex",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "terms", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "_salesIndex",
       "queryScope": "COLLECTION",
       "fields": [
@@ -66,6 +74,7 @@
     }
   ],
   "fieldOverrides": [
+    { "collectionGroup": "_purchaseIndex", "fieldPath": "terms", "indexes": [] },
     { "collectionGroup": "_salesIndex", "fieldPath": "terms", "indexes": [] },
     {
       "collectionGroup": "accountant_exports",

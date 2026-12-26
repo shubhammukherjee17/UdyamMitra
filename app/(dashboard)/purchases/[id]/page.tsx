@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { usePermission } from '@/hooks/useAuth';
@@ -63,7 +64,47 @@ export default function PurchaseBillPage() {
           {due !== null && <><dt>Balance due</dt><dd className="text-right">{rupees.format(due)}</dd></>}
         </>}
       </dl>
+      {canEdit && !draft && bill.status !== 'cancelled' && due !== null && due > 0 &&
+        <SupplierPayment key={bill.id} id={bill.id} due={due} />}
       <ReturnPanel key={bill.id} source={bill} canEdit={canEdit} />
     </div>
+  );
+}
+
+function SupplierPayment({ id, due }: { id: string; due: number }) {
+  const save = useTransactionStore(state => state.recordPurchasePayment);
+  const request = useRef<{ amount: number; requestId: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  return (
+    <form className="flex flex-wrap items-end justify-end gap-3" onSubmit={async event => {
+      event.preventDefault();
+      if (busy) return;
+      const form = event.currentTarget;
+      const amount = Number(new FormData(form).get('amount'));
+      if (request.current?.amount !== amount) request.current = { amount, requestId: crypto.randomUUID() };
+      setBusy(true);
+      setMessage('');
+      try {
+        if (await save({ invoiceId: id, ...request.current })) {
+          request.current = null;
+          form.reset();
+          setMessage('Payment recorded.');
+        }
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Could not record payment.');
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      <label className="text-sm">Supplier payment (₹)
+        <input type="number" name="amount" min="0.01" max={due} step="0.01" required disabled={busy}
+          className="mt-1 block rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2" />
+      </label>
+      <button disabled={busy} className="rounded-xl bg-brand-primary px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
+        {busy ? 'Saving…' : 'Record supplier payment'}
+      </button>
+      <p role="status" className="w-full text-right text-sm">{message}</p>
+    </form>
   );
 }

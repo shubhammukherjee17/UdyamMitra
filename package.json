@@ -15,6 +15,7 @@
     "test:ai": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-ai-test --only auth,firestore \"node --test tests/ai-routes/*.test.mjs\"",
     "test:auth": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-auth-test --only auth,firestore,storage \"node --test --test-concurrency=1 tests/auth/*.test.mjs\"",
     "test:load:sales": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-sales-load --only firestore \"node tests/load/sales.mjs\"",
+    "test:load:purchases": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-purchases-load --only firestore \"node tests/load/sales.mjs purchases\"",
     "test:all": "npm test && npm run test:rules && npm run test:ai && npm run test:auth",
     "test:browser": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-release --only auth,firestore,storage \"playwright test\""
   },

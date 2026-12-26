@@ -55,6 +55,10 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
   const requestId = useRef<string | null>(null);
   const editSnapshot = useRef<number | null>(null);
   const orderRevision = useRef<number | null>(null);
+  useEffect(() => {
+    const id = editId || fromPoId;
+    if (id) void useTransactionStore.getState().loadPurchase(id, !editId);
+  }, [editId, fromPoId]);
   const billToEdit = transactions.find((row) => row.id === editId && row.type === 'purchase_invoice');
   const orderId = billToEdit?.linkedPurchaseBillId ?? fromPoId;
   const order = transactions.find((row) => row.id === orderId && row.type === 'purchase_order');
@@ -487,7 +491,7 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
         {/* Footer Totals */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-20">
           <div className="bg-[#141414] p-6 rounded-2xl shadow-sm border border-zinc-800 space-y-4 h-fit relative">
-            <h3 className="font-semibold text-white border-b border-zinc-800/80 pb-3 uppercase tracking-wider text-xs">Payment Collection</h3>
+            <h3 className="font-semibold text-white border-b border-zinc-800/80 pb-3 uppercase tracking-wider text-xs">Supplier payment</h3>
             <div className="space-y-3 pt-2">
               <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Amount Paid (₹)</label>
               <div className="relative">

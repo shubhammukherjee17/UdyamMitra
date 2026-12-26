@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
 import type { QueryDocumentSnapshot } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase/config';
-import { invoicePage } from '@/lib/sales/invoicePage';
+import { invoicePage, orderPage } from '@/lib/sales/invoicePage';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import type { Transaction } from '@/types';
 
+type PurchaseTotals = { net: number; tax: number; due: number; vendors: { id: string; name: string; amount: number }[] };
 type Totals = { sales: number; received: number; due: number };
 type Cursor = QueryDocumentSnapshot | { date: string; id: string };
 type Page = { rows: Transaction[]; next?: Cursor };
 
-async function overview<T>(businessId: string, signal: AbortSignal, term?: string, after?: Cursor): Promise<T> {
+async function overview<T>(purchases: boolean, businessId: string, signal: AbortSignal, term?: string, after?: Cursor): Promise<T> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('Sign in again.');
   for (;;) {
-    const response = await fetch('/api/sales/overview', {
+    const response = await fetch(purchases ? '/api/purchases/overview' : '/api/sales/overview', {
       method: 'POST', signal,
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ businessId, term, after }),
@@ -24,11 +25,14 @@ async function overview<T>(businessId: string, signal: AbortSignal, term?: strin
   }
 }
 
-export function useInvoicePages() {
+export function useInvoicePages<P extends 'sales' | 'purchases' | 'orders' = 'sales'>(module?: P) {
+  const purchases = module === 'purchases' || module === 'orders';
+  const orders = module === 'orders';
+  type Summary = P extends 'purchases' ? PurchaseTotals : Totals;
   const access = useTransactionStore(state => state.access);
-  const businessId = access?.scope && access.scope !== 'purchases' ? access.businessId : undefined;
+  const businessId = access?.scope && access.scope !== (purchases ? 'sales' : 'purchases') ? access.businessId : undefined;
   const [search, setSearch] = useState('');
-  const [totals, setTotals] = useState<Totals>();
+  const [totals, setTotals] = useState<Summary>();
   const [summaryFailed, setSummaryFailed] = useState(false);
   const [cursors, setCursors] = useState<Cursor[]>([]);
   const [result, setResult] = useState<Page>();
@@ -36,17 +40,17 @@ export function useInvoicePages() {
   const [retry, setRetry] = useState(0);
   const term = search.trim().toLowerCase();
   const cursor = cursors.at(-1);
-  const waiting = !!term && !totals;
+  const waiting = !orders && !!term && !totals;
 
   useEffect(() => {
-    if (!businessId) return;
+    if (!businessId || orders) return;
     const controller = new AbortController();
     const { signal } = controller;
-    overview<Totals>(businessId, signal).then(value => {
+    overview<Summary>(purchases, businessId, signal).then(value => {
       if (!signal.aborted) setTotals(value);
     }).catch(() => { if (!signal.aborted) setSummaryFailed(true); });
     return () => controller.abort();
-  }, [businessId, retry]);
+  }, [businessId, retry, purchases, orders]);
 
   useEffect(() => {
     if (!businessId || waiting) return;
@@ -54,15 +58,16 @@ export function useInvoicePages() {
     const { signal } = controller;
     const timer = setTimeout(async () => {
       try {
-        const page = term ? await overview<Page>(businessId, signal, term, cursor)
-          : await invoicePage(db, businessId, cursor as QueryDocumentSnapshot | undefined);
+        const page = orders ? await orderPage(db, businessId, term, signal, cursor as QueryDocumentSnapshot | undefined)
+          : term ? await overview<Page>(purchases, businessId, signal, term, cursor)
+          : await invoicePage(db, businessId, cursor as QueryDocumentSnapshot | undefined, purchases ? 'purchase_invoice' : 'sale_invoice');
         if (!signal.aborted) setResult(page);
       } catch {
         if (!signal.aborted) setFailed(true);
       }
     }, term && !cursor ? 300 : 0);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [businessId, term, cursor, waiting, retry]);
+  }, [businessId, term, cursor, waiting, retry, purchases, orders]);
 
   function reset(next: Cursor[]) {
     setFailed(false);
