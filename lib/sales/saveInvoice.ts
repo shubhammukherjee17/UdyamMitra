@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { salesIndexRef, writeSalesIndex, type Amounts } from '@/lib/sales/salesIndex';
 import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
 import { invoiceLine, invoicePayment, invoiceTotals, quantityUnits, type QuotationConversion, type SaleRequest } from '@/lib/sales/invoice';
@@ -66,7 +67,7 @@ export async function saveInvoice(
     }
     const { subTotal, discountTotal, taxAmountTotal, grandTotal } = totals;
 
-    const [previousRequest, snapshot] = await tx.getAll(receipt, invoiceRef);
+    const [previousRequest, snapshot, index] = await tx.getAll(receipt, invoiceRef, salesIndexRef(business, invoiceRef.id));
     const previous = snapshot.data() as SaleInvoice | undefined;
     if (previousRequest.exists) {
       if (previousRequest.get('signature') !== signature || !previous || previous.type !== 'sale_invoice') {
@@ -188,6 +189,7 @@ export async function saveInvoice(
     };
     if (!input.dueDate) delete invoice.dueDate;
     tx.set(invoiceRef, invoice);
+    writeSalesIndex(tx, business, [{ row: { ...invoice, id: invoiceRef.id }, previous: index.data() as Amounts | undefined }]);
     if (quotation) {
       const updates = { quotationStatus: 'converted' as const, convertedInvoiceId: invoiceRef.id, lastModifiedAt: date };
       quotation = { ...quotation, ...updates };

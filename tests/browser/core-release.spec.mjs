@@ -774,6 +774,8 @@ test('owner and billing staff complete the core business journey', async ({ page
             number: 'PAGE-' + i, amountPaid: 0, grandTotal: 10, items: [],
           });
         }
+        // Simulate pre-index invoices in a workspace that was already opened.
+        seed.delete(db.collection('businesses').doc(id).collection('_salesTotals').doc('progress'));
         await seed.commit();
         await owner.goto('/sales');
         const nav = owner.getByRole('navigation', { name: 'Invoice pages' });
@@ -786,6 +788,11 @@ test('owner and billing staff complete the core business journey', async ({ page
         await expect(row(owner, 'PAGE-0')).toBeVisible();
         await expect(owner.locator('tbody tr')).toHaveCount(1);
         await expect(owner.getByText('Total Received', { exact: true })).toBeVisible();
+        await owner.getByPlaceholder('Search by Invoice # or Customer Name...').fill('URSOR fixt');
+        await expect(owner.locator('tbody tr')).toHaveCount(50);
+        await nav.getByRole('button', { name: 'Next' }).click();
+        await expect(owner.locator('tbody tr')).toHaveCount(1);
+        await expect(row(owner, 'PAGE-0')).toBeVisible();
       } finally {
         await deleteApp(app);
       }

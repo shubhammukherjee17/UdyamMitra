@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { initializeApp, deleteApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+
+assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^127\.0\.0\.1:\d+$/);
+const projectId = 'demo-udyammitra-sales-load';
+assert.equal(process.env.GCLOUD_PROJECT, projectId);
+const hooks = registerHooks({
+  resolve(name, context, resolve) {
+    return resolve(name.startsWith('@/') ? new URL('../../' + name.slice(2) + '.ts', import.meta.url).href : name, context);
+  },
+});
+const { prepareSalesIndex, readSalesTotals, searchInvoices } = await import('../../lib/sales/salesIndex.ts');
+const app = initializeApp({ projectId });
+const db = getFirestore(app);
+const business = db.collection('businesses').doc();
+const ledger = business.collection('transactions');
+const size = 10000;
+const parallel = 10;
+const elapsed = start => Math.round(performance.now() - start);
+try {
+  const start = performance.now();
+  for (let offset = 0; offset < size; offset += 250) {
+    const batch = db.batch();
+    for (let i = offset; i < offset + 250; i++) {
+      const number = 'INV-' + String(i).padStart(5, '0');
+      batch.create(ledger.doc(number), {
+        number, type: 'sale_invoice', date: '2026-12-12', status: 'partially_paid',
+        partyName: 'Sample Buyer ' + (i % 100), amountPaid: 20.11, grandTotal: 100.22,
+      });
+    }
+    await batch.commit();
+  }
+  console.log('seed', size, elapsed(start), 'ms');
+  const indexing = performance.now();
+  for (let i = 0; i <= size / 50; i++) {
+    const ready = await db.runTransaction(tx => prepareSalesIndex(tx, business));
+    assert.equal(ready, i === size / 50);
+    if (i % 50 === 0) console.log('indexed', i * 50, elapsed(indexing), 'ms');
+  }
+  const totals = async () => assert.deepEqual(await readSalesTotals(business, '2026-12'),
+    { sales: 1002200, received: 201100, due: 801100 });
+  const broad = async () => {
+    const result = await searchInvoices(business, 'sample buyer');
+    assert.equal(result.rows.length, 50);
+    assert.equal(result.rows[0].id, 'INV-09999');
+    assert.ok(result.next);
+  };
+  const exact = async i => {
+    const id = 'INV-' + String(i * 97).padStart(5, '0');
+    const result = await searchInvoices(business, id.toLowerCase());
+    assert.deepEqual(result.rows.map(row => row.id), [id]);
+  };
+  for (const run of [totals, exact, broad]) {
+    const times = [];
+    const begin = performance.now();
+    await Promise.all(Array.from({ length: parallel }, async (_, worker) => {
+      for (let n = 0; n < 10; n++) {
+        const at = performance.now();
+        await run(n * parallel + worker);
+        times.push(elapsed(at));
+      }
+    }));
+    times.sort((a, b) => a - b);
+    console.log(run.name, { parallel, requests: times.length, p50ms: times[49], p95ms: times[94], totalMs: elapsed(begin) });
+  }
+} finally {
+  await deleteApp(app);
+  hooks.deregister();
+}

@@ -14,6 +14,8 @@ const resolver = registerHooks({
   },
 });
 const { POST } = await import('../../app/api/sales/invoice/route.ts');
+const { POST: overview } = await import('../../app/api/sales/overview/route.ts');
+const { readSalesTotals } = await import('../../lib/sales/salesIndex.ts');
 const { POST: POST_PAYMENT } = await import('../../app/api/sales/payment/route.ts');
 const { POST: POST_QUOTATION } = await import('../../app/api/sales/quotation/route.ts');
 const { POST: POST_RETURN } = await import('../../app/api/transactions/return/route.ts');
@@ -102,6 +104,54 @@ async function seedInvoice(overrides = {}) {
 }
 
 const linkedReceipts = (invoiceId) => transactions.where('linkedInvoiceId', '==', invoiceId).get();
+
+const querySales = (fields = {}, actor = 'viewer') => overview(new Request('http://localhost/api/sales/overview', {
+  method: 'POST', headers: actor ? { Authorization: 'Bearer ' + tokens[actor] } : {},
+  body: JSON.stringify({ businessId: business.id, ...fields }),
+}));
+
+test('Sales index enforces view permission and reconciles legacy rows across resumable batches', async () => {
+  for (const actor of [null, 'buyer', 'outsider', 'revoked']) {
+    assert.equal((await querySales({}, actor)).status, actor ? 403 : 401);
+  }
+  assert.equal((await querySales({ term: '   ' })).status, 400);
+  assert.equal((await querySales({ term: 'a', after: { date: '', id: 'other/id' } })).status, 400);
+  const batch = db.batch();
+  for (let i = 0; i < 51; i++) batch.create(transactions.doc('seed-' + i), {
+    type: 'sale_invoice', number: 'Sample-' + i, partyName: 'भारत Company', status: 'unpaid',
+    date: '2026-12-12', grandTotal: 1.23, amountPaid: 0,
+  });
+  batch.create(transactions.doc('excluded'), { type: 'purchase_invoice', partyName: 'भारत Company', grandTotal: 100 });
+  await batch.commit();
+  assert.equal((await querySales()).status, 202);
+  assert.equal((await (await querySales()).json()).due, 62.73);
+  const first = await (await querySales({ term: 'रत coM' })).json();
+  const last = await (await querySales({ term: 'रत coM', after: first.next })).json();
+  assert.equal(first.rows.length, 50);
+  assert.equal(last.rows.length, 1);
+  assert.equal(new Set([...first.rows, ...last.rows].map(row => row.id)).size, 51);
+  assert.equal(last.next, undefined);
+  assert.deepEqual((await (await querySales({ term: 'fake-company' })).json()).rows, []);
+});
+
+test('Sales totals and search follow invoice edits, month changes, payments and credits exactly once', async () => {
+  const create = input({ date: '2026-11-30', items: [line('rice', 2, 50, 0)] });
+  assert.equal((await post(create)).status, 200);
+  assert.equal((await querySales()).status, 200);
+  assert.equal((await readSalesTotals(business, '2026-11')).sales, 100);
+  const edit = input({ invoiceId: create.requestId, revision: 1, number: 'Revised-251', items: [line('rice', 2, 55, 0)] });
+  for (let i = 0; i < 2; i++) assert.equal((await post(edit)).status, 200);
+  assert.equal((await readSalesTotals(business, '2026-11')).sales, 0);
+  assert.equal((await (await querySales({ term: 'inv-test' })).json()).rows.length, 0);
+  assert.equal((await (await querySales({ term: 'VISED-25' })).json()).rows.length, 1);
+  const payment = randomUUID();
+  const credit = returnPayload('sales', create.requestId, 1);
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await postPayment(create.requestId, 20, payment)).status, 200);
+    assert.equal((await sendReturn(credit, 'billing')).status, 200);
+  }
+  assert.deepEqual(await readSalesTotals(business, '2026-12'), { sales: 55, received: 20, due: 35 });
+});
 
 const postQuotation = (payload, actor = 'billing') => POST_QUOTATION(new Request('http://localhost/api/sales/quotation', {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor ? { Authorization: `Bearer ${tokens[actor]}` } : {}) },

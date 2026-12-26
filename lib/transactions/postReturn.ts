@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { salesIndexRef, writeSalesIndex, type Amounts } from '@/lib/sales/salesIndex';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Item, Transaction } from '@/types';
 import { planInventoryOperation } from '@/lib/inventory/stock';
@@ -44,7 +45,7 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
 
   return db.runTransaction(async (tx) => {
     await requireLedgerEdit(tx, business, uid, input.side);
-    const [original, replay] = await tx.getAll(sourceRef, receipt);
+    const [original, replay, index] = await tx.getAll(sourceRef, receipt, ...(sales ? [salesIndexRef(business, sourceRef.id)] : []));
     const source = { ...original.data(), id: original.id } as Source;
     if (source.type !== (sales ? 'sale_invoice' : 'purchase_invoice')) throw new SaleError(404, 'Original invoice or bill not found.');
     if (replay.exists) {
@@ -125,6 +126,10 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
     const revision = sales ? { saleRevision: (source.saleRevision ?? 0) + 1 } : { purchaseRevision: (source.purchaseRevision ?? 0) + 1 };
     const updates = { ...revision, returnedUnits, returnedTotal, lastModifiedAt: now };
     tx.create(noteRef, note);
+    if (sales) writeSalesIndex(tx, business, [
+      { row: { ...source, ...updates }, previous: index.data() as Amounts | undefined },
+      { row: { ...note, id: noteRef.id } },
+    ]);
     tx.create(receipt, { signature, noteId: noteRef.id, date: now });
     tx.update(sourceRef, updates);
     return { invoice: { ...source, ...updates }, note: { ...note, id: noteRef.id } };

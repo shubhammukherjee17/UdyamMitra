@@ -48,6 +48,14 @@ const getStorekeeperDb = () => testEnv.authenticatedContext('storekeeper_user', 
 const getRevokedDb = () => testEnv.authenticatedContext('revoked_user', { email: 'revoked@sample.test' }).firestore();
 const getUnauthDb = () => testEnv.unauthenticatedContext().firestore();
 
+test('Sales summaries and search terms are server-managed even for owners', async () => {
+  for (const key of ['_salesIndex/invoice', '_salesTotals/all-0', '_salesTotals/progress']) {
+    const ref = getOwnerDb().doc('businesses/biz_main/' + key);
+    await assertFails(ref.get());
+    await assertFails(ref.set({ ready: true, due: 0 }));
+  }
+});
+
 test('Invoice pages preserve same-day rows and enforce sales access', async () => {
   const path = 'businesses/biz_main/transactions';
   const ids = Array.from({ length: 101 }, (_, i) => 'inv-' + String(i).padStart(3, '0'));

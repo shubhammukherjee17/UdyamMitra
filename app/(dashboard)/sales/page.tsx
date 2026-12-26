@@ -1,6 +1,5 @@
 'use client';
 
-import { useMemo } from 'react';
 import Link from 'next/link';
 import NumberFlow from '@number-flow/react';
 import { useInvoicePages } from '@/hooks/useInvoicePages';
@@ -12,9 +11,6 @@ import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { workspaceRevision } from '@/lib/workspace/revision';
 import type { Transaction } from '@/types';
-import { invoiceBalanceDue } from '@/lib/sales/payment';
-import { isPostedTransaction } from '@/lib/parties/ledger';
-import { returnCalendarDay } from '@/lib/transactions/returns';
 
 export default function SalesPage() {
   const canEditSales = usePermission('sales', 'edit');
@@ -41,18 +37,7 @@ export default function SalesPage() {
     }
   };
 
-  const salesMonth = returnCalendarDay().slice(0, 7);
-  const totals = useMemo(() => {
-    let sales = 0, received = 0, due = 0;
-    for (const row of list.full ?? []) {
-      if (row.type !== 'sale_invoice' && row.type !== 'sales_credit_note') continue;
-      if (row.type === 'sale_invoice') received += row.amountPaid ?? 0;
-      if (!isPostedTransaction(row)) continue;
-      if (row.type === 'sale_invoice') due += invoiceBalanceDue(row) ?? 0;
-      if (row.date?.startsWith(salesMonth)) sales += row.type === 'sale_invoice' ? row.grandTotal : -row.grandTotal;
-    }
-    return { sales, received, due };
-  }, [list.full, salesMonth]);
+  const { totals } = list;
   return (
     <div className="space-y-6 max-w-[1400px] mx-auto pb-12 w-full pt-4">
       {/* Header */}
@@ -75,7 +60,7 @@ export default function SalesPage() {
         </div>
       </div>
 
-      {list.full ? (
+      {totals ? (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-[#0A0A0A] border border-white/[0.04] rounded-2xl p-6 relative overflow-hidden flex items-center gap-5 hover:bg-white/[0.02] transition-colors shadow-sm">
           <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-500 flex flex-shrink-0 items-center justify-center">
@@ -115,9 +100,10 @@ export default function SalesPage() {
       </div>
 
       ) : (
-        <button type="button" className="text-sm text-emerald-400 underline" onClick={list.expand}>
-          Load sales totals across all invoices
-        </button>
+        <div role="status" className="text-sm text-zinc-400">
+          {list.summaryFailed ? <>Sales totals unavailable. <button className="underline" onClick={list.retry}>Retry</button></>
+            : 'Preparing sales totals and invoice search…'}
+        </div>
       )}
       <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
         {/* Search Header */}
@@ -127,6 +113,7 @@ export default function SalesPage() {
             <input
               type="text"
               placeholder="Search by Invoice # or Customer Name..."
+              maxLength={300}
               value={list.search}
               onChange={(e) => list.changeSearch(e.target.value)}
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
@@ -141,7 +128,7 @@ export default function SalesPage() {
           <div className="p-8 text-center text-zinc-500 font-medium">Loading sales…</div>
         ) : filteredSales.length === 0 ? (
           <div className="p-16 text-center text-zinc-500">
-            <p className="font-medium mb-3">No invoices found.</p>
+            <p className="font-medium mb-3">{list.more ? 'No matches in this batch. Continue to the next page.' : 'No invoices found.'}</p>
             {!list.search && canEditSales && <Link href="/sales/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
               Create your first invoice
             </Link>}

@@ -8,7 +8,15 @@ The inventory covers 364 tracked files at revision 4a98c3c, including 69 page en
 
 Direct visits to Sales request 50 dated invoices and one lookahead document. Deploy the transactions index on type and descending date before publishing the client. Invoice detail, editing, GST and payment routes can read just the original invoice and its linked credit notes. Existing workspaces with a complete ledger in memory reuse it.
 
-Search by partial invoice number or customer and the totals button still load all invoices and sales credits when the ledger is cold. Dashboard, global search and assistant flows can still load the full permitted ledger. These are separate scaling limits. Next steps are reconciled summary records, indexed search and workload tests using synthetic workspaces. No capacity claim follows from pagination tests.
+### Phase 2A.2 · Sales totals and search
+
+The Sales page now loads totals automatically. The authenticated overview route checks Sales view permission and reads eight monthly and eight lifetime summary documents. The invoice transaction, linked payments and returns update the derived amounts in paise atomically. The current month uses the India calendar. Monthly sales subtract posted credit notes, received sums invoice payments, and pending sums nonnegative posted balances after credits.
+
+Deploy the Firestore indexes first and wait for the collection-scoped `_salesIndex` terms/date index to become ready. The first Sales visit prepares existing or restored data in resumable batches of 50 invoices or credits. A 202 response means another batch is required. Users can browse during preparation. Closing the page pauses preparation until the next visit. The index contains customer names and invoice numbers and is restricted to server access. Backups contain the source transactions and exclude these derived collections.
+
+Search matches normalized substrings, using an indexed token and checking the complete term before fetching matching invoices. A request considers at most 255 candidates and returns up to 50 invoices. Common tokens can require another page even if a batch has no matches. This trades extra index storage and posting work for bounded requests. Direct database imports that bypass the posting code need reconciliation. Resetting only the progress marker handles inserted rows, but cannot repair modified or deleted rows. After out-of-band edits or a rollback to writers without index support, rebuild both derived collections from source with writes paused before serving summaries.
+
+Run `npm run test:load:sales` with Node 24 and the local Firestore emulator. It seeds 10,000 synthetic invoices, checks the migration, then runs 100 requests per operation with ten workers. The initial local run took 29 seconds for indexing and measured p95 of 23 ms for totals, 9,073 ms for invoice-number searches and 9,015 ms for customer searches. These timings cover the data layer only. They exclude the network path to Vercel, authentication and browser rendering. The slow emulator search needs comparison with hosted index execution before drawing capacity conclusions. Dashboard, global search and assistant flows can still load the full permitted ledger.
 
 ## Hosted verification
 

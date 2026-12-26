@@ -1,4 +1,5 @@
 import type { Firestore } from 'firebase-admin/firestore';
+import { salesIndexRef, writeSalesIndex, type Amounts } from '@/lib/sales/salesIndex';
 import type { Transaction } from '@/types';
 import { collectionCents, invoicePaymentEntry, recordedInvoiceAmounts, type PaymentRequest } from '@/lib/sales/payment';
 import { requireSalesEdit, SaleError } from '@/lib/sales/server';
@@ -16,7 +17,7 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
   const date = new Date().toISOString();
   return db.runTransaction(async (tx) => {
     await requireSalesEdit(tx, business, uid);
-    const [invoiceSnapshot, paymentSnapshot] = await tx.getAll(invoiceRef, paymentRef);
+    const [invoiceSnapshot, paymentSnapshot, index] = await tx.getAll(invoiceRef, paymentRef, salesIndexRef(business, invoiceRef.id));
     const saved = invoiceSnapshot.data() as Omit<Transaction, 'id'> | undefined;
     if (!saved || saved.type !== 'sale_invoice') throw new SaleError(404, 'Sales invoice not found.');
     const previous = paymentSnapshot.data() as Omit<Transaction, 'id'> | undefined;
@@ -43,6 +44,7 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
     };
     const payment = invoicePaymentEntry(saved, invoiceRef.id, paymentRef.id, cents / 100, date, 'collection', uid);
     tx.update(invoiceRef, updates);
+    writeSalesIndex(tx, business, [{ row: { ...saved, ...updates, id: invoiceRef.id }, previous: index.data() as Amounts | undefined }]);
     tx.create(paymentRef, payment);
     return { invoice: { ...saved, ...updates, id: invoiceRef.id }, payment: { ...payment, id: paymentRef.id } };
   });

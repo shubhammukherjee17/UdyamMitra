@@ -1,72 +1,83 @@
-import { useEffect, useMemo, useState } from 'react';
-import { where, type QueryDocumentSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase/config';
-import { getCollection } from '@/lib/firebase/firestore';
-import { INVOICE_PAGE_SIZE, invoicePage } from '@/lib/sales/invoicePage';
+import { useEffect, useState } from 'react';
+import type { QueryDocumentSnapshot } from 'firebase/firestore';
+import { auth, db } from '@/lib/firebase/config';
+import { invoicePage } from '@/lib/sales/invoicePage';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import type { Transaction } from '@/types';
 
-type Page = Awaited<ReturnType<typeof invoicePage>>;
-const empty: Transaction[] = [];
+type Totals = { sales: number; received: number; due: number };
+type Cursor = QueryDocumentSnapshot | { date: string; id: string };
+type Page = { rows: Transaction[]; next?: Cursor };
+
+async function overview<T>(businessId: string, signal: AbortSignal, term?: string, after?: Cursor): Promise<T> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Sign in again.');
+  for (;;) {
+    const response = await fetch('/api/sales/overview', {
+      method: 'POST', signal,
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ businessId, term, after }),
+    });
+    if (!response.ok) throw new Error('Sales unavailable');
+    if (response.status !== 202) return response.json();
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+}
 
 export function useInvoicePages() {
-  const { access, transactions, transactionsReady } = useTransactionStore();
+  const access = useTransactionStore(state => state.access);
+  const businessId = access?.scope && access.scope !== 'purchases' ? access.businessId : undefined;
   const [search, setSearch] = useState('');
-  const [expanded, setExpanded] = useState(false);
-  const [history, setHistory] = useState<Transaction[]>();
-  const [index, setIndex] = useState(0);
-  const [cursors, setCursors] = useState<QueryDocumentSnapshot[]>([]);
+  const [totals, setTotals] = useState<Totals>();
+  const [summaryFailed, setSummaryFailed] = useState(false);
+  const [cursors, setCursors] = useState<Cursor[]>([]);
   const [result, setResult] = useState<Page>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const term = search.trim().toLowerCase();
-  const full = transactionsReady ? transactions : history;
-  const needsHistory = expanded || !!term;
   const cursor = cursors.at(-1);
+  const waiting = !!term && !totals;
 
   useEffect(() => {
-    if (full || !access?.scope || access.scope === 'purchases') return;
-    let current = true;
+    if (!businessId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    overview<Totals>(businessId, signal).then(value => {
+      if (!signal.aborted) setTotals(value);
+    }).catch(() => { if (!signal.aborted) setSummaryFailed(true); });
+    return () => controller.abort();
+  }, [businessId, retry]);
+
+  useEffect(() => {
+    if (!businessId || waiting) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const timer = setTimeout(async () => {
       try {
-        if (needsHistory) {
-          const records = await getCollection<Transaction>(`businesses/${access.businessId}/transactions`,
-            [where('type', 'in', ['sale_invoice', 'sales_credit_note'])]);
-          // Match the descending date and document ID of the Firestore cursor.
-          if (current) setHistory(records.sort((a, b) => {
-            const left = a.date ?? '', right = b.date ?? '';
-            if (left !== right) return left < right ? 1 : -1;
-            return a.id === b.id ? 0 : a.id < b.id ? 1 : -1;
-          }));
-        } else {
-          const page = await invoicePage(db, access.businessId, cursor);
-          if (current) setResult(page);
-        }
+        const page = term ? await overview<Page>(businessId, signal, term, cursor)
+          : await invoicePage(db, businessId, cursor as QueryDocumentSnapshot | undefined);
+        if (!signal.aborted) setResult(page);
       } catch {
-        if (current) setFailed(true);
+        if (!signal.aborted) setFailed(true);
       }
-    }, needsHistory && !expanded ? 300 : 0);
-    return () => { current = false; clearTimeout(timer); };
-  }, [access, full, cursor, needsHistory, expanded, retry]);
+    }, term && !cursor ? 300 : 0);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [businessId, term, cursor, waiting, retry]);
 
-  const invoices = useMemo(() => full?.filter(row => row.type === 'sale_invoice') ?? empty, [full]);
-  const matches = useMemo(() => term ? invoices.filter(row =>
-    row.partyName?.toLowerCase().includes(term) || row.number?.toLowerCase().includes(term)) : invoices,
-  [invoices, term]);
-  const page = full ? index : cursors.length;
-  const move = (forward: boolean) => {
-    if (full) setIndex(index + (forward ? 1 : -1));
-    else {
-      setResult(undefined);
-      setCursors(forward && result?.next ? [...cursors, result.next] : cursors.slice(0, -1));
-    }
-  };
+  function reset(next: Cursor[]) {
+    setFailed(false);
+    setResult(undefined);
+    setCursors(next);
+  }
+
   return {
-    rows: full ? matches.slice(page * INVOICE_PAGE_SIZE, (page + 1) * INVOICE_PAGE_SIZE) : result?.rows ?? empty,
-    page, move, more: full ? matches.length > (page + 1) * INVOICE_PAGE_SIZE : !!result?.next,
-    full, failed: failed && !full, loading: !full && (needsHistory || !result),
-    retry: () => { setFailed(false); setRetry(retry + 1); },
-    expand: () => { setFailed(false); setExpanded(true); setIndex(page); },
-    search, changeSearch: (value: string) => { setIndex(0); setSearch(value); },
+    rows: result?.rows ?? [], page: cursors.length, more: !!result?.next,
+    move: (forward: boolean) => reset(forward && result?.next ? [...cursors, result.next] : cursors.slice(0, -1)),
+    totals, summaryFailed, failed, loading: !result,
+    retry: () => { setSummaryFailed(false); setFailed(false); setRetry(value => value + 1); },
+    search, changeSearch: (value: string) => {
+      if (value.trim().toLowerCase() !== term) reset([]);
+      setSearch(value);
+    },
   };
 }

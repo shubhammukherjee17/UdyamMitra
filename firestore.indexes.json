@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "_salesIndex",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "terms", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "transactions",
       "queryScope": "COLLECTION",
       "fields": [
@@ -58,6 +66,7 @@
     }
   ],
   "fieldOverrides": [
+    { "collectionGroup": "_salesIndex", "fieldPath": "terms", "indexes": [] },
     {
       "collectionGroup": "accountant_exports",
       "fieldPath": "workbook",
