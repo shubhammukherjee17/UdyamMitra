@@ -2,7 +2,7 @@
 
 ## 1. Local test workflow
 
-Use Node.js 24, npm, and Java 17. Start from the repository root with ports 8080, 9099, and 9199 available. The first emulator run downloads Firebase CLI 14.27.0 and the Firestore and Storage emulator components.
+Use a current Node.js 24 release (24.12 or later), npm, and Java 17. Start from the repository root with ports 8080, 9099, and 9199 available. The first emulator run downloads Firebase CLI 14.27.0 and the Firestore and Storage emulator components.
 
 ```bash
 npm ci
@@ -10,6 +10,8 @@ npm run lint
 npm run test:all
 npm run build
 ```
+
+Use the [release audit](RELEASE_AUDIT.md) to interpret performance measurements. Run `node tests/workspace-benchmark.mjs` for synthetic search and ledger timings. After a production build, run `node tests/public-load.mjs` with port 3217 free. This starts and stops a local server. Run emulator suites one at a time, after dependency installation has finished.
 
 Run either part separately when diagnosing a failure.
 

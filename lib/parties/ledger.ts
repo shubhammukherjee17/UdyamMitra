@@ -64,10 +64,24 @@ export function canViewPartyBalance(type: Party['type'], scope: TransactionReadS
 }
 
 export function buildPartyLedger(party: BalanceParty, transactions: Transaction[]) {
+  return calculateLedger(party, transactions, true);
+}
+
+export function partyBalance(party: BalanceParty, transactions: Transaction[]) {
+  const { openingBalance, balance } = calculateLedger(party, transactions, false);
+  return { openingBalance, balance };
+}
+
+function calculateLedger(party: BalanceParty, transactions: Transaction[], details: boolean) {
   const opening = moneyPaise(Number.isFinite(party.openingBalance) ? party.openingBalance : party.currentBalance);
   const partyEntries = transactions.filter((row) => row.partyId === party.id);
   const charges = new Map(partyEntries.filter(isCharge).map((row) => [row.id, row]));
   const rows: (Omit<LedgerRow, 'runningBalance'> & { isCharge: boolean })[] = [];
+  let balance = opening;
+  function record(entry: typeof rows[number]) {
+    if (details) rows.push(entry);
+    else balance += entry.credit - entry.debit;
+  }
   const linked = new Map<string, number>();
   const credits = new Map<string, number>();
 
@@ -77,8 +91,8 @@ export function buildPartyLedger(party: BalanceParty, transactions: Transaction[
       const sale = row.type === 'sales_credit_note';
       if (!original || original.type !== (sale ? 'sale_invoice' : 'purchase_invoice') || !isPostedTransaction(original)) continue;
       const amount = Math.max(0, moneyPaise(row.grandTotal));
-      credits.set(original.id, (credits.get(original.id) ?? 0) + amount);
-      rows.push({ id: row.id, number: row.number, date: row.date, type: row.type,
+      if (details) credits.set(original.id, (credits.get(original.id) ?? 0) + amount);
+      record({ id: row.id, number: row.number, date: row.date, type: row.type,
         debit: sale ? 0 : amount, credit: sale ? amount : 0, isCharge: false });
       continue;
     }
@@ -90,11 +104,11 @@ export function buildPartyLedger(party: BalanceParty, transactions: Transaction[
     if (!amount) continue;
     if (matching) linked.set(matching.id, (linked.get(matching.id) ?? 0) + amount);
     const incoming = row.type === 'payment_in';
-    rows.push({ id: row.id, number: row.number, date: row.date, type: row.type,
+    record({ id: row.id, number: row.number, date: row.date, type: row.type,
       debit: incoming ? 0 : amount, credit: incoming ? amount : 0, isCharge: false });
   }
 
-  const lots: Lot[] = opening ? [{ date: '', amount: Math.abs(opening), side: opening < 0 ? 'sales' : 'purchases' }] : [];
+  const lots: Lot[] = details && opening ? [{ date: '', amount: Math.abs(opening), side: opening < 0 ? 'sales' : 'purchases' }] : [];
   for (const charge of charges.values()) {
     if (!isPostedTransaction(charge)) continue;
     const amount = Math.max(0, moneyPaise(charge.grandTotal));
@@ -102,11 +116,12 @@ export function buildPartyLedger(party: BalanceParty, transactions: Transaction[
     const actual = linked.get(charge.id) ?? 0;
     const missing = Math.max(0, paid - actual);
     const sale = charge.type === 'sale_invoice';
-    rows.push({ id: charge.id, number: charge.number, date: charge.date, type: charge.type,
+    record({ id: charge.id, number: charge.number, date: charge.date, type: charge.type,
       debit: sale ? amount : 0, credit: sale ? 0 : amount, isCharge: true });
-    if (missing) rows.push({ id: 'legacy-receipt:' + charge.id, number: charge.number + ' · Recorded payment',
+    if (missing) record({ id: 'legacy-receipt:' + charge.id, number: charge.number + ' · Recorded payment',
       date: charge.date, type: paymentType(charge.type), debit: sale ? 0 : missing,
       credit: sale ? missing : 0, isCharge: false });
+    if (!details) continue;
     const outstanding = amount - Math.max(actual, paid) - (credits.get(charge.id) ?? 0);
     if (outstanding > 0) {
       lots.push({ date: charge.date, amount: outstanding, side: sale ? 'sales' : 'purchases' });
@@ -114,7 +129,6 @@ export function buildPartyLedger(party: BalanceParty, transactions: Transaction[
   }
 
   rows.sort((a, b) => ledgerTime(a.date) - ledgerTime(b.date) || Number(b.isCharge) - Number(a.isCharge) || a.id.localeCompare(b.id));
-  let balance = opening;
   const entries: LedgerRow[] = rows.map(({ id, type, date, number, debit, credit }) => {
     balance += credit - debit;
     return { id, type, date, number, debit: debit / 100, credit: credit / 100, runningBalance: balance / 100 };

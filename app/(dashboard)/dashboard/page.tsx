@@ -16,10 +16,11 @@ import { AreaChart, Area, PieChart, Pie, Cell, BarChart, Bar, Legend, XAxis, YAx
 import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { isPostedTransaction, partyBalanceTotals } from '@/lib/parties/ledger';
 import { useTransactionStore } from '@/store/useTransactionStore';
+import { topFive } from '@/lib/workspace/ranking';
 import { useBankStore } from '@/store/useBankStore';
 import { manualAccountTotals } from '@/lib/banking/accounts';
 import { useOperationalCashFlow } from '@/hooks/useOperationalCashFlow';
-import { cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
+import { cashTotals, dailyCashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
 import { format, startOfMonth, endOfMonth, subDays, subMonths } from 'date-fns';
 
 type IncomeTimeframe = 'this_month' | 'month_select' | 'all_time';
@@ -78,12 +79,8 @@ export default function DashboardPage() {
     const periodCash = visibleCashTotals(cashTotals(movements, period ? {
       start: format(period.start, 'yyyy-MM-dd'), end: format(period.end, 'yyyy-MM-dd'),
     } : undefined), visibility);
-    const todayKey = format(today, 'yyyy-MM-dd');
-    const todayInflows = visibleCashTotals(cashTotals(movements, { start: todayKey, end: todayKey }), visibility).inflows;
     // 6. Recent Transactions
-    const recent = [...transactions]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 5)
+    const recent = topFive(transactions, tx => Date.parse(tx.date))
       .map(tx => {
         let isDebit = false;
         let amount = tx.grandTotal;
@@ -124,28 +121,27 @@ export default function DashboardPage() {
         };
       });
 
-    const dynamicChartData = Array.from({ length: 7 }, (_, index) => {
-      const day = subDays(today, 6 - index);
-      const key = format(day, 'yyyy-MM-dd');
-      const { inflows, outflows } = visibleCashTotals(cashTotals(movements, { start: key, end: key }), visibility);
+    const days = Array.from({ length: 7 }, (_, index) => subDays(today, 6 - index));
+    const totals = dailyCashTotals(movements, days.map(day => format(day, 'yyyy-MM-dd')));
+    const dynamicChartData = days.map((day, index) => {
+      const { inflows, outflows } = visibleCashTotals(totals[index], visibility);
       return { name: format(day, 'MMM dd'), Inflows: inflows, Outflows: outflows };
     });
+    const todayInflows = dynamicChartData[6].Inflows;
 
     const dData = [
       { name: 'Inflows', value: periodCash.inflows },
       { name: 'Outflows', value: periodCash.outflows },
     ];
-    const partyVolumes: Record<string, number> = {};
+    const partyVolumes = new Map<string, number>();
     transactions.forEach(tx => {
        if (tx.partyName && (tx.type === 'sale_invoice' || tx.type === 'purchase_invoice')) {
-         partyVolumes[tx.partyName] = (partyVolumes[tx.partyName] || 0) + tx.grandTotal;
+         partyVolumes.set(tx.partyName, (partyVolumes.get(tx.partyName) ?? 0) + tx.grandTotal);
        }
     });
 
-    const pData = Object.entries(partyVolumes)
-      .map(([name, volume]) => ({ name, volume }))
-      .sort((a, b) => b.volume - a.volume)
-      .slice(0, 5);
+    const pData = topFive(partyVolumes, ([, volume]) => volume)
+      .map(([name, volume]) => ({ name, volume }));
 
     return {
       netWorkingCapital,

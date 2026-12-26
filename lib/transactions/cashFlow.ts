@@ -63,6 +63,21 @@ export function cashMovements(transactions: Transaction[], expenses: Expense[] =
   return movements;
 }
 
+export function dailyCashTotals(movements: CashMovement[], days: string[]) {
+  const byDay = new Map(days.map(day => [day, { incoming: 0, outgoing: 0 }]));
+  for (const movement of movements) {
+    if (!movement.day) continue;
+    const bucket = byDay.get(movement.day);
+    if (!bucket) continue;
+    if (movement.direction === 'inflow') bucket.incoming += movement.paise;
+    else bucket.outgoing += movement.paise;
+  }
+  return days.map(day => {
+    const { incoming, outgoing } = byDay.get(day)!;
+    return { inflows: incoming / 100, outflows: outgoing / 100, net: (incoming - outgoing) / 100 };
+  });
+}
+
 export function cashTotals(movements: CashMovement[], filters: {
   start?: string; end?: string; partyId?: string; itemId?: string;
 } = {}) {

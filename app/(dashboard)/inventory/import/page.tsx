@@ -7,7 +7,6 @@ import { scanWorkspaceFile } from '@/lib/ai/client';
 import { useState, useRef } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import Papa from 'papaparse';
-import * as XLSX from 'xlsx';
 import { ArrowLeft, Download, Upload, AlertCircle, FileText, Sparkles, Image as ImageIcon, FileSpreadsheet, Loader2, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { itemKeys } from '@/lib/import/identity';
@@ -71,7 +70,8 @@ export default function ImportItemsPage() {
         rawRows = csv.data.flatMap((raw, index) => Object.values(raw).some(value => String(value ?? '').trim())
           ? [{ raw, sourceRow: index + 2, issue: errorsByRow.get(index) }] : []);
       } else if (/\.xlsx?$/.test(filename)) {
-        const workbook = XLSX.read(await selected.arrayBuffer(), { type: 'array' });
+        const XLSX = await import('xlsx');
+        const workbook = XLSX.read(await selected.arrayBuffer(), { type: 'array', sheets: 0 });
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
         rawRows = sheet ? XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet).map((raw, index) => ({
           raw, sourceRow: typeof raw.__rowNum__ === 'number' ? raw.__rowNum__ + 1 : index + 2,

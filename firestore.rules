@@ -39,20 +39,6 @@ service cloud.firestore {
       );
     }
 
-    function isBusinessAdmin(businessId) {
-      return isAuthenticated() && (
-        isBusinessOwner(businessId) ||
-        (
-          exists(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)) &&
-          (
-            get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.status == 'active' ||
-            !('status' in get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data)
-          ) &&
-          get(/databases/$(database)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.role in ['owner', 'admin']
-        )
-      );
-    }
-
     function hasPermission(businessId, module, level) {
       return isAuthenticated() && (
         isBusinessOwner(businessId) ||

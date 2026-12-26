@@ -10,30 +10,21 @@ service firebase.storage {
       return request.auth != null;
     }
     
-    function isBusinessMember(businessId) {
-      return isAuthenticated() && (
-        firestore.exists(/databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid)) ||
-        (firestore.exists(/databases/(default)/documents/businesses/$(businessId)) &&
-         firestore.get(/databases/(default)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid)
-      );
+    function hasAssetAccess(businessId, adminOnly) {
+      let business = /databases/(default)/documents/businesses/$(businessId);
+      let member = /databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid);
+      return firestore.get(business).data.ownerId == request.auth.uid ||
+        (firestore.get(member).data.get('status', 'active') == 'active' &&
+          (!adminOnly || firestore.get(member).data.role in ['owner', 'admin']));
     }
     
-    function isBusinessAdmin(businessId) {
-      return isAuthenticated() && (
-        (firestore.exists(/databases/(default)/documents/businesses/$(businessId)) &&
-         firestore.get(/databases/(default)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid) ||
-        (firestore.exists(/databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid)) &&
-         firestore.get(/databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid)).data.role in ['owner', 'admin'])
-      );
-    }
-    
-    // Business-scoped assets: logos, signatures, receipts, patient docs
+    // Shared business assets only. Private receipts stay behind the server API.
     match /businesses/{businessId}/{allPaths=**} {
-      allow read: if isBusinessMember(businessId);
-      allow write: if isBusinessMember(businessId)
+      allow read: if isAuthenticated() && hasAssetAccess(businessId, false);
+      allow create, update: if isAuthenticated() && hasAssetAccess(businessId, false)
         && request.resource.size < 10 * 1024 * 1024 // 10MB limit
         && request.resource.contentType.matches('image/.*|application/pdf|text/csv');
-      allow delete: if isBusinessAdmin(businessId);
+      allow delete: if isAuthenticated() && hasAssetAccess(businessId, true);
     }
     
     // User personal profile uploads (avatars)

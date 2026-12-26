@@ -7,7 +7,18 @@ const aliases = registerHooks({
     return nextResolve(name.startsWith('@/') ? new URL(`../${name.slice(2)}.ts`, import.meta.url).href : name, context);
   },
 });
-const { cashDay, cashMovements, cashTotals, visibleCashTotals } = await import('../lib/transactions/cashFlow.ts');
+const { cashDay, cashMovements, cashTotals, dailyCashTotals, visibleCashTotals } = await import('../lib/transactions/cashFlow.ts');
+
+test('daily buckets agree with individual ledger scans for sparse days and fractional amounts', () => {
+  const days = ['2026-12-01', '2026-12-02', '2026-12-03'];
+  const movements = [
+    { day: days[0], direction: 'inflow', paise: 101 },
+    { day: days[0], direction: 'outflow', paise: 2 },
+    { day: days[2], direction: 'outflow', paise: 202 },
+    { day: '2026-11-30', direction: 'outflow', paise: 999 },
+  ];
+  assert.deepEqual(dailyCashTotals(movements, days), days.map(day => cashTotals(movements, { start: day, end: day })));
+});
 aliases.deregister();
 
 const posted = (row) => ({ status: 'paid', partyId: 'buyer', items: [], ...row });

@@ -47,7 +47,7 @@ Tap any suggestion below or ask a question!`
 
   // App Data for Context
   const items = useMasterDataStore((state) => state.items);
-  const { parties } = usePartyBalances();
+  const { parties } = usePartyBalances(isOpen);
   const { transactions } = useTransactionStore();
   const { profile, user, businessId } = useAuth();
 

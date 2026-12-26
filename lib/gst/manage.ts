@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { runIdempotentTransaction } from '@/lib/firebase/idempotentTransaction';
 import type { DocumentReference, Transaction as FirestoreTransaction, Firestore } from 'firebase-admin/firestore';
 import { gstDocumentCollection, gstPortalPayload, gstStatusId, type GstDocument, type GstDocumentRequest, type GstKind, type GstPreparation } from '@/lib/gst/documents';
 import { requireLedgerAccess, SaleError } from '@/lib/sales/server';
@@ -47,7 +48,7 @@ export async function manageGstDocument(db: Firestore, uid: string, input: GstDo
   const business = db.collection('businesses').doc(businessId);
   const reference = business.collection(gstDocumentCollection).doc(gstStatusId(invoiceId, kind));
   const today = scheduleDay(now, 'Asia/Kolkata');
-  return db.runTransaction(async tx => {
+  return runIdempotentTransaction(db, async tx => {
     await access(tx, business, uid, 'edit');
     const previous = (await tx.get(reference)).data() as GstDocument | undefined;
     if (input.action === 'prepare') {

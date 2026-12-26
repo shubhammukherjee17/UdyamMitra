@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { runIdempotentTransaction } from '@/lib/firebase/idempotentTransaction';
 import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import type { ApprovalRequest, ApprovalRow, BusinessAuditEvent, Submission } from '@/lib/approvals/request';
 import { approvalPolicy, auditBusinessDenial, writeBusinessAudit } from '@/lib/approvals/audit';
@@ -60,7 +61,7 @@ export async function manageApproval(db: Firestore, uid: string, request: Approv
   const action = { submit: 'Requested approval', approve: 'Approved request', reject: 'Rejected request', policy: 'Changed approval policy' }[request.action];
   const reference = request.action === 'submit' ? request.input.requestId : request.action === 'policy' ? 'approvals' : request.approvalId;
   try {
-    return await db.runTransaction(async tx => {
+    return await runIdempotentTransaction(db, async tx => {
       if (request.action === 'submit') {
         const { input, kind } = request;
         await requireLedgerEdit(tx, business, uid, kind);

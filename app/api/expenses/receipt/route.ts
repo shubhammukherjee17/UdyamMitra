@@ -39,6 +39,9 @@ async function handle(request: Request) {
     const app = getFirebaseAdmin();
     const user = await verifyRequestToken(app, token);
     if (!user) throw new SaleError(401, 'Sign in again to access expense receipts.');
+    if (request.method === 'PUT' && process.env.NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED === 'false') {
+      throw new SaleError(503, 'Receipt uploads are currently unavailable.');
+    }
     const target = receiptTarget.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if (!target.success || (request.method !== 'PUT' && !target.data.receiptId)) {
       throw new SaleError(400, 'Choose a valid expense and receipt.');

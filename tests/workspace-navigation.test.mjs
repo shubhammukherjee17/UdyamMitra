@@ -2,6 +2,32 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { workspaceCreateAction, workspaceRoutePermission } from '../lib/workspace/navigation.ts';
 import { searchWorkspace } from '../lib/workspace/search.ts';
+import { pageWindow } from '../lib/workspace/pagination.ts';
+
+test('table ranges cover every row and clamp after last-page deletion', () => {
+  assert.deepEqual(pageWindow(0, 0), { page: 0, last: 0, start: 0, end: 0, total: 0 });
+  assert.equal(pageWindow(50, 1).page, 0);
+  const rows = Array.from({ length: 10003 }, (_, i) => i);
+  const shown = [];
+  for (let page = 0; page <= pageWindow(rows.length, 0).last; page++) {
+    const { start, end } = pageWindow(rows.length, page);
+    assert.ok(end - start <= 50);
+    shown.push(...rows.slice(start, end));
+  }
+  assert.deepEqual(shown, rows);
+});
+
+test('broad search keeps late exact matches in stable order and respects barcode access', () => {
+  const items = [
+    ...Array.from({ length: 10000 }, (_, id) => ({ id: String(id), name: 'ABC prefix' })),
+    ...Array.from({ length: 6 }, (_, id) => ({ id: 'match' + id, name: 'abc' })),
+    { id: 'serial', name: 'Other', barcode: '98765' },
+  ];
+  assert.deepEqual(searchWorkspace('abc', { ...source, items }).items.map(x => x.row.id),
+    ['match0', 'match1', 'match2', 'match3', 'match4']);
+  assert.equal(searchWorkspace('98765', { ...source, items }).items[0].row.id, 'serial');
+  assert.deepEqual(searchWorkspace('98765', { ...source, items, inventory: false }).items, []);
+});
 
 test('workspace actions and deep routes match the module and edit level', () => {
   assert.deepEqual(workspaceCreateAction((module, level) => module === 'purchases' && level === 'edit'),

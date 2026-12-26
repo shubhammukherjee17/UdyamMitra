@@ -1,6 +1,8 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
+import { TablePagination } from '@/components/ui/TablePagination';
+import { pageWindow } from '@/lib/workspace/pagination';
 import Link from 'next/link';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { usePermission } from '@/hooks/useAuth';
@@ -40,6 +42,7 @@ function InventoryList({ record }: { record: string | null }) {
   
   const [activeTab, setActiveTab] = useState<InventoryTab>('items');
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(0);
   const [today] = useState(() => scheduleDay(Date.now(), 'Asia/Kolkata'));
 
   // Adjustment Modal State
@@ -54,9 +57,13 @@ function InventoryList({ record }: { record: string | null }) {
   const [adjNotes, setAdjNotes] = useState('');
   const [adjGodownId, setAdjGodownId] = useState('');
 
-  const filteredItems = items.filter(i =>
-    (!record || i.id === record) && `${itemDisplayName(i)} ${i.barcode ?? ''}`.toLowerCase().includes(searchTerm.trim().toLowerCase())
-  );
+  const filteredItems = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (!term && !record) return items;
+    return items.filter(i => (!record || i.id === record) &&
+      `${itemDisplayName(i)} ${i.barcode ?? ''}`.toLowerCase().includes(term));
+  }, [items, record, searchTerm]);
+  const range = pageWindow(filteredItems.length, page);
 
   const openAdjModal = (item: Item, initialType?: 'add' | 'reduce') => {
     setAdjustingItemId(item.id);
@@ -180,7 +187,7 @@ function InventoryList({ record }: { record: string | null }) {
                 type="text"
                 placeholder="Search by item, variant, batch, or barcode"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => { setSearchTerm(e.target.value); setPage(0); }}
                 className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
               />
             </div>
@@ -210,7 +217,7 @@ function InventoryList({ record }: { record: string | null }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.04]">
-                  {filteredItems.map((item) => (
+                  {filteredItems.slice(range.start, range.end).map((item) => (
                     <tr key={item.id} className="hover:bg-white/[0.02] transition-colors group">
                       <td className="px-6 py-4 text-white font-semibold text-sm">
                         {itemDisplayName(item)}
@@ -290,6 +297,7 @@ function InventoryList({ record }: { record: string | null }) {
               </table>
             </div>
           )}
+          {!isLoading && <TablePagination range={range} onChange={setPage} />}
         </div>
       )}
 

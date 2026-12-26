@@ -6,7 +6,7 @@ UdyamMitra is a business management web app for Indian MSMEs and healthcare prac
 
 ## Project status
 
-**Checkpoint 41 — Inventory Extensions is complete and verified locally.** Verification included 264 automated tests, six signed-in Edge tests, and the Node.js 24 production build. The project checklist tracks hosted and provider verification separately.
+**The current release is live on [Vercel](https://udyammitra.vercel.app/).** The [release audit](RELEASE_AUDIT.md) records hosted checks, remaining limitations and work for large workspaces.
 
 **Next checkpoint: 42 — Clinic Reconciliation and Finer Roles.** It covers clinic payment matching and narrower access for reception, pharmacy, doctors, and finance. [Checkpoint roadmap](PROJECT_CHECKPOINTS.md)
 
@@ -57,7 +57,7 @@ Use the same Firebase project for the browser SDK and Firebase Admin. For server
 
 | Feature | Additional configuration |
 | --- | --- |
-| Expense receipt attachments | Provision a private Cloud Storage bucket and set `FIREBASE_STORAGE_BUCKET` to its name. The server also accepts `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` as a fallback. Give Firebase Admin access to manage receipt objects and publish the Storage rules. |
+| Expense receipt attachments | Production sets `NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED=false` because no bucket is provisioned. To enable uploads, provision a private bucket, set `FIREBASE_STORAGE_BUCKET`, grant Admin access and publish Storage rules. Set the flag to true and rebuild. Test upload, download, revocation and removal. |
 | Scheduled jobs | Set a random, Production-only `CRON_SECRET` of at least 16 characters. Recurring postings, reminders, and accountant exports share it. |
 | Workspace backups | Set a separate, stable server-only `WORKSPACE_BACKUP_SECRET` of at least 32 characters. Recovery needs the same key used to sign the backup. [Backup and restore workflow](TESTING.md#back-up-and-restore-a-workspace) |
 | Cloud AI and document extraction | Set the server-only `NVIDIA_API_KEY`. Staff need the relevant workspace permission. |

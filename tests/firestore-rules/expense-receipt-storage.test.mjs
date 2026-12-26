@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { assertFails, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { deleteObject, getBytes, getDownloadURL, listAll, ref, uploadBytes } from 'firebase/storage';
+import { doc, setDoc } from 'firebase/firestore';
 
 const projectId = 'demo-udyammitra-rbac-test';
 const path = 'expense-receipts/workspace/expense/synthetic';
@@ -22,6 +23,24 @@ before(async () => {
 });
 
 after(async () => { await environment?.cleanup(); });
+
+test('shared files require active membership even for a revoked administrator', async () => {
+  const workspace = 'businesses/storage-fixture';
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, workspace), { ownerId: 'asset-owner' });
+    await setDoc(doc(db, workspace + '/members/active'), { status: 'active', role: 'staff' });
+    await setDoc(doc(db, workspace + '/members/former'), { status: 'revoked', role: 'admin' });
+  });
+  const file = uid => ref(environment.authenticatedContext(uid).storage(`gs://${projectId}.appspot.com`), workspace + '/logo.png');
+  await uploadBytes(file('asset-owner'), contents, { contentType: 'image/png' });
+  await getBytes(file('active'));
+  await assertFails(deleteObject(file('active')));
+  await assertFails(getBytes(file('former')));
+  await assertFails(uploadBytes(file('former'), contents, { contentType: 'image/png' }));
+  await assertFails(deleteObject(file('former')));
+  await deleteObject(file('asset-owner'));
+});
 
 test('storage clients cannot directly read, list, write, delete or mint download URLs for private receipts', async () => {
   for (const context of [environment.authenticatedContext('workspace-owner'), environment.unauthenticatedContext()]) {

@@ -1,0 +1,78 @@
+# UdyamMitra release audit · 26 December 2026
+
+**Published to [udyammitra.vercel.app](https://udyammitra.vercel.app/).** The Vercel CLI promoted deployment dpl_9uBUWCV455YeizhEYjPASiRhwRh6 from the local checkout. The prior deployment was dpl_DZBkYyNbzRuHpt4ULvjCLskTkYhD. These deployment identifiers describe the 26 December release before the GitHub dashboard optimization.
+
+The inventory covers 364 tracked files at revision 4a98c3c, including 69 page entry points, 25 API handlers and seven stores. Review focused on data flow, tenant permissions, posting, deployment and test coverage. Automated journeys cover a subset of UI states. No customer records were used for benchmarks.
+
+## Hosted verification
+
+- The original text model timed out. Two replacement NVIDIA models passed structured-response checks. The new primary can fall back once to the second model within the original timeout. Live chat, transaction extraction, financial insights, tax assistant and CSV document scanning all returned 200 with nonempty results. These checks do not establish accounting or tax accuracy.
+- A signed backup was restored to a separate synthetic workspace and ownership was verified. The prior day's job execution logs fell outside the Vercel plan's retention window.
+
+- Firebase CLI deployed the Firestore rules and indexes. A readback matched the local rules. All six composite indexes and the three schedule field indexes reached READY. The workbook field is exempt from indexing.
+- Vercel functions run in Mumbai alongside Firestore. The production environment now has separate backup and schedule secrets. Preserve the backup signing key across releases. Temporary automation access was revoked after staging.
+- All 13 public pages returned 200 with page titles and frame protection. Workspace data, approvals, receipt and all three job endpoints rejected unsigned requests with 401.
+- Chrome verified signup and fresh-session login, a customer, a unique barcode, an invoice for two units, collection of ₹236, inventory reduction from five to three, the upload availability notice and a signed backup download. A separate clinic workspace verified patient and clinician persistence after reload. Synthetic workspaces and login accounts were removed.
+- The production schedule lists recurring postings at 20:30 UTC, reminders at 21:00 UTC and accountant exports at 22:00 UTC. Check logs after the first scheduled runs. Manual production runs were avoided to prevent unexpected postings.
+
+## Remaining release limitations
+
+- Billing is disabled and there is no storage bucket. The plan was left unchanged. Receipt uploads are disabled in the UI and the API. Normal expense entry is available. Storage rules passed emulator tests only. Follow the README before enabling uploads.
+- Google sign-in, receipt storage, external invitation and recovery email delivery, and completed scheduled runs still require hosted verification.
+
+## Implemented fixes
+
+- Concurrent approval and GST requests failed when Firestore closed a transaction. The affected handlers now retry that exact error once and recheck persisted outcomes. Other invalid requests and permission errors are not retried.
+- Inventory and party tables render 50 rows at a time. Search resets pagination and exports retain their full scope. Workspace search retains at most five matches per rank and includes barcodes.
+- Balance-only views skip ledger sorting, aging lots and running histories. A closed chat panel no longer calculates balances. The seven-day chart and today's inflow share one pass over cash movements.
+- Contact dialogs and the inventory Excel reader load on demand. Workbook readers parse only the sheet they use. SheetJS is pinned to the publisher's tarball. The Firebase client and rules test SDKs were upgraded together.
+- Storage rules previously accepted a revoked member document as proof of membership. Shared access now checks status. Receipts remain server-only.
+
+## Scale and maintenance backlog
+
+| Priority | Constraint | Recommended next change |
+| --- | --- | --- |
+| P1 | The dashboard initializes stores across authorized modules. Transaction and master-data stores read complete collections. The clinic store requests 11 collections. UI pagination reduces rendering only. | Load modules when needed. Use indexed date and document ID cursors and separate reconciled totals from visible rows. Compare with full history for returns, backdated edits and linked payments. Measure reads per login and page. |
+| P1 | Workspace archives stop at 400 documents in lib/workspace/exportModel.ts. | Add chunked exports, a signed manifest, resumable restore and verification before activation. Test interrupted restores above 400 documents. |
+| P1 | Three daily jobs have bounded work windows. Backlogs can outlive a run. | Measure oldest due time, throughput and failures. Partition work with leases and idempotent retries. Test interruption mid-batch. |
+| P1 | Search scans loaded records. The dashboard still downloads the complete transaction history. Large imports, OCR and exports use CPU and memory. | Add tenant-scoped indexed queries, cap input complexity and use bounded workers for large jobs. Profile memory and verify fairness between workspaces. |
+| P1 | Production capacity and costs are unknown. | Establish latency, error, read/write and cost budgets. Add alerts for queue lag, errors and posting discrepancies. Rehearse rollback. |
+| P2 | ESLint reports 110 warnings including hook dependencies and unused code. Browser startup logged chart sizing warnings. Both npm and Bun lockfiles and historical lint reports are tracked. | Resolve warnings by module, check charts at mobile widths, reconcile package-manager policy and move reports to CI artifacts. |
+| P2 | Checkpoints 42–44 remain open. | Complete clinic payment matching and finer permissions. Define offline conflict handling. Select providers before implementing commerce, verified payments and bank feeds. |
+
+## Verification
+
+| Check | Local result |
+| --- | --- |
+| Unit tests | 113 passed |
+| Firestore and Storage rules | 75 passed, including shared asset denial after revocation |
+| Authentication, access and business posting | 71 passed, plus one new disabled-upload test. Both receipt tests passed after the flag change. |
+| AI routes | 18 passed with simulated provider responses, including timeout failover |
+| Signed-in Chrome | 6 passed, including five clinic scenarios and the owner/staff journey |
+| Next.js production build | Passed on Node 24.24.0 |
+| npm advisory check | 35 production findings initially, zero reported by the final full audit. This covers known advisories available to npm. |
+
+Use Node 24 and [TESTING.md](TESTING.md). Run emulator suites sequentially. Local Java was 27 and CI specifies 17. Windows left a demo Firestore JVM on port 8080 during initial runs. The Storage emulator logged a shutdown exception after successful tests. An interrupted run during dependency installation and a failed first browser run were excluded from final counts.
+
+After a production build run **node tests/public-load.mjs**. This loopback-only test checks status, title and frame policy across 13 public routes. One initial startup exceeded ten seconds. The repeat separates startup and warmup from measurement, retaining the ten-second limit on measured requests.
+
+| Concurrent requests | Completed | Requests per second | p95 response time |
+| ---: | ---: | ---: | ---: |
+| 1 | 250 | 299 | 5 ms |
+| 10 | 250 | 330 | 58 ms |
+| 25 | 250 | 368 | 114 ms |
+
+**node tests/workspace-benchmark.mjs** used 100,000 synthetic invoices for one party. Seven-run medians were 202.3 ms for a detailed ledger, 22.8 ms for the summary and 2.8 ms for broad search. These results exclude database transfer, rendering and hosted network latency.
+
+For a capacity test, seed an isolated staging project with small and large tenants. Start with 10 signed-in sessions and advance through 100 and 1,000 only while budgets hold. Mix reads, sales, duplicate payments, reporting and simultaneous edits of the same stock. Record p50/p95/p99 latency, failures, fairness, stock and ledger consistency, cost and queue age. Repeat with a sustained peak and recovery interval. Plan higher stages from measured demand. Registered accounts alone do not predict concurrent traffic.
+
+## Dashboard ranking benchmark
+
+On Node 24, selecting the five latest invoices from 100,000 rows took a median 14.5 ms over seven runs versus 121.3 ms for a full sort. The bounded algorithm preserves tie order and ranks invalid dates last. This measures local processing only. Firestore reads are unchanged.
+
+## Rollout
+
+1. Confirm signed-in accounts and preserve prior deployment and ruleset identifiers. Verify hosted settings without printing secrets.
+2. Provision storage, deploy indexes and verify readiness. Publish compatible rules before enabling dependent writes.
+3. Exercise owner and staff journeys on a Vercel preview with isolated data. Promote only after hosted checks pass.
+4. Monitor failed requests, stock reconciliation and queue lag. If the release regresses, restore the prior compatible deployment and rules. Keep additive indexes and reconcile committed financial records before retrying jobs.

@@ -1,6 +1,8 @@
 'use client';
 
-import { Suspense, useState, useEffect } from 'react';
+import { Suspense, useMemo, useState, useEffect } from 'react';
+import { TablePagination } from '@/components/ui/TablePagination';
+import { pageWindow } from '@/lib/workspace/pagination';
 import Link from 'next/link';
 import { usePermission } from '@/hooks/useAuth';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
@@ -10,14 +12,16 @@ import NumberFlow from '@number-flow/react';
 import { Plus, Search, Edit, Trash2, MessageCircle, Smartphone, Upload } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
-import { ContactExportModal } from '@/components/parties/ContactExportModal';
-import { ContactImportModal } from '@/components/parties/ContactImportModal';
+import dynamic from 'next/dynamic';
 import { generateVCard, downloadVCardFile } from '@/lib/export/vcard';
 import {
   isNativeContactPickerSupported,
   openNativeContactPicker,
   ParsedContactDraft
 } from '@/lib/import/vcardParser';
+
+const ContactExportModal = dynamic(() => import('@/components/parties/ContactExportModal').then(m => m.ContactExportModal));
+const ContactImportModal = dynamic(() => import('@/components/parties/ContactImportModal').then(m => m.ContactImportModal));
 
 export default function PartiesPage() {
   return <Suspense fallback={<p className="p-8 text-zinc-400">Loading parties…</p>}><PartiesRoute /></Suspense>;
@@ -35,6 +39,7 @@ function PartiesList({ record }: { record: string | null }) {
   const { addNotification } = useNotificationStore();
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(0);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [canUseNativePicker, setCanUseNativePicker] = useState(false);
@@ -59,10 +64,13 @@ function PartiesList({ record }: { record: string | null }) {
     }
   };
 
-  const filteredParties = parties.filter(p =>
-    (!record || p.id === record) && (p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (p.phone && p.phone.includes(searchTerm)))
-  );
+  const filteredParties = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (!term && !record) return parties;
+    return parties.filter(p => (!record || p.id === record) &&
+      (p.name.toLowerCase().includes(term) || p.phone?.includes(term)));
+  }, [parties, record, searchTerm]);
+  const range = pageWindow(filteredParties.length, page);
 
   const handleDelete = async (id: string, name: string) => {
     if (confirm(`Are you sure you want to delete ${name}?`)) {
@@ -124,7 +132,7 @@ function PartiesList({ record }: { record: string | null }) {
               type="text"
               placeholder="Search by name or phone..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => { setSearchTerm(e.target.value); setPage(0); }}
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
             />
           </div>
@@ -153,7 +161,7 @@ function PartiesList({ record }: { record: string | null }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {filteredParties.map((party) => (
+                {filteredParties.slice(range.start, range.end).map((party) => (
                   <tr key={party.id} className="hover:bg-white/[0.02] transition-colors group">
                     <td className="px-6 py-4 text-white font-semibold text-sm">
                       {party.name}
@@ -214,15 +222,16 @@ function PartiesList({ record }: { record: string | null }) {
             </table>
           </div>
         )}
+        {!isLoading && <TablePagination range={range} onChange={setPage} />}
       </div>
 
-      <ContactExportModal
+      {isExportModalOpen && <ContactExportModal
         isOpen={isExportModalOpen}
         onClose={() => setIsExportModalOpen(false)}
         parties={parties}
-      />
+      />}
 
-      <ContactImportModal
+      {isImportModalOpen && <ContactImportModal
         isOpen={isImportModalOpen}
         onClose={() => {
           setIsImportModalOpen(false);
@@ -233,7 +242,7 @@ function PartiesList({ record }: { record: string | null }) {
         onImportSuccess={(count) => {
           addNotification(`Successfully imported ${count} contact${count === 1 ? '' : 's'} into your records`, 'success');
         }}
-      />
+      />}
     </div>
   );
 }

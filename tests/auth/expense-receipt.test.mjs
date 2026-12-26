@@ -66,6 +66,19 @@ function send(method, { actor = 'editor', businessId = workspace.id, receiptId, 
   }));
 }
 
+test('disabled uploads return before creating an attachment or opening the bucket', async () => {
+  const previous = process.env.NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED;
+  try {
+    process.env.NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED = 'false';
+    assert.equal((await send('PUT', { actor: null })).status, 401);
+    assert.equal((await send('PUT')).status, 503);
+    assert.equal((await expense.get()).get('receiptAttachment'), undefined);
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED;
+    else process.env.NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED = previous;
+  }
+});
+
 test('receipt uploads, verified downloads, and removal recover safely and enforce expense permissions', async t => {
   for (const [actor, status] of [[null, 401], ['viewer', 403], ['revoked', 403], ['billing', 403], ['outsider', 403]]) {
     assert.equal((await send('PUT', { actor })).status, status);

@@ -212,7 +212,7 @@ export async function parseContactsSpreadsheet(
 
   if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
     const arrayBuffer = await file.arrayBuffer();
-    const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+    const workbook = XLSX.read(arrayBuffer, { type: 'array', sheets: 0 });
     const firstSheetName = workbook.SheetNames[0];
     if (!firstSheetName) return [];
 

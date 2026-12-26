@@ -89,9 +89,9 @@ export function ExpenseReceiptActions({ expense, businessId, canEdit, refresh }:
           <button type="button" disabled={pending} onClick={() => void request('GET')} className="text-emerald-400 hover:underline disabled:opacity-50">Download receipt</button>
         </>
       )}
-      {attachment?.state === 'pending' && <p className="text-zinc-400">Upload incomplete. Select the same file to retry.</p>}
+      {attachment?.state === 'pending' && <p className="text-zinc-400">Upload incomplete.</p>}
       {attachment?.state === 'deleting' && <p className="text-zinc-400">Removal incomplete. Retry removal to finish.</p>}
-      {canEdit && attachment?.state !== 'ready' && attachment?.state !== 'deleting' && (
+      {canEdit && process.env.NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED !== 'false' && attachment?.state !== 'ready' && attachment?.state !== 'deleting' && (
         <label className="relative inline-flex cursor-pointer rounded-md bg-white/5 px-2 py-1 text-emerald-400 focus-within:ring-2 focus-within:ring-emerald-400">
           {attachment ? 'Retry receipt upload' : 'Attach receipt'}
           <input type="file" accept={receiptAccept + ',.pdf,.jpg,.jpeg,.png'} disabled={pending} onChange={changeFile}

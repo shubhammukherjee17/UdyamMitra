@@ -740,6 +740,36 @@ test('owner and billing staff complete the core business journey', async ({ page
       await owner.goto('/inventory');
       await expect(lotStock(owner, 24)).toBeVisible();
     });
+
+    await test.step('Owner can page through parties and search the full list from a later page', async () => {
+      const app = initializeApp({ projectId: 'demo-udyammitra-release' }, 'core-release-party-pages');
+      try {
+        const { uid } = await getAuth(app).getUserByEmail(ownerEmail);
+        const db = getFirestore(app);
+        const id = (await db.collection('users').doc(uid).get()).get('currentBusinessId');
+        const parties = db.collection('businesses').doc(id).collection('parties');
+        const batch = db.batch();
+        for (let index = 0; index < 51; index++) {
+          batch.set(parties.doc('page-' + index), {
+            type: 'customer', name: 'Page fixture ' + index, currentBalance: 0, phone: '',
+          });
+        }
+        await batch.commit();
+        await owner.goto('/parties');
+        const pages = owner.getByRole('navigation', { name: 'Table pages' });
+        await expect(owner.locator('tbody tr')).toHaveCount(50);
+        await pages.getByRole('button', { name: 'Next' }).click();
+        await expect(pages.getByRole('button', { name: 'Previous' })).toBeEnabled();
+        const search = owner.getByPlaceholder('Search by name or phone...');
+        await search.fill('Page fixture 37');
+        await expect(owner.locator('tbody tr')).toHaveCount(1);
+        await expect(owner.locator('tbody')).toContainText('Page fixture 37');
+        await search.clear();
+        await expect(pages.getByRole('button', { name: 'Previous' })).toBeDisabled();
+      } finally {
+        await deleteApp(app);
+      }
+    });
   } finally {
     await staffContext.close();
   }

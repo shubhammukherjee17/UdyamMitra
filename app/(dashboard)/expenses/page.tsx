@@ -189,6 +189,11 @@ export default function ExpensesPage() {
           </div>
         </div>
 
+        {canEdit && process.env.NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED === 'false' && (
+          <p className="px-6 py-3 text-sm text-zinc-400">
+            Receipt uploads are unavailable. You can still record expenses without attachments.
+          </p>
+        )}
         {/* Content */}
         {isLoading && !expenses.length ? (
           <div className="p-8 text-center text-zinc-500 font-medium">Loading expenses...</div>

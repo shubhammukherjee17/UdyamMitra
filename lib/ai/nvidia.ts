@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AiRequestError } from '@/lib/ai/workspaceRequest';
-import { stripModelThinking } from '@/lib/ai/reply';
+import { NVIDIA_CHAT_MODEL, stripModelThinking } from '@/lib/ai/reply';
 
 const completion = z.object({
   choices: z.array(z.object({
@@ -10,6 +10,21 @@ const completion = z.object({
 });
 
 export async function requestNvidia(apiKey: string, payload: object, timeoutMs = 15_000) {
+  // Keep both attempts inside the caller's deadline. Image requests use their own OCR fallback.
+  if (!('model' in payload) || payload.model !== NVIDIA_CHAT_MODEL || timeoutMs < 6000) {
+    return complete(apiKey, payload, timeoutMs);
+  }
+  const deadline = performance.now() + timeoutMs;
+  try {
+    return await complete(apiKey, payload, Math.floor(timeoutMs * 0.6));
+  } catch (error) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (!(error instanceof AiRequestError) || error.status !== 504 || remaining < 1000) throw error;
+    return complete(apiKey, { ...payload, model: 'nvidia/nemotron-3.5-lightning-30b-a3b' }, remaining);
+  }
+}
+
+async function complete(apiKey: string, payload: object, timeoutMs: number) {
   const signal = AbortSignal.timeout(timeoutMs);
   let data: unknown;
   try {

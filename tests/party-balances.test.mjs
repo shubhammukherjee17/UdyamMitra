@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPartyLedger, canViewPartyBalance, partyAging, partyBalanceTotals, partyLedgerPeriod } from '../lib/parties/ledger.ts';
+import { buildPartyLedger, canViewPartyBalance, partyAging, partyBalance, partyBalanceTotals, partyLedgerPeriod } from '../lib/parties/ledger.ts';
 import { transformPartiesToExportRows } from '../lib/export/contactsSpreadsheet.ts';
 import { generateVCard } from '../lib/export/vcard.ts';
 
 const customer = { id: 'cust', name: 'Sample Customer', type: 'customer', openingBalance: -100, currentBalance: -9999 };
 const vendor = { id: 'vend', name: 'Sample Vendor', type: 'vendor', openingBalance: 75, currentBalance: 9999 };
+
+test('summary balances match the detailed ledger with returns, legacy and linked payments', () => {
+  const records = [...entries,
+    row('credit', 'cust', 'sales_credit_note', 12.33, { returnOfId: 'old-invoice' }),
+    row('debit', 'vend', 'purchase_debit_note', 13.25, { returnOfId: 'bill' })];
+  for (const party of [customer, vendor]) {
+    for (const rows of [[], records, records.toReversed()]) {
+      const { openingBalance, balance } = buildPartyLedger(party, rows);
+      assert.deepEqual(partyBalance(party, rows), { openingBalance, balance });
+    }
+  }
+});
 function row(id, partyId, type, grandTotal, options = {}) {
   return { id, number: id, partyId, type, grandTotal, date: '2026-06-01', status: 'unpaid', ...options };
 }

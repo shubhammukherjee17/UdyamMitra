@@ -382,6 +382,19 @@ test('unreadable files fail before reaching the provider', async () => {
   assert.equal(calls.length, 0);
 });
 
+test('a slow text model fails over once with the same structured output constraints', async () => {
+  providerOverride = payload => {
+    if (calls.length === 1) throw new DOMException('timeout', 'TimeoutError');
+    return completion(JSON.stringify(fulfill(payload)));
+  };
+  const response = await post('extract', 'owner');
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 2);
+  assert.notEqual(calls[0].model, calls[1].model);
+  assert.deepEqual(calls[0].response_format, calls[1].response_format);
+  assert.deepEqual(calls[0].messages, calls[1].messages);
+});
+
 test('a provider timeout preserves local chat and returns controlled failures without leaking input', async () => {
   providerOverride = () => { throw new DOMException('secret provider request', 'TimeoutError'); };
   for (const route of ['tax', 'extract', 'insights', 'vision']) {
