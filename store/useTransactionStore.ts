@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { Transaction } from '@/types';
-import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
+import { getCollection, getDocument, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
 import { transactionTypesForScope, type TransactionReadScope } from '@/lib/transactions/access';
 import { where } from 'firebase/firestore';
 import { useMasterDataStore } from './useMasterDataStore';
@@ -25,6 +25,8 @@ interface TransactionState {
 
   setAccess: (access: TransactionAccess | null) => void;
   fetchTransactions: () => Promise<void>;
+  loadInvoice: (id: string) => Promise<void>;
+  request: symbol | null;
 
   addTransaction: (transaction: Omit<Transaction, 'id'>) => Promise<string>;
   saveSaleInvoice: (invoice: Omit<SaleRequest, 'businessId'>) => Promise<boolean>;
@@ -99,18 +101,41 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   transactionsReady: false,
   isLoading: false,
   access: null,
+  request: null,
 
   setAccess: (access) => {
     if (get().access === access) return;
-    set({ access, transactions: [], transactionsReady: false, isLoading: Boolean(access?.scope) });
-    if (access?.scope) void get().fetchTransactions();
+    set({ access, transactions: [], transactionsReady: false, isLoading: false, request: null });
+  },
+
+  loadInvoice: async (id) => {
+    const { access, transactionsReady } = get();
+    if (!access?.scope || access.scope === 'purchases' || transactionsReady || !id || id.includes('/')) return;
+    const request = Symbol();
+    set({ request, isLoading: true, transactions: [] });
+    const path = `businesses/${access.businessId}/transactions`;
+    try {
+      const [invoice, notes] = await Promise.all([
+        getDocument<Transaction>(path, id),
+        getCollection<Transaction>(path, [where('type', '==', 'sales_credit_note'), where('returnOfId', '==', id)]),
+      ]);
+      if (get().request === request) set({
+        transactions: invoice?.type === 'sale_invoice' ? [{ ...invoice, id }, ...notes] : [],
+        isLoading: false, request: null,
+      });
+    } catch (error) {
+      if (get().request !== request) return;
+      console.error('Invoice lookup failed', error);
+      set({ isLoading: false, request: null });
+    }
   },
 
   fetchTransactions: async () => {
     const { access } = get();
     if (!access?.scope) return;
 
-    set({ isLoading: true });
+    const request = Symbol();
+    set({ request, isLoading: true });
     try {
       const constraints = access.scope === 'owner'
         ? []
@@ -118,11 +143,11 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       const data = await getCollection<Transaction>(`businesses/${access.businessId}/transactions`, constraints);
       data.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-      if (get().access === access) set({ transactions: data, transactionsReady: true, isLoading: false });
+      if (get().request === request) set({ transactions: data, transactionsReady: true, isLoading: false, request: null });
     } catch (error) {
-      if (get().access !== access) return;
+      if (get().request !== request) return;
       console.error("Error fetching transactions:", error);
-      set({ transactions: [], transactionsReady: false, isLoading: false });
+      set({ transactionsReady: false, isLoading: false, request: null });
     }
   },
 

@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo } from 'react';
 import Link from 'next/link';
 import NumberFlow from '@number-flow/react';
-import { useTransactionStore } from '@/store/useTransactionStore';
+import { useInvoicePages } from '@/hooks/useInvoicePages';
 import { Plus, Search, Eye, Download, IndianRupee } from 'lucide-react';
 import { format } from 'date-fns';
 import { usePermission } from '@/hooks/useAuth';
@@ -21,8 +21,8 @@ export default function SalesPage() {
   const { business, loadingBusiness } = useInvoiceBusiness();
   const { parties, items: inventoryItems } = useMasterDataStore();
   const addNotification = useNotificationStore(state => state.addNotification);
-  const { transactions, isLoading } = useTransactionStore();
-  const [searchTerm, setSearchTerm] = useState('');
+  const list = useInvoicePages();
+  const filteredSales = list.rows;
 
   const download = async (invoice: Transaction) => {
     if (!business) return;
@@ -41,21 +41,18 @@ export default function SalesPage() {
     }
   };
 
-  const salesInvoices = transactions.filter(t => t.type === 'sale_invoice');
-  const posted = salesInvoices.filter(isPostedTransaction);
   const salesMonth = returnCalendarDay().slice(0, 7);
-  const salesMtd = transactions.reduce((total, row) => {
-    if (!row.date.startsWith(salesMonth) || !isPostedTransaction(row)) return total;
-    if (row.type === 'sale_invoice') return total + row.grandTotal;
-    if (row.type === 'sales_credit_note') return total - row.grandTotal;
-    return total;
-  }, 0);
-
-  const filteredSales = salesInvoices.filter(t =>
-    t.partyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    t.number.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
+  const totals = useMemo(() => {
+    let sales = 0, received = 0, due = 0;
+    for (const row of list.full ?? []) {
+      if (row.type !== 'sale_invoice' && row.type !== 'sales_credit_note') continue;
+      if (row.type === 'sale_invoice') received += row.amountPaid ?? 0;
+      if (!isPostedTransaction(row)) continue;
+      if (row.type === 'sale_invoice') due += invoiceBalanceDue(row) ?? 0;
+      if (row.date?.startsWith(salesMonth)) sales += row.type === 'sale_invoice' ? row.grandTotal : -row.grandTotal;
+    }
+    return { sales, received, due };
+  }, [list.full, salesMonth]);
   return (
     <div className="space-y-6 max-w-[1400px] mx-auto pb-12 w-full pt-4">
       {/* Header */}
@@ -78,7 +75,7 @@ export default function SalesPage() {
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {list.full ? (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-[#0A0A0A] border border-white/[0.04] rounded-2xl p-6 relative overflow-hidden flex items-center gap-5 hover:bg-white/[0.02] transition-colors shadow-sm">
           <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-500 flex flex-shrink-0 items-center justify-center">
@@ -87,7 +84,7 @@ export default function SalesPage() {
           <div>
             <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Total Sales (MTD)</p>
             <p className="text-2xl font-semibold text-white mt-1 flex items-center">
-              <span>₹</span><NumberFlow value={salesMtd} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={totals.sales} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
         </div>
@@ -99,7 +96,7 @@ export default function SalesPage() {
           <div>
             <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Total Received</p>
             <p className="text-2xl font-semibold text-white mt-1 flex items-center">
-              <span>₹</span><NumberFlow value={salesInvoices.reduce((sum, t) => sum + t.amountPaid, 0)} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={totals.received} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
         </div>
@@ -111,13 +108,17 @@ export default function SalesPage() {
           <div>
             <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase">Total Pending</p>
             <p className="text-2xl font-semibold text-white mt-1 flex items-center">
-              <span>₹</span><NumberFlow value={posted.reduce((sum, t) => sum + (invoiceBalanceDue(t) ?? 0), 0)} format={{ maximumFractionDigits: 2 }} />
+              <span>₹</span><NumberFlow value={totals.due} format={{ maximumFractionDigits: 2 }} />
             </p>
           </div>
         </div>
       </div>
 
-      {/* Main Table Container */}
+      ) : (
+        <button type="button" className="text-sm text-emerald-400 underline" onClick={list.expand}>
+          Load sales totals across all invoices
+        </button>
+      )}
       <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
         {/* Search Header */}
         <div className="p-5 border-b border-white/[0.04] flex items-center gap-4">
@@ -126,20 +127,22 @@ export default function SalesPage() {
             <input
               type="text"
               placeholder="Search by Invoice # or Customer Name..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              value={list.search}
+              onChange={(e) => list.changeSearch(e.target.value)}
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
             />
           </div>
         </div>
 
         {/* Content */}
-        {isLoading ? (
-          <div className="p-8 text-center text-zinc-500 font-medium">Loading sales...</div>
+        {list.failed ? (
+          <p role="alert" className="p-6">Could not load invoices. <button className="underline" onClick={list.retry}>Retry</button></p>
+        ) : list.loading ? (
+          <div className="p-8 text-center text-zinc-500 font-medium">Loading sales…</div>
         ) : filteredSales.length === 0 ? (
           <div className="p-16 text-center text-zinc-500">
             <p className="font-medium mb-3">No invoices found.</p>
-            {canEditSales && <Link href="/sales/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
+            {!list.search && canEditSales && <Link href="/sales/new" className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
               Create your first invoice
             </Link>}
           </div>
@@ -204,6 +207,13 @@ export default function SalesPage() {
               </tbody>
             </table>
           </div>
+        )}
+        {!list.loading && !list.failed && (list.page > 0 || list.more) && (
+          <nav aria-label="Invoice pages" className="flex justify-end items-center gap-5 p-4 text-sm">
+            <button type="button" disabled={!list.page} className="disabled:opacity-40" onClick={() => list.move(false)}>Previous</button>
+            <span aria-live="polite">Page {list.page + 1}</span>
+            <button type="button" disabled={!list.more} className="disabled:opacity-40" onClick={() => list.move(true)}>Next</button>
+          </nav>
         )}
       </div>
     </div>

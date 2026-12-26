@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -41,6 +41,10 @@ export function GlobalSearchModal({ onClose }: { onClose: () => void }) {
   const transactionDataReady = transactionsReady && access?.businessId === businessId;
   const masterReady = dataReady && masterBusinessId === businessId;
   const needsTransactions = sales || purchases;
+  useEffect(() => {
+    const store = useTransactionStore.getState();
+    if (needsTransactions && !store.transactionsReady) void store.fetchTransactions();
+  }, [needsTransactions]);
   const needsMaster = partyAccess || inventory;
   const loading = needsTransactions && loadingTransactions || needsMaster && loadingMaster;
   const failed = needsTransactions && !transactionDataReady && !loadingTransactions ||

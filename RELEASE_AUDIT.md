@@ -4,6 +4,12 @@
 
 The inventory covers 364 tracked files at revision 4a98c3c, including 69 page entry points, 25 API handlers and seven stores. Review focused on data flow, tenant permissions, posting, deployment and test coverage. Automated journeys cover a subset of UI states. No customer records were used for benchmarks.
 
+## Phase 2A · Sales and invoices
+
+Direct visits to Sales request 50 dated invoices and one lookahead document. Deploy the transactions index on type and descending date before publishing the client. Invoice detail, editing, GST and payment routes can read just the original invoice and its linked credit notes. Existing workspaces with a complete ledger in memory reuse it.
+
+Search by partial invoice number or customer and the totals button still load all invoices and sales credits when the ledger is cold. Dashboard, global search and assistant flows can still load the full permitted ledger. These are separate scaling limits. Next steps are reconciled summary records, indexed search and workload tests using synthetic workspaces. No capacity claim follows from pagination tests.
+
 ## Hosted verification
 
 - The original text model timed out. Two replacement NVIDIA models passed structured-response checks. The new primary can fall back once to the second model within the original timeout. Live chat, transaction extraction, financial insights, tax assistant and CSV document scanning all returned 200 with nonempty results. These checks do not establish accounting or tax accuracy.

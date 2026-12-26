@@ -45,6 +45,9 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
   const [barcodeError, setBarcodeError] = useState('');
   const submitting = useRef(false);
   const requestId = useRef<string | null>(null);
+  useEffect(() => {
+    if (editId) void useTransactionStore.getState().loadInvoice(editId);
+  }, [editId]);
   const invoiceToEdit = transactions.find(t => t.id === editId && t.type === 'sale_invoice');
 
   const customers = parties.filter(p => p.type === 'customer');

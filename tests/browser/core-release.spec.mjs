@@ -766,6 +766,26 @@ test('owner and billing staff complete the core business journey', async ({ page
         await expect(owner.locator('tbody')).toContainText('Page fixture 37');
         await search.clear();
         await expect(pages.getByRole('button', { name: 'Previous' })).toBeDisabled();
+        const ledger = db.collection('businesses').doc(id).collection('transactions');
+        const seed = db.batch();
+        for (let i = 0; i < 51; i++) {
+          seed.set(ledger.doc('paging-' + String(i).padStart(2, '0')), {
+            type: 'sale_invoice', status: 'unpaid', date: '2099-12-01', partyName: 'Cursor fixture',
+            number: 'PAGE-' + i, amountPaid: 0, grandTotal: 10, items: [],
+          });
+        }
+        await seed.commit();
+        await owner.goto('/sales');
+        const nav = owner.getByRole('navigation', { name: 'Invoice pages' });
+        await expect(owner.locator('tbody tr')).toHaveCount(50);
+        await nav.getByRole('button', { name: 'Next' }).click();
+        await expect(row(owner, 'PAGE-0')).toBeVisible();
+        await nav.getByRole('button', { name: 'Previous' }).click();
+        await expect(row(owner, 'PAGE-50')).toBeVisible();
+        await owner.getByPlaceholder('Search by Invoice # or Customer Name...').fill('page-0');
+        await expect(row(owner, 'PAGE-0')).toBeVisible();
+        await expect(owner.locator('tbody tr')).toHaveCount(1);
+        await expect(owner.getByText('Total Received', { exact: true })).toBeVisible();
       } finally {
         await deleteApp(app);
       }

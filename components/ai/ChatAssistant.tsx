@@ -48,7 +48,7 @@ Tap any suggestion below or ask a question!`
   // App Data for Context
   const items = useMasterDataStore((state) => state.items);
   const { parties } = usePartyBalances(isOpen);
-  const { transactions } = useTransactionStore();
+  const { transactions, transactionsReady, access, fetchTransactions } = useTransactionStore();
   const { profile, user, businessId } = useAuth();
 
   // Auto-scroll on new messages
@@ -66,6 +66,11 @@ Tap any suggestion below or ask a question!`
 
   const executeSend = async (userMessage: string) => {
     if (!userMessage.trim() || isLoading) return;
+    if (access?.scope && !transactionsReady) {
+      setMessages(prev => [...prev, { role: 'model', parts: [{ text: 'Loading your ledger. Please retry your question shortly.' }] }]);
+      if (!useTransactionStore.getState().isLoading) void fetchTransactions();
+      return;
+    }
 
     setInput('');
 
@@ -164,7 +169,10 @@ Try asking:
     <>
       {/* Floating Action Button */}
       <button
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          if (!isOpen && access?.scope && !transactionsReady) void fetchTransactions();
+          setIsOpen(!isOpen);
+        }}
         className={`fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-[9999] p-3.5 sm:p-4 rounded-full shadow-lg transition-all duration-300 ${
           isOpen
             ? 'bg-zinc-900 text-white rotate-90 scale-0 opacity-0'

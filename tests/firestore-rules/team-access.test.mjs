@@ -1,6 +1,7 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { invoicePage } from '../../lib/sales/invoicePage.ts';
 import fs from 'node:fs';
 import { PROJECT_ID, seedFirestore } from '../fixtures/firestore.mjs';
 import {
@@ -46,6 +47,31 @@ const getViewerDb = () => testEnv.authenticatedContext('viewer_user', { email: '
 const getStorekeeperDb = () => testEnv.authenticatedContext('storekeeper_user', { email: 'store@sample.test' }).firestore();
 const getRevokedDb = () => testEnv.authenticatedContext('revoked_user', { email: 'revoked@sample.test' }).firestore();
 const getUnauthDb = () => testEnv.unauthenticatedContext().firestore();
+
+test('Invoice pages preserve same-day rows and enforce sales access', async () => {
+  const path = 'businesses/biz_main/transactions';
+  const ids = Array.from({ length: 101 }, (_, i) => 'inv-' + String(i).padStart(3, '0'));
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const batch = db.batch();
+    batch.delete(db.doc(path + '/sale_fixture'));
+    for (const id of ids) batch.set(db.doc(path + '/' + id), { type: 'sale_invoice', date: '2099-01-01' });
+    batch.set(db.doc(path + '/credit'), { type: 'sales_credit_note', returnOfId: ids[0], date: '2099-01-02' });
+    await batch.commit();
+  });
+  const sales = testEnv.authenticatedContext('sales_user').firestore();
+  const first = await invoicePage(sales, 'biz_main');
+  const second = await invoicePage(sales, 'biz_main', first.next);
+  const last = await invoicePage(sales, 'biz_main', second.next);
+  assert.deepEqual([first, second, last].map(page => page.rows.length), [50, 50, 1]);
+  assert.deepEqual([first, second, last].flatMap(page => page.rows.map(row => row.id)), ids.reverse());
+  assert.equal(last.next, undefined);
+  const notes = await sales.collection(path).where('type', '==', 'sales_credit_note').where('returnOfId', '==', 'inv-000').get();
+  assert.equal(notes.size, 1);
+  await assertFails(invoicePage(getStorekeeperDb(), 'biz_main'));
+  await assertFails(invoicePage(getRevokedDb(), 'biz_main'));
+  await assertFails(invoicePage(sales, 'biz_other'));
+});
 
 test('Synthetic business and clinic fixtures load with isolated access', async () => {
   const owner = getOwnerDb();

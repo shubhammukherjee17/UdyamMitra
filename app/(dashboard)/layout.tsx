@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useMemo } from 'react';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
@@ -71,6 +72,17 @@ export default function AppLayout({
 }
 
 function WorkspaceContent({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  useLayoutEffect(() => {
+    const store = useTransactionStore.getState();
+    if (!store.access?.scope || store.transactionsReady || path === '/sales' || path === '/sales/new') return;
+    const invoice = /^\/sales\/([^/]+)(?:\/gst|\/payment\/new)?$/.exec(path);
+    if (invoice && !['quotations', 'recurring'].includes(invoice[1])) {
+      void store.loadInvoice(invoice[1]);
+    } else {
+      void store.fetchTransactions();
+    }
+  }, [path]);
   const { user, businessId, checkPermission } = useAuth();
   return (
     <>
