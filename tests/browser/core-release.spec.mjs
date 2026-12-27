@@ -183,6 +183,16 @@ test('owner and billing staff complete the core business journey', async ({ page
 
     await test.step('Owner downloads and checks the Day Book CSV', async () => {
       await owner.goto('/reports');
+      const health = owner.getByRole('region', { name: 'Financial health' });
+      await health.getByRole('button', { name: 'Run check' }).click();
+      await expect(health.getByText('No discrepancies found')).toBeVisible();
+      await health.getByRole('button', { name: 'Enable daily checks' }).click();
+      await expect(health.getByText('Daily checks on')).toBeVisible();
+      await owner.reload();
+      await expect(health.getByText('No discrepancies found')).toBeVisible();
+      await health.getByRole('button', { name: /Financial health/ }).click();
+      await health.getByRole('button', { name: 'Disable daily checks' }).click();
+      await expect(health.getByText('Daily checks off')).toBeVisible();
       await owner.getByRole('button', { name: 'Day Book', exact: true }).click();
       await expect(row(owner, invoiceNumber)).toBeVisible();
       await owner.getByRole('button', { name: 'Export Options' }).click();

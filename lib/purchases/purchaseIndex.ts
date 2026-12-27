@@ -8,6 +8,7 @@ import type { Transaction } from '@/types';
 const shards = 8;
 const batchSize = 50;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+export const supplierKey = (id: string, name: string) => hash(id && id !== 'walk-in' ? 'id:' + id : 'name:' + normalizeSearch(name || 'Walk-in Vendor'));
 export const purchaseIndexRef = (business: DocumentReference, id: string) => business.collection('_purchaseIndex').doc(id);
 export type PurchaseAmounts = {
   month: string; net: number; tax: number; due: number; supplier: string;
@@ -40,7 +41,7 @@ export function writePurchases(tx: Tx, business: DocumentReference,
     const name = String(row.partyName || 'Walk-in Vendor');
     const customer = normalizeSearch(name);
     const number = normalizeSearch(String(row.number ?? ''));
-    const supplier = hash(row.partyId && row.partyId !== 'walk-in' ? 'id:' + row.partyId : 'name:' + customer);
+    const supplier = supplierKey(row.partyId, name);
     const shard = parseInt(hash(row.id).slice(0, 2), 16) % shards;
     add('all-' + shard, 'due', due - (previous?.due ?? 0));
     add('all-' + shard, 'tax', tax - (previous?.tax ?? 0));

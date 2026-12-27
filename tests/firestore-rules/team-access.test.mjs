@@ -48,6 +48,15 @@ const getStorekeeperDb = () => testEnv.authenticatedContext('storekeeper_user', 
 const getRevokedDb = () => testEnv.authenticatedContext('revoked_user', { email: 'revoked@sample.test' }).firestore();
 const getUnauthDb = () => testEnv.unauthenticatedContext().firestore();
 
+test('Only the server can read or change financial health snapshots and schedules', async () => {
+  for (const db of [getOwnerDb(), getManagerDb(), getUnauthDb()]) {
+    for (const path of ['businesses/biz_main/_health/latest', '_financialHealthQueue/biz_main']) {
+      await assertFails(db.doc(path).get());
+      await assertFails(db.doc(path).set({ owner: 'owner_user', due: 0 }));
+    }
+  }
+});
+
 test('Financial summaries and search terms are server-managed even for owners', async () => {
   for (const key of ['_salesIndex/invoice', '_salesTotals/all-0', '_salesTotals/progress',
     '_purchaseIndex/bill', '_supplierDues/vendor', '_purchaseTotals/progress', '_purchaseTotals/all-0', '_documentNumbers/key']) {

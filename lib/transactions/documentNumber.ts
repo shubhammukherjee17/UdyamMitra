@@ -5,7 +5,7 @@ import { SaleError } from '@/lib/sales/server';
 
 type Numbered = { number: string; date: string; partyId: string; partyName?: string };
 
-function identity(row: Numbered, purchase: boolean) {
+export function numberIdentity(row: Numbered, purchase: boolean) {
   const year = Number(row.date.slice(0, 4)) - (row.date.slice(5, 7) < '04' ? 1 : 0);
   const vendor = row.partyId === 'walk-in'
     ? ['walk-in', normalizeSearch(row.partyName || 'Walk-in Vendor')] : ['party', row.partyId];
@@ -18,10 +18,10 @@ function identity(row: Numbered, purchase: boolean) {
 // writers conflict even if both initially observed an empty query.
 export async function reserveNumber(tx: Transaction, business: DocumentReference, id: string,
   row: Numbered, purchase: boolean, prior?: Numbered) {
-  const { year, number, key } = identity(row, purchase);
+  const { year, number, key } = numberIdentity(row, purchase);
   const locks = business.collection('_documentNumbers');
   const target = locks.doc(key);
-  const previousKey = prior?.number && prior.date ? identity(prior, purchase).key : key;
+  const previousKey = prior?.number && prior.date ? numberIdentity(prior, purchase).key : key;
   const marker = business.collection(purchase ? '_purchaseTotals' : '_salesTotals').doc('progress');
   const [lock, progress, previous] = await tx.getAll(target, marker,
     ...(previousKey !== key ? [locks.doc(previousKey)] : []));
@@ -49,7 +49,7 @@ export async function reserveNumber(tx: Transaction, business: DocumentReference
     for (const doc of docs) {
       const data = doc.data();
       if (data?.type !== type || data.status === 'draft' || !data.number || !data.date) continue;
-      if (identity(data as Numbered, purchase).key === key) throw conflict();
+      if (numberIdentity(data as Numbered, purchase).key === key) throw conflict();
     }
     tx.create(target, { id });
   }

@@ -20,6 +20,7 @@ import { useNotificationStore } from '@/store/useNotificationStore';
 import { buildFinancialReports, type ReportFilters } from '@/lib/reports/financial';
 import { createReportDataset, reportCellText, reportExportRows, type ReportTab } from '@/lib/reports/datasets';
 import { ReportTable } from '@/components/reports/ReportTable';
+import { FinancialHealth } from '@/components/reports/FinancialHealth';
 import { Gstr1Review } from '@/components/reports/Gstr1Review';
 import { downloadPDF, downloadCSV, downloadXLSX, downloadJSON } from '@/utils/export';
 import { sendWhatsAppReminder } from '@/utils/whatsapp';
@@ -242,6 +243,7 @@ export default function ReportsPage() {
           </div>
         </div>
       </header>
+      {isOwner && businessId && <FinancialHealth key={businessId} businessId={businessId} />}
 
       <div className="flex flex-col items-start gap-6 lg:flex-row">
         <nav aria-label="Reports" className="w-full shrink-0 space-y-4 rounded-2xl border border-white/5 bg-[#0A0A0A] p-3 lg:w-56 print:hidden">

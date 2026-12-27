@@ -1,5 +1,16 @@
 # UdyamMitra release audit
 
+## Phase 1C · Financial health · 27 December 2026
+
+Owners can open **Reports → Financial health → Run check**. Expand Financial health to enable or disable daily checks. Scheduling is opt-in because each scan reads the business's transaction, party, movement, item and financial summary history. Findings appear in Reports. There are no external notifications or automatic repairs.
+
+- One read-only Firestore transaction scans selected fields in 250-document pages. In-memory maps join receipts, notes and stock movements by document ID. Calculations use paise and millionths of an inventory unit. Time and working memory grow with the size of a business's records.
+- Compare sales and purchase lines, discounts, tax, duplicate numbers, payment direction, party links, return totals, opening stock plus changes, warehouse allocations and invoice-linked quantities. Reconstruct party balances from openings and activity. Unallocated stock is valid. Walk-ins are excluded from named party totals.
+- Compare net monthly activity, all-time outstanding amounts, collections, purchase tax and supplier dues only when the relevant index is ready. An incomplete index or missing historical evidence is shown as partial coverage. Older paid entries without receipts can contribute to balances. The checks cover the trading ledger and stock. They do not certify bank statements, clinic accounts or tax filings.
+- The owner API rechecks the workspace on publication. Only the latest completed snapshot is retained, including the count by category and up to 100 examples. A timeout or failed run leaves the previous report intact. A lease expires after 65 seconds. The owner can rerun after reviewing the problem.
+- Vercel invokes the protected queue daily at 23:00 UTC. It selects due work by timestamp, checks the enabling owner, and starts up to four scans at a time. New batches start within the first eight seconds. A scan has a 45-second soft deadline. Excess work waits for the next invocation. Reports flags overdue results after 48 hours. Track queue depth and execution times before increasing participation. Large tenants and sustained backlogs will need resumable worker jobs.
+- Run `npm run test:load:health` on Node 24 with Java available. It checks a clean fixture with 10,000 sales, 10,000 bills and 10,000 receipts, then changes a single payment and requires exactly one matching finding. API tests cover ownership, interrupted scans, scheduling, page boundaries and inconsistent records. Browser tests exercise the owner controls across reloads.
+
 ## Phase 1B · Transaction integrity · 27 December 2026
 
 - Sales invoices reserve a business-wide number for the April–March year. Purchase bills reserve one per supplier ID or normalized walk-in supplier name for that year. Comparisons trim the ends, normalize Unicode to NFC and ignore case. Drafts do not reserve numbers. Cancelled documents retain theirs. Correcting a number releases only a reservation held by that document.

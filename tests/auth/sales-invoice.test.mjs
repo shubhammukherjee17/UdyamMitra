@@ -23,6 +23,8 @@ const { POST: POST_PURCHASE } = await import('../../app/api/purchases/bill/route
 const { POST: purchaseOverview } = await import('../../app/api/purchases/overview/route.ts');
 const { POST: supplierPayment } = await import('../../app/api/purchases/payment/route.ts');
 const { POST: purchaseDraft } = await import('../../app/api/purchases/draft/route.ts');
+const { POST: checkHealth } = await import('../../app/api/health/route.ts');
+const { GET: scheduledHealth } = await import('../../app/api/health/cron/route.ts');
 const { readPurchaseTotals } = await import('../../lib/purchases/purchaseIndex.ts');
 const { purchaseCashPayments, salesCashReceipts } = await import('../../lib/sales/payment.ts');
 const { buildPartyLedger, isPostedTransaction } = await import('../../lib/parties/ledger.ts');
@@ -591,6 +593,99 @@ function verifyReturnReports(rows, partyId) {
   const prior = buildFinancialReports(reportInput, { ...filters, end: '2026-12-01' }, '2026-12-01', partyId);
   return { asOf, prior, dayBook: createReportDataset('day_book', asOf, filters, filters.end, available, {}).rows };
 }
+
+const health = (action, actor = 'owner') => requestPurchase(checkHealth, { action }, actor);
+
+test('health checks are owner-only, reconcile actual postings and detect drift without modifying them', async () => {
+  for (const actor of [null, 'viewer', 'buyer', 'billing', 'outsider', 'revoked']) {
+    assert.equal((await health('run', actor)).status, actor ? 403 : 401);
+  }
+  assert.equal((await health('invalid')).status, 400);
+  await item.update({ openingStock: 10 });
+  const sale = input({ amountPaid: 10 });
+  assert.equal((await post(sale)).status, 200);
+  assert.equal((await postPayment(sale.requestId, 1)).status, 200);
+  assert.equal((await sendReturn(returnPayload('sales', sale.requestId, 1), 'billing')).status, 200);
+  assert.equal((await postPurchase(purchase({ amountPaid: 20 }))).status, 200);
+  for (const overviewRoute of [overview, purchaseOverview]) {
+    assert.equal((await requestPurchase(overviewRoute, {}, 'owner')).status, 200);
+  }
+  const result = await health('run');
+  assert.equal(result.status, 200, await result.clone().text());
+  const { report } = await result.json();
+  assert.equal(report.salesReady && report.purchasesReady, true);
+  assert.deepEqual(report.issues, []);
+  assert.equal(report.transactions, 6);
+  assert.equal(report.receivable, report.sales - 1100);
+  assert.equal(report.payable, report.purchases - 2000);
+  await transactions.doc(sale.requestId).update({ amountPaid: 9, returnedTotal: 0, grandTotal: 500 });
+  await item.update({ currentStock: 1 });
+  await business.collection('_supplierDues').doc('extra').set({ due: 99 });
+  await transactions.doc('orphan').set({ type: 'payment_in', number: 'ORPHAN', grandTotal: 5,
+    date: '2026-12-01', linkedInvoiceId: 'missing', partyId: 'unknown', status: 'paid' });
+  const bad = (await (await health('run')).json()).report;
+  for (const area of ['Inventory','Parties','Payments','Returns','Sales','Reports']) assert.ok(bad.counts[area], area);
+  assert.deepEqual((await (await health('status')).json()).report, bad);
+  assert.equal((await item.get()).get('currentStock'), 1);
+  assert.equal((await transactions.doc(sale.requestId).get()).get('grandTotal'), 500);
+});
+
+test('health monitor paginates, limits examples, protects leases and runs enabled jobs once', async () => {
+  const old = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = randomUUID();
+  const cron = token => scheduledHealth(new Request('http://localhost/api/health/cron', {
+    headers: { Authorization: 'Bearer ' + token },
+  }));
+  try {
+    assert.equal((await cron('invalid')).status, 401);
+    assert.equal((await health('enable', 'viewer')).status, 403);
+    assert.equal((await (await health('enable')).json()).enabled, true);
+    const batch = db.batch();
+    for (let i = 0; i < 252; i++) batch.create(transactions.doc('old-' + i), {
+      type: 'sale_invoice', partyId: 'sample', number: 'Dup', date: '2026-12-01', grandTotal: 1, status: 'paid', items: [],
+    });
+    await batch.commit();
+    assert.equal((await (await cron(process.env.CRON_SECRET)).json()).completed, 1);
+    assert.equal((await (await cron(process.env.CRON_SECRET)).json()).completed, 0);
+    const { report } = await (await health('status')).json();
+    assert.equal(report.transactions, 252);
+    assert.equal(report.total, 251);
+    assert.equal(report.issues.length, 100);
+    assert.equal(report.receivable, 0);
+    assert.equal(report.salesReady, false);
+    assert.equal((await (await health('disable')).json()).enabled, false);
+    await business.collection('_health').doc('latest').update({ lease: 'busy', until: Date.now() + 60000 });
+    assert.equal((await health('run')).status, 409);
+    await business.collection('_health').doc('latest').update({ until: 0 });
+    assert.equal((await (await health('status')).json()).failed, true);
+  } finally {
+    if (old === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = old;
+  }
+});
+
+test('health queue continues past a busy workspace and preserves the last snapshot on failure', async () => {
+  const { runHealthQueue } = await import('../../lib/health/monitor.ts');
+  const { report } = await (await health('run')).json();
+  const batch = db.batch();
+  const queue = db.collection('_financialHealthQueue');
+  for (let i = 0; i < 5; i++) {
+    const workspace = db.collection('businesses').doc();
+    batch.create(workspace, { ownerId: uids.owner });
+    if (i === 0) batch.create(workspace.collection('_health').doc('latest'), { until: Date.now() + 60000, lease: 'test' });
+    batch.create(queue.doc(workspace.id), { owner: uids.owner, due: i });
+  }
+  batch.create(queue.doc(business.id), { owner: uids.owner, due: 5 });
+  // Two individually valid amounts overflow the safe integer range together.
+  for (const id of ['a','b']) batch.create(transactions.doc(id), {
+    type: 'sale_invoice', number: id, partyId: 'sample', date: '2026-12-01', grandTotal: 50000000000000, status: 'unpaid',
+  });
+  await batch.commit();
+  assert.deepEqual(await runHealthQueue(db), { completed: 4, skipped: 1, failed: 1 });
+  const state = await (await health('status')).json();
+  assert.equal(state.failed, true);
+  assert.deepEqual(state.report, report);
+});
 
 test('partial and full sales returns restore posted godown stock and reverse original money without rounding drift', async () => {
   await item.update({ purchasePrice: 0.008 });
