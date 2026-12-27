@@ -1,4 +1,5 @@
 import { runPosting } from '@/lib/transactions/runPosting';
+import { logChange, requireOpen, version } from '@/lib/finance/history';
 import { createHash } from 'node:crypto';
 import { reserveNumber } from '@/lib/transactions/documentNumber';
 import { writeBusinessAudit } from '@/lib/approvals/audit';
@@ -16,7 +17,7 @@ type SaleInvoice = Omit<Transaction, 'id'> & { stockPosting?: Record<string, All
 
 export async function saveInvoice(
   db: Firestore, uid: string, request: SaleRequest | QuotationConversion,
-  recurrence?: { tx: FirestoreTransaction; scheduleId: string },
+  recurrence?: { tx: FirestoreTransaction; scheduleId?: string; correction?: { source: string; reason: string } },
 ): Promise<{ invoice: Transaction; payment?: Transaction; quotation?: Transaction }> {
   const business = db.collection('businesses').doc(request.businessId);
   const invoices = business.collection('transactions');
@@ -101,6 +102,7 @@ export async function saveInvoice(
       throw new SaleError(409, 'This invoice request was already used.');
     }
 
+    await requireOpen(tx, business, input.date, ...(previous ? [previous.date] : []));
     const party = input.partyId === 'walk-in' ? null
       : (await tx.get(business.collection('parties').doc(input.partyId))).data() as Party | undefined;
     if (input.partyId !== 'walk-in' && party?.type !== 'customer') throw new SaleError(400, 'Choose an existing customer.');
@@ -188,11 +190,15 @@ export async function saveInvoice(
       items: invoiceItems, subTotal, discountTotal, taxAmountTotal, grandTotal, ...payment,
       lastModifiedAt: date, saleRevision: (previous?.saleRevision ?? 0) + 1,
       ...(quotation ? { sourceQuotationId: quotation.id } : {}),
-      ...(recurrence ? { recurringScheduleId: recurrence.scheduleId, recurringPeriod: input.date } : {}),
+      ...(recurrence?.scheduleId ? { recurringScheduleId: recurrence.scheduleId, recurringPeriod: input.date } : {}),
       ...(!previous || previous.stockPosting ? { stockPosting: Object.fromEntries(allocations) } : {}),
     };
     if (!input.dueDate) delete invoice.dueDate;
     tx.set(invoiceRef, invoice);
+    logChange(tx, business, { actor: uid, reference: invoiceRef.id, label: invoice.number,
+      action: recurrence?.correction ? 'Restored sale' : previous ? 'Edited sale' : 'Posted sale',
+      before: previous ? version(previous, true) : null, after: version(invoice, true),
+      ...(previous && !invoice.amountPaid ? { recovery: 'restore edit' as const } : {}), ...recurrence?.correction });
     writeBusinessAudit(tx, business, { actor: uid, action: previous ? 'Update sales invoice' : 'Post sales invoice',
       reference: invoiceRef.id, outcome: 'accepted', detail: invoice.number });
     writeSalesIndex(tx, business, [{ row: { ...invoice, id: invoiceRef.id }, previous: index.data() as Amounts | undefined }]);

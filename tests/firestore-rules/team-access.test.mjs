@@ -57,6 +57,21 @@ test('Only the server can read or change financial health snapshots and schedule
   }
 });
 
+test('Financial history and closed periods cannot be bypassed from a client', async () => {
+  const db = getOwnerDb();
+  const policy = 'businesses/biz_main/_businessPolicies/period';
+  const receipt = db.doc('businesses/biz_main/transactions/manual');
+  for (const path of [policy, 'businesses/biz_main/_financialHistory/event', 'businesses/biz_main/_financialActions/action']) {
+    await assertFails(db.doc(path).set({ through: null }));
+    await assertFails(db.doc(path).get());
+  }
+  await assertSucceeds(receipt.set({ type: 'payment_in', grandTotal: 1 }));
+  await testEnv.withSecurityRulesDisabled(async context => context.firestore().doc(policy).set({ through: '2026-01-01' }));
+  await assertFails(receipt.update({ grandTotal: 10 }));
+  await assertFails(receipt.delete());
+  await assertFails(db.doc('businesses/biz_main/transactions/second').set({ type: 'payment_out' }));
+});
+
 test('Financial summaries and search terms are server-managed even for owners', async () => {
   for (const key of ['_salesIndex/invoice', '_salesTotals/all-0', '_salesTotals/progress',
     '_purchaseIndex/bill', '_supplierDues/vendor', '_purchaseTotals/progress', '_purchaseTotals/all-0', '_documentNumbers/key']) {

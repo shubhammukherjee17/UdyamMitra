@@ -1,4 +1,5 @@
 import { runPosting } from '@/lib/transactions/runPosting';
+import { collectionDay, logChange, requireOpen, version } from '@/lib/finance/history';
 import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
 import { requireDirectPosting, writeBusinessAudit } from '@/lib/approvals/audit';
 import { isPostedTransaction } from '@/lib/parties/ledger';
@@ -32,6 +33,7 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
       }
       return { invoice: { ...saved, id: invoiceRef.id }, payment: { ...previous, id: paymentRef.id } };
     }
+    await requireOpen(tx, business, collectionDay(date));
     const revision = (purchase ? saved.purchaseRevision : saved.saleRevision) ?? 0;
     if (input.revision !== undefined && input.revision !== revision) {
       throw new SaleError(409, 'The balance changed. Reload and verify payments before trying again.');
@@ -61,6 +63,9 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
     if (purchase) writePurchases(tx, business, [{ row: { ...saved, ...updates, id: invoiceRef.id }, previous: index.data() as PurchaseAmounts | undefined }]);
     else writeSalesIndex(tx, business, [{ row: { ...saved, ...updates, id: invoiceRef.id }, previous: index.data() as Amounts | undefined }]);
     tx.create(paymentRef, payment);
+    logChange(tx, business, { actor: uid, action: purchase ? 'Supplier payment' : 'Customer payment',
+      reference: invoiceRef.id, related: paymentRef.id, label: saved.number || invoiceRef.id,
+      before: version(saved), after: version({ ...saved, ...updates }), recovery: 'reverse payment' });
     writeBusinessAudit(tx, business, { actor: uid, action: purchase ? 'Record supplier payment' : 'Record customer payment',
       reference: invoiceRef.id, outcome: 'accepted', detail: paymentRef.id });
     return { invoice: { ...saved, ...updates, id: invoiceRef.id }, payment: { ...payment, id: paymentRef.id } };

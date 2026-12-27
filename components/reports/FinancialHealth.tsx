@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, ChevronDown } from 'lucide-react';
 import { auth } from '@/lib/firebase/config';
+import { financialRequest } from '@/lib/finance/client';
 import type { HealthReport } from '@/lib/health/reconcile';
 import type { HealthAction } from '@/lib/health/monitor';
 
-type Status = { enabled: boolean; running: boolean; failed: boolean; report: (HealthReport & { asOf: string }) | null };
+type Status = { enabled: boolean; running: boolean; failed: boolean; reviews?: Record<number, { id: string; resolved: boolean; reason: string }>; report: (HealthReport & { asOf: string }) | null };
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const button = 'rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50';
 
@@ -16,8 +17,11 @@ export function FinancialHealth({ businessId }: { businessId: string }) {
   const [busy, setBusy] = useState<HealthAction>();
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
+  const [review, setReview] = useState<number>();
+  const [note, setNote] = useState('');
   const request = useCallback(async (action: HealthAction, signal?: AbortSignal) => {
     setBusy(action);
+    setReview(undefined);
     setError('');
     try {
       const user = auth.currentUser;
@@ -43,6 +47,19 @@ export function FinancialHealth({ businessId }: { businessId: string }) {
   }, [request]);
 
   const report = status?.report;
+  async function resolve(index: number) {
+    setBusy('status');
+    const prior = status?.reviews?.[index];
+    try {
+      await financialRequest(businessId, { action: 'review', asOf: report?.asOf, index, reason: note,
+        requestId: crypto.randomUUID(), previous: prior?.id ?? null, resolved: !prior?.resolved });
+      setReview(undefined);
+      await request('status');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Refresh the latest report.');
+      setBusy(undefined);
+    }
+  }
   const partial = report && (!report.salesReady || !report.purchasesReady || report.unverified > 0);
   const stale = report && status?.enabled && Date.now() - Date.parse(report.asOf) > 48 * 3600000;
   const state = busy === 'run' || status?.running ? 'Checking records…' : status?.failed ? 'Last check failed'
@@ -87,6 +104,15 @@ export function FinancialHealth({ businessId }: { businessId: string }) {
             <li className="flex flex-wrap items-baseline justify-between gap-2 py-3" key={index}>
               <span className="min-w-0 break-words"><b className="text-white">{issue.area} · {issue.reference}</b> — {issue.detail}</span>
               <Link className="text-emerald-400 underline" href={issue.href}>Review</Link>
+              {status?.reviews?.[index] && <p className="w-full break-words text-xs">{status.reviews[index].resolved ? 'Resolved' : 'Reopened'} · {status.reviews[index].reason}</p>}
+              <button className={button} disabled={!!busy} onClick={() => { setReview(review === index ? undefined : index); setNote(''); }}>
+                {status?.reviews?.[index]?.resolved ? 'Reopen finding' : 'Mark resolved'}
+              </button>
+              {review === index && <div className="w-full space-y-2">
+                <p>Notes stay in Financial history. A new check verifies the records again.</p>
+                <input aria-label="Review note" className="w-full rounded border border-white/15 bg-black/30 p-2" value={note} maxLength={500} onChange={e => setNote(e.target.value)} />
+                <button className={button} disabled={!!busy || note.trim().length < 4} onClick={() => resolve(index)}>Save review</button>
+              </div>}
             </li>)}</ul>
         </>}
       </>}

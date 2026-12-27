@@ -9,6 +9,7 @@ import { OWNER_PERMISSIONS } from '@/types/team';
 
 // Access grants, support tickets and delivery credentials are tied to the source workspace.
 const collections = [
+  '_financialHistory', '_financialActions',
   'transactions', 'sales', 'purchases', 'parties', 'items', 'godowns', 'expenses', 'expenseCategories', 'bank_accounts',
   'stock_transfers', 'stock_adjustments', 'stock_operations', 'contact_import_keys', 'item_import_keys', 'item_barcodes', '_bankMatches',
   '_saleRequests', '_purchaseRequests', '_expenseRequests', '_returnRequests', 'recurring_schedules', 'business_approvals',

@@ -75,7 +75,7 @@ function WorkspaceContent({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   useLayoutEffect(() => {
     const store = useTransactionStore.getState();
-    if (!store.access?.scope || store.transactionsReady || path === '/sales' || path === '/sales/new') return;
+    if (!store.access?.scope || store.transactionsReady || path === '/sales' || path === '/sales/new' || path === '/reports/history') return;
     if (['/purchases', '/purchases/new', '/purchases/import', '/purchases/orders', '/purchases/orders/new'].includes(path)) return;
     const purchase = /^\/purchases\/(orders\/)?([^/]+)$/.exec(path);
     if (purchase && !['orders', 'new'].includes(purchase[2])) {

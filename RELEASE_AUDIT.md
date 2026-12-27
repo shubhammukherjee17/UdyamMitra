@@ -1,5 +1,18 @@
 # UdyamMitra release audit
 
+## Phase 1D · Financial history and controlled recovery · 27 December 2026
+
+Open **Reports → Financial history** as the workspace owner. The list reads 25 summaries and a lookahead row ordered by time and document ID. Selecting an event retrieves the saved values. Before-and-after versions start with this release. Earlier activity remains in the business audit log where available.
+
+- **Approve a correction** after comparing the values and entering a reason. The server uses saved records from the same workspace. The version, owner, lock and eligibility checks, financial writes, new history and request receipt commit together. Replays have no additional effect. A correction can be traced to its source.
+- **Restore an edit** on an eligible unpaid sale or purchase. The original posting service revalidates stock, party, current revision, invoice number, taxes and applicable order or GST restrictions. This restores financial inputs using the current master records. It does not rewind later activity.
+- **Reverse or reinstate a separate collection** on the latest eligible version. Reversal cancels the linked receipt, updates the invoice and report summaries and preserves the receipt ID. It does not move money at a bank. Remove any existing bank match first. Initial payments, stale versions and unsupported legacy entries are excluded.
+- **Recover an ordinary expense** from a deletion entry as a new record. Recurring expenses and inventory losses require separate review. Restoration uses the original amount, date and category ID. Expense removal batches also count history writes toward the transaction limit.
+- **Close through a date** to protect trading invoices, purchase bills, returns, collections and expense postings or removals. Edits check both dates. A new collection or return can settle an older charge in an open period. Collection timestamps use the India calendar day. Standalone client payment writes are disabled while locked. The policy does not lock clinic accounts, inventory maintenance or master records. Reopening requires an owner reason. No existing business was locked automatically.
+- **Resolve or reopen a finding** in Financial health. Notes apply only to the reviewed snapshot and remain in history. A fresh scan independently checks the underlying data. Marking a finding resolved does not suppress it or edit the ledger.
+
+Signed workspace backups include the history, policies and correction receipts. The existing 400-record archive limit includes these additional records. Run `npm run test:load:history` with Node 24 and Java to check cursor paging on 10,000 events, equal timestamps, summary projection and concurrent retries.
+
 ## Phase 1C · Financial health · 27 December 2026
 
 Owners can open **Reports → Financial health → Run check**. Expand Financial health to enable or disable daily checks. Scheduling is opt-in because each scan reads the business's transaction, party, movement, item and financial summary history. Findings appear in Reports. There are no external notifications or automatic repairs.

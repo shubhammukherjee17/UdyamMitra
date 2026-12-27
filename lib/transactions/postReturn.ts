@@ -1,4 +1,5 @@
 import { runPosting } from '@/lib/transactions/runPosting';
+import { logChange, requireOpen, version } from '@/lib/finance/history';
 import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
 import { createHash } from 'node:crypto';
 import { writeBusinessAudit } from '@/lib/approvals/audit';
@@ -57,6 +58,7 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
       if (!previous.exists) throw new SaleError(409, 'The posted return note is unavailable.');
       return { invoice: source, note: { ...previous.data(), id: previous.id } as Transaction };
     }
+    await requireOpen(tx, business, input.date);
     if (!isPostedTransaction(source)) throw new SaleError(409, 'Returns require a posted invoice or bill.');
     const currentRevision = (sales ? source.saleRevision : source.purchaseRevision) ?? 0;
     if (input.revision !== undefined && input.revision !== currentRevision) {
@@ -143,6 +145,8 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
     ]);
     tx.create(receipt, { signature, noteId: noteRef.id, date: now });
     tx.update(sourceRef, updates);
+    logChange(tx, business, { actor: uid, action: sales ? 'Sales return' : 'Purchase return', reference: source.id,
+      related: noteRef.id, label: note.number, before: version(source), after: version({ ...source, ...updates }) });
     writeBusinessAudit(tx, business, { actor: uid, action: sales ? 'Post sales return' : 'Post purchase return',
       reference: sourceRef.id, outcome: 'accepted', detail: noteRef.id });
     return { invoice: { ...source, ...updates }, note: { ...note, id: noteRef.id } };

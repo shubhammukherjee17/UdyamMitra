@@ -181,6 +181,20 @@ test('owner and billing staff complete the core business journey', async ({ page
       await expect(stockCell(owner, 6)).toBeVisible();
     });
 
+    await test.step('Owner compares a payment, reverses it and reinstates it with reasons', async () => {
+      await owner.goto('/reports');
+      await owner.getByRole('link', { name: 'Financial history' }).click();
+      for (const [event, action] of [['Customer payment', 'reverse'], ['Reversed payment', 'reinstate']]) {
+        await owner.getByRole('button', { name: new RegExp(event + ' · ' + invoiceNumber) }).click();
+        await expect(owner.getByRole('heading', { name: 'Before' })).toBeVisible();
+        const approve = owner.getByRole('button', { name: 'Approve and ' + action + ' payment' });
+        await expect(approve).toBeDisabled();
+        await owner.getByLabel('Correction reason').fill('Verified by owner ' + action);
+        await approve.click();
+        await expect(owner.getByText(/Recorded in financial history/)).toBeVisible();
+      }
+    });
+
     await test.step('Owner downloads and checks the Day Book CSV', async () => {
       await owner.goto('/reports');
       const health = owner.getByRole('region', { name: 'Financial health' });

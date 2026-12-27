@@ -81,7 +81,7 @@ export default function DashboardPage() {
       start: format(period.start, 'yyyy-MM-dd'), end: format(period.end, 'yyyy-MM-dd'),
     } : undefined), visibility);
     // 6. Recent Transactions
-    const recent = topFive(transactions, tx => Date.parse(tx.date))
+    const recent = topFive(transactions.filter(tx => tx.status !== 'cancelled'), tx => Date.parse(tx.date))
       .map(tx => {
         let isDebit = false;
         let amount = tx.grandTotal;

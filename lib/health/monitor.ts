@@ -75,7 +75,7 @@ export async function monitor(business: DocumentReference, uid: string, action: 
     const running = state.get('until') > Date.now();
     const enabled = task.exists && task.get('owner') === uid;
     const status = { enabled, running, failed: Boolean(state.get('failed') || (state.get('lease') && !running)),
-      report: state.get('report') ?? null };
+      reviews: state.get('reviews') ?? {}, report: state.get('report') ?? null };
     if (action === 'status') return status;
     if (action !== 'run') {
       if (action === 'enable') tx.set(job, { owner: uid, due: Date.now() });

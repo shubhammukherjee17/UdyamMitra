@@ -1,4 +1,5 @@
 import { runPosting } from '@/lib/transactions/runPosting';
+import { logChange, requireOpen, version } from '@/lib/finance/history';
 import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
 import { createHash } from 'node:crypto';
 import { reserveNumber } from '@/lib/transactions/documentNumber';
@@ -17,7 +18,7 @@ import { requireDirectPosting, writeBusinessAudit } from '@/lib/approvals/audit'
 type Bill = Omit<Transaction, 'id'> & { stockPosting?: Record<string, number> };
 
 export async function savePurchaseBill(db: Firestore, uid: string, input: PurchaseRequest,
-  approval?: { tx: FirestoreTransaction; actor: string }): Promise<{
+  approval?: { tx: FirestoreTransaction; actor: string; correction?: { source: string; reason: string } }): Promise<{
   invoice: Transaction; payment?: Transaction; order?: Transaction; alreadyBilled?: boolean;
 }> {
   const business = db.collection('businesses').doc(input.businessId);
@@ -95,6 +96,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
       }
     }
 
+    await requireOpen(tx, business, input.date, ...(prior && !isPurchaseDraft(prior) ? [prior.date] : []));
     const vendor = input.partyId === 'walk-in' ? null
       : (await tx.get(business.collection('parties').doc(input.partyId))).data() as Party | undefined;
     if (input.partyId !== 'walk-in' && vendor?.type !== 'vendor') throw new SaleError(400, 'Choose an existing vendor.');
@@ -167,6 +169,11 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
       bill, billRef.id, paymentRef.id, payment.amountPaid, prior && !isPurchaseDraft(prior) ? now : billDate, 'at_invoice', approval?.actor ?? uid,
     ) : null;
     tx.set(billRef, bill);
+    logChange(tx, business, { actor: approval?.actor ?? uid, reference: billRef.id, label: bill.number,
+      action: approval?.correction ? 'Restored bill' : prior ? 'Updated bill' : 'Posted bill',
+      before: prior ? version(prior, true) : null, after: version(bill, true),
+      ...(prior && !isPurchaseDraft(prior) && !bill.amountPaid ? { recovery: 'restore edit' as const } : {}),
+      ...approval?.correction });
     writePurchases(tx, business, [{ row: { ...bill, id: billRef.id }, previous: index.data() as PurchaseAmounts | undefined }]);
     if (initial) tx.create(paymentRef, initial);
     tx.create(receipt, { signature, billId: billRef.id, hasPayment: Boolean(initial), date: now });

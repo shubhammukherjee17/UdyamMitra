@@ -1,4 +1,5 @@
 import { runPosting } from '@/lib/transactions/runPosting';
+import { logChange, requireOpen } from '@/lib/finance/history';
 import { createHash } from 'node:crypto';
 import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import type { Expense, Item } from '@/types';
@@ -54,6 +55,7 @@ async function recordExpense(db: Firestore, business: DocumentReference, uid: st
       return { expense: { ...stored.data(), id: ref.id } as Expense };
     }
     if (stored.exists) throw new SaleError(409, 'This expense request was already used.');
+    await requireOpen(tx, business, input.date);
     if (!operation) await requireDirectPosting(tx, business, uid, requestId);
 
     const category = (await tx.get(business.collection('expenseCategories').doc(input.categoryId))).data();
@@ -94,6 +96,8 @@ async function recordExpense(db: Firestore, business: DocumentReference, uid: st
     }
     const saved = { ...expense, ...details, ...(operation?.scheduleId ? { recurringScheduleId: operation.scheduleId, recurringPeriod: input.date } : {}) };
     tx.create(ref, saved);
+    logChange(tx, business, { actor: operation?.approvedBy ?? uid, action: 'Posted expense', reference: ref.id,
+      label: category.name, before: null, after: saved });
     tx.create(receipt, { signature });
     writeBusinessAudit(tx, business, { actor: operation?.approvedBy ?? uid, action: 'Recorded expense',
       reference: ref.id, outcome: 'accepted', detail: category.name });
@@ -110,6 +114,7 @@ async function removeExpenses(db: Firestore, business: DocumentReference, uid: s
   return runPosting(db, async tx => {
     await requireLedgerEdit(tx, business, uid, 'expenses');
     const stored = (await tx.getAll(...ids.map(id => expenses.doc(id)))).filter(doc => doc.exists);
+    if (stored.length) await requireOpen(tx, business, ...stored.map(doc => doc.get('date')));
     if (stored.some(doc => doc.get('receiptAttachment'))) {
       throw new SaleError(409, 'Remove the receipt attachment before deleting its expense.');
     }
@@ -132,7 +137,7 @@ async function removeExpenses(db: Firestore, business: DocumentReference, uid: s
       return { ...original, type: 'add' as const };
     });
     const itemIds = [...new Set(restorations.map(move => move.itemId))];
-    if (stored.length + restorations.length + itemIds.length + Number(stored.length > 0) > 500) {
+    if (2 * stored.length + restorations.length + itemIds.length + Number(stored.length > 0) > 500) {
       throw new SaleError(400, 'Too many expenses to remove in one transaction. Remove a smaller group or individual expenses.');
     }
     const itemDocs = itemIds.length ? await tx.getAll(...itemIds.map(id => business.collection('items').doc(id))) : [];
@@ -147,7 +152,12 @@ async function removeExpenses(db: Firestore, business: DocumentReference, uid: s
       });
     }
     for (const item of items.values()) writeStock(tx, business, item);
-    for (const doc of stored) tx.delete(doc.ref);
+    for (const doc of stored) {
+      logChange(tx, business, { actor: uid, action: 'Removed expense', reference: doc.id, label: doc.get('categoryName') || doc.id,
+        before: doc.data()!, after: null, ...(!doc.get('isInventoryLoss') && !doc.get('recurringScheduleId')
+          ? { recovery: 'recover expense' as const } : {}) });
+      tx.delete(doc.ref);
+    }
     if (stored.length) writeBusinessAudit(tx, business, { actor: uid, action: 'Removed expenses',
       reference: stored.length === 1 ? stored[0].id : '', outcome: 'accepted', detail: `${stored.length} removed` });
     return { removedIds: ids };

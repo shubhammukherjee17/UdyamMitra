@@ -24,6 +24,8 @@ const { POST: purchaseOverview } = await import('../../app/api/purchases/overvie
 const { POST: supplierPayment } = await import('../../app/api/purchases/payment/route.ts');
 const { POST: purchaseDraft } = await import('../../app/api/purchases/draft/route.ts');
 const { POST: checkHealth } = await import('../../app/api/health/route.ts');
+const { POST: financeRoute } = await import('../../app/api/finance/route.ts');
+const { POST: expensesRoute } = await import('../../app/api/expenses/route.ts');
 const { GET: scheduledHealth } = await import('../../app/api/health/cron/route.ts');
 const { readPurchaseTotals } = await import('../../lib/purchases/purchaseIndex.ts');
 const { purchaseCashPayments, salesCashReceipts } = await import('../../lib/sales/payment.ts');
@@ -595,6 +597,110 @@ function verifyReturnReports(rows, partyId) {
 }
 
 const health = (action, actor = 'owner') => requestPurchase(checkHealth, { action }, actor);
+const finance = (fields, actor = 'owner') => requestPurchase(financeRoute, fields, actor);
+const decision = (fields) => ({ requestId: randomUUID(), reason: 'Owner verified the correction', ...fields });
+const correction = eventId => decision({ action: 'correct', eventId });
+const eventFor = async action => (await (await finance({ action: 'list' })).json()).rows.find(row => row.action === action);
+
+test('finance history and locks are owner-only, reject stale reopen and protect both dates', async () => {
+  const sale = input();
+  assert.equal((await post(sale)).status, 200);
+  const lock = decision({ action: 'period', through: '2026-12-02', revision: 0 });
+  for (const actor of [null, 'billing', 'buyer', 'revoked', 'outsider']) {
+    for (const body of [lock, { action: 'list' }]) assert.equal((await finance(body, actor)).status, actor ? 403 : 401);
+  }
+  assert.equal((await finance(lock)).status, 200);
+  assert.equal((await finance(lock)).status, 200);
+  assert.equal((await post(sale)).status, 200);
+  assert.equal((await post(input({ number: 'NEW' }))).status, 409);
+  assert.equal((await postPurchase(purchase())).status, 409);
+  assert.equal((await post(input({ invoiceId: sale.requestId, revision: 1, date: '2026-12-04', dueDate: undefined }))).status, 409);
+  assert.equal((await sendReturn(returnPayload('sales', sale.requestId, 1), 'billing')).status, 409);
+  assert.equal((await finance(decision({ action: 'period', through: null, revision: 0 }))).status, 409);
+  assert.equal((await finance(decision({ action: 'period', through: null, revision: 1 }))).status, 200);
+  assert.equal((await postPurchase(purchase())).status, 200);
+});
+
+test('finance recovery revalidates both invoice types, adjusts stock and prevents duplicate restores', async () => {
+  for (const buy of [false, true]) {
+    const make = buy ? purchase : input, save = buy ? postPurchase : post;
+    const original = make({ items: [line('rice', 1)] });
+    assert.equal((await save(original)).status, 200);
+    const expected = (await item.get()).get('currentStock');
+    const edit = make({ [buy ? 'billId' : 'invoiceId']: original.requestId, revision: 1, items: [line('rice', 2)] });
+    assert.equal((await save(edit)).status, 200);
+    const event = await eventFor(buy ? 'Updated bill' : 'Edited sale');
+    const detail = await (await finance({ action: 'detail', eventId: event.id })).json();
+    assert.equal(detail.before.items[0].quantity, 1);
+    assert.equal(detail.after.items[0].quantity, 2);
+    const fix = correction(event.id);
+    assert.equal((await finance(fix, 'billing')).status, 403);
+    const result = await finance(fix);
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.equal((await finance(fix)).status, 200);
+    assert.equal((await finance(correction(event.id))).status, 409);
+    assert.equal((await item.get()).get('currentStock'), expected);
+    assert.equal((await transactions.doc(original.requestId).get()).get('items')[0].quantity, 1);
+  }
+});
+
+test('finance payment reversal and reinstatement protect bank matches, balances, replay and stale revisions', async () => {
+  for (const buy of [false, true]) {
+    const row = buy ? purchase() : input();
+    assert.equal((await (buy ? postPurchase : post)(row)).status, 200);
+    const requestId = randomUUID(), invoiceId = row.requestId;
+    const pay = () => buy ? requestPurchase(supplierPayment, { requestId, invoiceId, amount: 10 }) : postPayment(invoiceId, 10, requestId);
+    assert.equal((await pay()).status, 200);
+    const event = await eventFor(buy ? 'Supplier payment' : 'Customer payment');
+    const match = business.collection('_bankMatches').doc('payment-pay-' + requestId);
+    await match.create({ matched: true });
+    const fix = correction(event.id);
+    assert.equal((await finance(fix)).status, 409);
+    await match.delete();
+    const res = await finance(fix);
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.equal((await finance(fix)).status, 200);
+    assert.equal((await pay()).status, 200);
+    assert.equal((await transactions.doc(invoiceId).get()).get('amountPaid'), 0);
+    assert.equal((await transactions.doc('pay-' + requestId).get()).get('status'), 'cancelled');
+    const reverse = (await business.collection('_financialHistory').where('source', '==', event.id).get()).docs[0];
+    assert.equal((await finance(correction(reverse.id))).status, 200);
+    assert.equal((await transactions.doc(invoiceId).get()).get('amountPaid'), 10);
+    assert.equal((await transactions.doc('pay-' + requestId).get()).get('status'), 'paid');
+    const reinstate = (await business.collection('_financialHistory').where('source', '==', reverse.id).get()).docs[0];
+    assert.equal((await (buy ? requestPurchase(supplierPayment, { requestId: randomUUID(), invoiceId, amount: 1 }) : postPayment(invoiceId, 1))).status, 200);
+    assert.equal((await finance(correction(reinstate.id))).status, 409);
+  }
+});
+
+test('finance recovery recreates an ordinary expense once and refuses a closed date', async () => {
+  await business.collection('expenseCategories').doc('rent').set({ name: 'Rent' });
+  const expense = fields => requestPurchase(expensesRoute, fields, 'owner');
+  const requestId = randomUUID();
+  assert.equal((await expense({ action: 'record', requestId, categoryId: 'rent', notes: 'Store', date: '2026-12-01', paymentMethod: 'cash', amount: 52 })).status, 200);
+  assert.equal((await expense({ action: 'remove', expenseIds: [requestId] })).status, 200);
+  const event = await eventFor('Removed expense');
+  assert.equal((await finance(decision({ action: 'period', through: '2026-12-01', revision: 0 }))).status, 200);
+  assert.equal((await finance(correction(event.id))).status, 409);
+  assert.equal((await finance(decision({ action: 'period', through: null, revision: 1 }))).status, 200);
+  assert.equal((await finance(correction(event.id))).status, 200);
+  assert.equal((await finance(correction(event.id))).status, 409);
+  assert.equal((await business.collection('expenses').get()).size, 1);
+});
+
+test('finance resolution follows one specific snapshot and leaves the underlying issue visible', async () => {
+  await item.update({ openingStock: 12 });
+  const { report } = await (await health('run')).json();
+  const review = decision({ action: 'review', asOf: report.asOf, index: 0, previous: null, resolved: true });
+  assert.equal((await finance(review)).status, 200);
+  const state = await (await health('status')).json();
+  assert.equal(state.reviews[0].resolved, true);
+  assert.equal(state.report.total, 1);
+  assert.equal((await finance({ ...review, requestId: randomUUID() })).status, 409);
+  assert.equal((await finance({ ...review, requestId: randomUUID(), previous: review.requestId, resolved: false })).status, 200);
+  await health('run');
+  assert.equal((await finance({ ...review, requestId: randomUUID() })).status, 409);
+});
 
 test('health checks are owner-only, reconcile actual postings and detect drift without modifying them', async () => {
   for (const actor of [null, 'viewer', 'buyer', 'billing', 'outsider', 'revoked']) {

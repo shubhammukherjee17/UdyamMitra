@@ -321,15 +321,24 @@ service cloud.firestore {
           return data.keys().hasAny(['recurringScheduleId', 'recurringPeriod']);
         }
 
+        // Standalone client receipts have no server-validated posting day.
+        function permitsDirectPayment(data) {
+          let policy = /databases/$(database)/documents/businesses/$(businessId)/_businessPolicies/period;
+          return !(data.get('type', null) in ['payment_in', 'payment_out']) ||
+            !exists(policy) || get(policy).data.through == null;
+        }
+
         allow read: if isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'view');
         // Invoice balances and their payment entries are posted together by the server.
         allow create: if request.resource.data.type != 'sale_invoice' && !isLinkedReceipt(request.resource.data) &&
+          permitsDirectPayment(request.resource.data) &&
           (request.resource.data.type != 'purchase_invoice' ||
             (isPurchaseDraft(request.resource.data) && request.resource.data.get('linkedPurchaseBillId', null) == null)) &&
           isUnconvertedOrder(request.resource.data) && !isManagedQuotation(request.resource.data) && !isManagedReturn(request.resource.data) &&
           !hasRecurringLink(request.resource.data) &&
           canAccessTransaction(request.resource.data, 'edit');
         allow update: if request.resource.data.get('type', null) == resource.data.get('type', null) &&
+          permitsDirectPayment(resource.data) &&
           (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit')) &&
           resource.data.get('type', null) != 'sale_invoice' &&
           (resource.data.get('type', null) != 'purchase_invoice' ||
@@ -342,6 +351,7 @@ service cloud.firestore {
           !hasBankMatch(resource.data) &&
           !isManagedReturn(resource.data) && !isManagedReturn(request.resource.data);
         allow delete: if (isBusinessOwner(businessId) || canAccessTransaction(resource.data, 'edit')) &&
+          permitsDirectPayment(resource.data) &&
           !isLinkedReceipt(resource.data) && !isManagedQuotation(resource.data) && !isManagedReturn(resource.data) && !hasBankMatch(resource.data) &&
           (resource.data.get('type', null) != 'purchase_invoice' ||
             (isPurchaseDraft(resource.data) && resource.data.get('linkedPurchaseBillId', null) == null)) &&
