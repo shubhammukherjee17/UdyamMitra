@@ -15,6 +15,8 @@ const aliases = registerHooks({ resolve(name, context, next) {
   return next(name.startsWith('@/') ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context);
 } });
 const { GET, POST } = await import('../../app/api/workspace-data/route.ts');
+const { POST: recovery } = await import('../../app/api/recovery/route.ts');
+const { GET: recoveryCron } = await import('../../app/api/recovery/cron/route.ts');
 const { GET: cron } = await import('../../app/api/workspace-data/cron/route.ts');
 const { getFirebaseAdmin } = await import('../../lib/firebase/admin.ts');
 const { manageAccountantExports, runAccountantQueue } = await import('../../lib/workspace/accountantExports.ts');
@@ -197,4 +199,115 @@ test('a failed workbook stays due and is generated once on the next eligible che
   assert.deepEqual(await runAccountantQueue(db, now + 3_600_000), { checked: 1, created: 1, failed: 0 });
   assert.equal((await target.collection('accountant_exports').get()).size, 1);
   assert.equal((await schedule.get()).get('lastFailure'), undefined);
+});
+
+async function vault(body, status = 200, actor = 'owner') {
+  const response = await recovery(request(actor, '', body));
+  const result = await response.json();
+  assert.equal(response.status, status, JSON.stringify(result).slice(0, 200));
+  return result;
+}
+
+test('vault paginates, checks file integrity, resumes privately and restores exact receipt bytes once', async () => {
+  const businessId = workspace.id, id = randomUUID();
+  for (const actor of [null, 'staff', 'outsider']) {
+    await vault({ action: 'start', businessId, id }, actor ? 403 : 401, actor);
+  }
+  for (let i = 0; i < 2; i++) {
+    const batch = db.batch();
+    for (let j = 0; j < 250; j++) batch.create(workspace.collection('_financialHistory').doc(), { label: 'Event ' + i + '-' + j });
+    await batch.commit();
+  }
+  let p = await vault({ action: 'start', businessId, id });
+  const first = { action: 'advance', id, index: p.frames };
+  p = await vault(first);
+  assert.equal(p.state, 'saving');
+  assert.equal((await vault(first)).frames, p.frames);
+  await vault({ action: 'restore', requestId: randomUUID(), id, index: 0 }, 409);
+  while (p.state === 'saving') p = await vault({ action: 'advance', id, index: p.frames });
+  assert.ok(p.count > 500);
+  assert.equal(p.state, 'ready');
+  const lines = [];
+  for (let index = 0; index < p.frames; index++) {
+    lines.push((await vault({ action: 'download', id, index })).line);
+  }
+  await vault({ action: 'download', id, index: 0 }, 403, 'outsider');
+  const copy = randomUUID();
+  const push = line => ({ action: 'import', id: copy, line });
+  await vault(push(lines[0]), 400, 'outsider');
+  await vault(push(lines[1]), 400);
+  await vault(push(lines[0].slice(0, -10) + 'XXXXXXXXXX'), 400);
+  await vault(push(lines[0]));
+  await vault(push(lines[0]));
+  await vault({ action: 'restore', id: copy, requestId: randomUUID(), index: 0 }, 409);
+  for (const line of lines.slice(1)) await vault(push(line));
+  const restore = { action: 'restore', id: copy, requestId: randomUUID(), index: 0 };
+  const previous = (await db.collection('businesses').get()).size;
+  let cursor = await vault(restore);
+  cursor = await vault({ ...restore, index: cursor.next });
+  assert.equal((await db.collection('businesses').get()).size, previous);
+  assert.equal((await vault(restore)).next, cursor.next);
+  await vault({ action: 'remove', id: copy }, 409);
+  while (!cursor.businessId) cursor = await vault({ ...restore, index: cursor.next });
+  assert.deepEqual(await vault(restore), cursor);
+  const restored = db.collection('businesses').doc(cursor.businessId);
+  assert.equal((await restored.collection('_financialHistory').get()).size, 500);
+  assert.equal((await restored.collection('members').get()).size, 1);
+  assert.equal((await restored.collection('recurring_schedules').doc('monthly-sale').get()).get('status'), 'cancelled');
+  assert.equal((await db.doc(restored.path + '/bank_accounts/bank/statement_rows/deposit').get()).get('match.recordId'), 'payment');
+  const restoredFile = await downloadExpenseReceipt(db, receiptBucket(app), actors.owner.localId,
+    { businessId: restored.id, expenseId: 'rent-record', receiptId: receipt.id });
+  assert.deepEqual(restoredFile.bytes, receiptBytes);
+  await vault({ action: 'discard', id: copy, requestId: restore.requestId }, 409);
+  const abandoned = { ...restore, requestId: randomUUID() };
+  const started = await vault(abandoned);
+  await vault({ ...abandoned, index: started.next });
+  const staged = (await db.doc('_recoveryVault/' + actors.owner.localId + '/points/' + copy).get()).get('restore.destination');
+  const discard = { action: 'discard', id: copy, requestId: abandoned.requestId };
+  await vault(discard, 409, 'staff');
+  await vault(discard);
+  await vault(discard);
+  await vault(abandoned, 409);
+  assert.equal((await db.doc('businesses/' + staged).collection('_financialHistory').get()).size, 0);
+  assert.equal((await db.doc('_recoveryReservations/' + staged).get()).exists, false);
+  await vault({ action: 'remove', id: copy });
+  assert.equal((await restored.get()).exists, true);
+});
+
+test('vault can rebuild from a separate encrypted file when the original workspace is gone', async () => {
+  const business = db.collection('businesses').doc();
+  await business.set({ ownerId: actors.owner.localId, name: 'Lost workspace' });
+  const value = Buffer.alloc(1500, 71);
+  await business.collection('items').doc('example').set({ value });
+  const id = randomUUID();
+  let p = await vault({ action: 'start', businessId: business.id, id });
+  while (p.state !== 'ready') p = await vault({ action: 'advance', id, index: p.frames });
+  const lines = [];
+  for (let index = 0; index < p.frames; index++) lines.push((await vault({ action: 'download', id, index })).line);
+  await vault({ action: 'remove', id });
+  await db.recursiveDelete(business);
+  const copy = randomUUID(), requestId = randomUUID();
+  for (const line of lines) await vault({ action: 'import', id: copy, line });
+  let state = { next: 0 };
+  while (!state.businessId) state = await vault({ action: 'restore', id: copy, requestId, index: state.next });
+  assert.deepEqual((await db.doc('businesses/' + state.businessId + '/items/example').get()).get('value'), value);
+});
+
+test('vault scheduled runs require authentication, retain three points and respect opt-out', async () => {
+  process.env.CRON_SECRET = randomUUID();
+  const run = token => recoveryCron(new Request('http://localhost/api/recovery/cron', { headers: { Authorization: 'Bearer ' + token } }));
+  assert.equal((await run('bad')).status, 401);
+  const business = db.collection('businesses').doc();
+  await business.set({ name: 'Scheduled', ownerId: actors.owner.localId });
+  const schedule = { action: 'schedule', businessId: business.id, enabled: true };
+  await vault(schedule, 403, 'staff');
+  await vault(schedule);
+  for (let i = 0; i < 4; i++) {
+    await db.collection('_backupSchedules').doc(business.id).update({ due: 0 });
+    assert.equal((await (await run(process.env.CRON_SECRET)).json()).created, 1);
+  }
+  const list = await vault({ action: 'list', businessId: business.id });
+  assert.equal(list.rows.filter(row => row.source === business.id && row.automatic).length, 3);
+  await vault({ ...schedule, enabled: false });
+  assert.equal((await (await run(process.env.CRON_SECRET)).json()).created, 0);
 });

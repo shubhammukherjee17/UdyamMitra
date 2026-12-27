@@ -8,7 +8,7 @@ import { SaleError } from '@/lib/sales/server';
 import { OWNER_PERMISSIONS } from '@/types/team';
 
 // Access grants, support tickets and delivery credentials are tied to the source workspace.
-const collections = [
+export const collections = [
   '_financialHistory', '_financialActions',
   'transactions', 'sales', 'purchases', 'parties', 'items', 'godowns', 'expenses', 'expenseCategories', 'bank_accounts',
   'stock_transfers', 'stock_adjustments', 'stock_operations', 'contact_import_keys', 'item_import_keys', 'item_barcodes', '_bankMatches',
@@ -18,21 +18,21 @@ const collections = [
   'clinic_inventory', 'clinic_suppliers', 'clinic_expenses', 'clinic_purchases', 'clinic_payments', 'clinic_stock_adjustments',
   'clinic_audits', 'clinic_settings', '_clinicBillRequests', '_clinicSettlementRequests', '_clinicOperationRequests', '_clinicPurchaseNumbers',
 ];
-const bankCollections = ['statements', 'statement_rows'];
+export const bankCollections = ['statements', 'statement_rows'];
 const receiptBudget = 2 * 1024 * 1024;
 type Bucket = ReturnType<typeof receiptBucket>;
 type StoredReceipt = ExpenseReceipt & { sha256: string };
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const validPathPart = (part: string) => !!part && part !== '.' && part !== '..' && !/^__.*__$/.test(part);
 
-function allowedPath(path: string) {
+export function allowedPath(path: string) {
   const parts = path.split('/');
   if (!parts.every(validPathPart)) return false;
   return (parts.length === 2 && (collections.includes(parts[0]) || parts[0] === 'report_snapshots')) ||
     (parts.length === 4 && parts[0] === 'bank_accounts' && bankCollections.includes(parts[2]));
 }
 
-function storedReceipt(data: DocumentData, businessId: string, expenseId: string): StoredReceipt | null {
+export function storedReceipt(data: DocumentData, businessId: string, expenseId: string): StoredReceipt | null {
   const attachment = data.receiptAttachment as StoredReceipt | undefined;
   if (!attachment) return null;
   if (attachment.state !== 'ready' || !receiptTarget.safeParse({ businessId, expenseId, receiptId: attachment.id }).success ||
@@ -97,7 +97,7 @@ async function assertSourceOwner(workspace: DocumentReference, uid: string) {
   if (source.exists && source.get('ownerId') !== uid) throw new SaleError(403, 'The backup belongs to another workspace owner.');
 }
 
-function prepareRestoredDocument(path: string, data: DocumentData, destination: string, uid: string, now: string) {
+export function prepareRestoredDocument(path: string, data: DocumentData, destination: string, uid: string, now: string) {
   if ('businessId' in data) data.businessId = destination;
   if (path.startsWith('report_snapshots/')) {
     delete data.shareId;

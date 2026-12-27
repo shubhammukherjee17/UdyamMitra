@@ -603,6 +603,24 @@ test('owner and billing staff complete the core business journey', async ({ page
       const contents = await readFile(await workbook.path());
       expect(contents.subarray(0, 2).toString()).toBe('PK');
 
+      const vault = owner.getByRole('region', { name: 'Recovery points' });
+      await vault.getByRole('button', { name: 'Create recovery point' }).click();
+      await expect(vault.getByText(/Backup complete/)).toBeVisible();
+      const encrypted = owner.waitForEvent('download');
+      await vault.getByRole('button', { name: 'Download encrypted copy' }).click();
+      const copy = await encrypted;
+      const bytes = await readFile(await copy.path());
+      expect(bytes.toString().startsWith('UM2.')).toBeTruthy();
+      expect(bytes.toString()).not.toContain('Release Test Traders');
+      await vault.getByLabel('Encrypted recovery file').setInputFiles({ name: copy.suggestedFilename(), mimeType: 'application/octet-stream', buffer: bytes });
+      await vault.getByRole('button', { name: 'Verify and import' }).click();
+      await expect(vault.getByText(/Encrypted file verified/)).toBeVisible();
+      await expect(vault.getByRole('button', { name: 'Restore copy' })).toHaveCount(2);
+      await vault.getByRole('button', { name: 'Enable daily backups' }).click();
+      await expect(vault.getByRole('button', { name: 'Disable daily backups' })).toBeEnabled();
+      await vault.getByRole('button', { name: 'Disable daily backups' }).click();
+      await expect(vault.getByRole('button', { name: 'Enable daily backups' })).toBeEnabled();
+
       const backupPromise = owner.waitForEvent('download');
       await owner.getByRole('button', { name: 'Download workspace backup' }).click();
       const backup = await backupPromise;

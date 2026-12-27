@@ -1,5 +1,17 @@
 # UdyamMitra release audit
 
+## Phase 1E · Workspace backups and disaster recovery
+
+Open **Settings → Workspace data** as the owner. Create a recovery point, wait for completion and download the encrypted `.umbackup` file. Keep a copy outside the Firebase project and periodically rehearse restoring it. The server vault shares the primary Firestore database. A database loss requires an external copy, the original Firebase owner UID and the original WORKSPACE_BACKUP_SECRET. Operators should escrow that secret separately before relying on recovery. Changing it can make old files unreadable.
+
+1. Sign in as the original owner. If necessary, create a blank workspace to reach settings. Import the saved file or choose an existing completed point.
+2. Restore into a new private workspace. Resume after interruption or discard the unfinished copy. The original workspace stays intact. Verify balances, history, receipts and the last transaction against independent records before switching operations.
+3. Review staff access, approval settings and schedules before re-enabling them. Reconcile activity since the snapshot and avoid running duplicate schedules across copies.
+
+The manual workflow pages through a fixed Firestore read time. Finish capture within 55 minutes or start a new point. Receipt capture requires working Storage and matching file content. A missing file blocks completion. Legacy JSON remains available for small workspaces.
+
+Daily backup is opt-in per workspace. The 19:00 UTC cron processes up to three workspaces concurrently with a shared 42-second work budget. Monitor the last completed date and failures. A backlog can leave workspaces waiting for a later run. Use manual capture for large workspaces and provision additional workers before relying on a daily recovery target at scale. Retention targets the latest three successful scheduled points, deferring deletion during recovery. Manual and imported points remain until removed. Budget for Firestore reads, writes and stored copies.
+
 ## Phase 1D · Financial history and controlled recovery · 27 December 2026
 
 Open **Reports → Financial history** as the workspace owner. The list reads 25 summaries and a lookahead row ordered by time and document ID. Selecting an event retrieves the saved values. Before-and-after versions start with this release. Earlier activity remains in the business audit log where available.

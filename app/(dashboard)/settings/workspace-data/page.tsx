@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { auth } from '@/lib/firebase/config';
 import { archiveLimit, type ExportRequest, type ExportStatus } from '@/lib/workspace/exportModel';
 import { workspaceRevision } from '@/lib/workspace/revision';
+import { RecoveryVault } from '@/components/RecoveryVault';
 
 const panel = 'space-y-4 rounded-xl border border-white/10 bg-[#141414] p-5';
 const button = 'rounded-lg border border-zinc-700 px-3 py-2 text-sm font-semibold text-white hover:bg-zinc-800 disabled:opacity-50';
@@ -120,6 +121,7 @@ export default function WorkspaceDataPage() {
   return <main className="mx-auto max-w-4xl space-y-5 pb-12 pt-4 text-zinc-200">
     <Link href="/settings" className="text-sm text-emerald-300 underline">Back to settings</Link>
     <h1 className="text-3xl font-semibold text-white">Exports and workspace recovery</h1>
+    <RecoveryVault key={businessId} businessId={businessId} />
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {notice && <p role="status" className="text-sm text-emerald-300">{notice}</p>}
     <section className={panel}>
@@ -151,8 +153,8 @@ export default function WorkspaceDataPage() {
       </>}
     </section>
     <section className={panel}>
-      <h2 className="text-lg font-semibold text-white">Workspace backup</h2>
-      <p className="text-sm text-zinc-400">Download a signed copy of business records and eligible receipt files. Keep it in private storage.</p>
+      <h2 className="text-lg font-semibold text-white">Legacy JSON backup</h2>
+      <p className="text-sm text-zinc-400">For up to 400 records and a 4 MiB signed file. Use Recovery points for larger or encrypted copies.</p>
       <button type="button" className={button} disabled={busy} onClick={() => download('backup')}>Download workspace backup</button>
     </section>
     <section className={panel}>

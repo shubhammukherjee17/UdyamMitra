@@ -57,6 +57,18 @@ test('Only the server can read or change financial health snapshots and schedule
   }
 });
 
+test('Backup frames and schedules are private and staged workspace IDs cannot be claimed', async () => {
+  for (const db of [getOwnerDb(), getManagerDb(), getUnauthDb()]) {
+    for (const path of ['_backupSchedules/biz_main', '_recoveryReservations/held', '_recoveryVault/owner_user/points/p', '_recoveryVault/owner_user/points/p/frames/0']) {
+      await assertFails(db.doc(path).get());
+      await assertFails(db.doc(path).set({ enabled: true }));
+    }
+  }
+  await testEnv.withSecurityRulesDisabled(async ctx => ctx.firestore().doc('_recoveryReservations/held').set({ uid: 'owner_user' }));
+  await assertFails(getOwnerDb().doc('businesses/held').set({ ownerId: 'owner_user' }));
+  await assertSucceeds(getOwnerDb().doc('businesses/free').set({ ownerId: 'owner_user' }));
+});
+
 test('Financial history and closed periods cannot be bypassed from a client', async () => {
   const db = getOwnerDb();
   const policy = 'businesses/biz_main/_businessPolicies/period';

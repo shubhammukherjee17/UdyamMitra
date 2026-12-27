@@ -14,6 +14,7 @@
     "test:rules": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-rbac-test --only firestore,storage \"node --test --test-concurrency=1 tests/firestore-rules/*.test.mjs\"",
     "test:ai": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-ai-test --only auth,firestore \"node --test tests/ai-routes/*.test.mjs\"",
     "test:auth": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-auth-test --only auth,firestore,storage \"node --test --test-concurrency=1 tests/auth/*.test.mjs\"",
+    "test:load:recovery": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-recovery-load --only firestore \"node tests/load/recovery.mjs\"",
     "test:load:history": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-history-load --only firestore \"node tests/load/history.mjs\"",
     "test:load:health": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-health-load --only firestore \"node tests/load/health.mjs\"",
     "test:load:sales": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-sales-load --only firestore \"node tests/load/sales.mjs\"",

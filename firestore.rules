@@ -169,6 +169,7 @@ service cloud.firestore {
       // Anyone authenticated can create a NEW business vault,
       // provided ownerId is strictly set to their own UID.
       allow create: if isAuthenticated()
+        && !exists(/databases/$(database)/documents/_recoveryReservations/$(businessId))
         && request.resource.data.ownerId == request.auth.uid;
 
       // Members open known businesses. Owners discover theirs with an ownerId query.
