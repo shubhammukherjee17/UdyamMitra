@@ -1,9 +1,12 @@
 import type { App } from 'firebase-admin/app';
 import { getStorage } from 'firebase-admin/storage';
+import { getFirestore } from 'firebase-admin/firestore';
+import { firestoreReceipts } from '@/lib/expenses/firestoreReceipts';
 import { isLocalReleaseTest } from '@/lib/firebase/releaseTest';
 import { SaleError } from '@/lib/sales/server';
 
 export function receiptBucket(app: App) {
+  if (process.env.RECEIPT_BACKEND === 'firestore') return firestoreReceipts(getFirestore(app));
   const projectId = app.options.projectId;
   const storageHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST || process.env.STORAGE_EMULATOR_HOST;
   const emulated = storageHost || process.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIRESTORE_EMULATOR_HOST;

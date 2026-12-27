@@ -10,7 +10,7 @@ type Point = {
   state: 'saving' | 'ready' | 'importing' | 'deleting'; expired: boolean; automatic: boolean;
   restoring: { id: string; count: number; cancelling: boolean } | null; restored: string | null;
 };
-type Listing = { enabled: boolean; failure?: string; rows: Point[]; next: string | null };
+type Listing = { enabled: boolean; lastSuccess?: number; failure?: string; rows: Point[]; next: string | null };
 const button = 'rounded-lg border border-white/15 px-3 py-2 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-40';
 const primary = 'rounded-lg bg-emerald-400 px-3 py-2 text-sm font-semibold text-black hover:bg-emerald-300 disabled:opacity-40';
 async function send(body: object, signal?: AbortSignal) {
@@ -182,6 +182,9 @@ export function RecoveryVault({ businessId }: { businessId: string }) {
         return result.enabled ? 'Daily backups enabled.' : 'Daily backups disabled. Existing points retained.';
       })}>{list.enabled ? 'Disable daily backups' : 'Enable daily backups'}</button>}
     </div>
+    {list?.enabled && <p className="text-sm text-slate-300">{list.lastSuccess
+      ? 'Last successful daily backup · ' + new Date(list.lastSuccess).toLocaleString()
+      : 'No successful daily run recorded yet. Keep a manual copy until the first run completes.'}</p>}
     {list?.failure && <p className="text-amber-300">{list.failure}</p>}
     {error && <p role="alert" className="text-amber-300">{error}</p>}
     <div className="flex flex-wrap items-center justify-between gap-2">

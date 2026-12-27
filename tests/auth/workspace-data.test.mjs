@@ -308,6 +308,42 @@ test('vault scheduled runs require authentication, retain three points and respe
   }
   const list = await vault({ action: 'list', businessId: business.id });
   assert.equal(list.rows.filter(row => row.source === business.id && row.automatic).length, 3);
+  assert.ok(list.lastSuccess);
+  const ref = db.collection('_backupSchedules').doc(business.id);
+  await ref.update({ due: 0 });
+  const secret = process.env.WORKSPACE_BACKUP_SECRET;
+  try {
+    delete process.env.WORKSPACE_BACKUP_SECRET;
+    assert.equal((await run(process.env.CRON_SECRET)).status, 503);
+  } finally { process.env.WORKSPACE_BACKUP_SECRET = secret; }
+  const failure = await vault({ action: 'list', businessId: business.id });
+  assert.match(failure.failure, /incomplete/);
+  assert.equal(failure.lastSuccess, list.lastSuccess);
+  assert.equal(failure.rows.filter(row => row.source === business.id && row.automatic).length, 3);
+  await ref.update({ due: 0 });
+  assert.equal((await run(process.env.CRON_SECRET)).status, 200);
+  assert.equal((await vault({ action: 'list', businessId: business.id })).failure, null);
+  await ref.update({ lastSuccess: 1, enabledAt: 1 });
+  assert.match((await vault({ action: 'list', businessId: business.id })).failure, /overdue/);
   await vault({ ...schedule, enabled: false });
   assert.equal((await (await run(process.env.CRON_SECRET)).json()).created, 0);
+});
+
+test('job monitoring blocks overlap, flags partial failures and recovers after an interrupted run', async () => {
+  const { monitoredJob } = await import('../../lib/firebase/cronMonitor.ts');
+  const ref = db.doc('_jobStatus/test');
+  const headers = { Authorization: 'Bearer ' + process.env.CRON_SECRET };
+  const run = (failed, method = 'GET') => monitoredJob(new Request('http://localhost/', { headers, method }),
+    'test', async () => ({ failed }));
+  assert.equal((await run(0, 'HEAD')).status, 405);
+  assert.equal((await ref.get()).exists, false);
+  await ref.set({ state: 'running', started: Date.now() });
+  assert.equal((await run(0)).status, 409);
+  await ref.update({ started: 1 });
+  assert.equal((await run(2)).status, 503);
+  assert.equal((await ref.get()).get('counts.failed'), 2);
+  assert.equal((await run(0)).status, 200);
+  const state = await ref.get();
+  assert.ok(state.get('lastFailure') && state.get('lastSuccess'));
+  assert.equal(state.get('state'), 'ok');
 });

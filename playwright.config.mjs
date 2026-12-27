@@ -32,6 +32,7 @@ export default defineConfig({
       NEXT_TELEMETRY_DISABLED: '1',
       NEXT_PUBLIC_RELEASE_TEST: '1',
       NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED: 'true',
+      RECEIPT_BACKEND: 'firestore',
       METADATA_SERVER_DETECTION: 'none',
       FIREBASE_ADMIN_SERVICE_ACCOUNT: '', NVIDIA_API_KEY: '',
       NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: `${projectId}.appspot.com`,

@@ -68,7 +68,10 @@ export async function manageRecovery(db: Firestore, uid: string, input: z.infer<
     const [business, job] = await tx.getAll(db.collection('businesses').doc(input.businessId), schedule);
     if (business.get('ownerId') !== uid) throw denied();
     if (input.action === 'schedule') {
-      tx.set(schedule, { owner: uid, enabled: input.enabled, due: input.enabled ? Date.now() : FieldValue.delete() }, { merge: true });
+      const sameOwner = job.get('owner') === uid;
+      if (sameOwner && job.get('enabled') === input.enabled) return { enabled: input.enabled };
+      tx.set(schedule, { owner: uid, enabled: input.enabled, enabledAt: Date.now(),
+        ...(input.enabled ? { due: Date.now() } : sameOwner ? { due: FieldValue.delete() } : {}) }, { merge: sameOwner });
       return { enabled: input.enabled };
     }
     let query = vault.orderBy('created', 'desc');
@@ -78,7 +81,11 @@ export async function manageRecovery(db: Firestore, uid: string, input: z.infer<
       query = query.startAfter(cursor);
     }
     const page = await tx.get(query.limit(21));
-    return { enabled: job.get('enabled') === true, failure: job.get('failure') ?? null,
+    const enabled = job.get('owner') === uid && job.get('enabled') === true;
+    const lastSuccess = job.get('owner') === uid ? job.get('lastSuccess') ?? null : null;
+    const stale = Date.now() - Math.max(lastSuccess ?? 0, job.get('enabledAt') ?? 0) > 27 * 3600000;
+    return { enabled, lastSuccess, failure: enabled ? job.get('failure') ??
+      (stale ? 'Daily backup overdue. Make a manual backup and check the schedule.' : null) : null,
       rows: page.docs.slice(0, 20).map(doc => summary(doc.id, doc.data() as Parameters<typeof summary>[1])),
       next: page.size > 20 ? page.docs[19].id : null };
   });
@@ -102,7 +109,16 @@ async function scheduled(db: Firestore, source: string, bucket: Bucket, deadline
   let complete = false;
   try {
     let point = await start(db, uid, source, id, true);
-    while (point.state === 'saving' && Date.now() < deadline) point = await advance(db, uid, id, point.frames, bucket);
+    let retries = 0;
+    while (point.state === 'saving' && Date.now() < deadline) {
+      try {
+        point = await advance(db, uid, id, point.frames, bucket);
+      } catch (error) {
+        const code = Number((error as { code?: number })?.code);
+        if (![4, 10, 14, 429, 502, 503, 504].includes(code) || retries >= 2 || Date.now() + 2000 >= deadline) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250 * 2 ** retries++));
+      }
+    }
     complete = point.state === 'ready';
   } finally {
     const prune = await db.runTransaction(async tx => {
@@ -114,7 +130,8 @@ async function scheduled(db: Firestore, source: string, bucket: Bucket, deadline
       if (claimed.previous) pending.push(claimed.previous);
       if (!complete) pending.push(id);
       tx.update(ref, { recent: recent.slice(0, 3), pending, lease: FieldValue.delete(),
-        due: job.get('enabled') ? Date.now() + 22 * 3600000 : FieldValue.delete(),
+        ...(complete ? { lastSuccess: Date.now() } : {}),
+        due: job.get('enabled') ? Date.now() + (complete ? 22 * 3600000 : 900000) : FieldValue.delete(),
         failure: complete ? null : 'Daily backup incomplete. Create a manual recovery point and check the last successful backup.' });
       return pending as string[];
     });
@@ -137,7 +154,8 @@ export async function runBackupQueue(db: Firestore, bucket: Bucket) {
     if (due.empty) break;
     const results = await Promise.allSettled(due.docs.map(doc => scheduled(db, doc.id, bucket, deadline)));
     for (const status of results) result[status.status === 'fulfilled' ? status.value : 'failed']++;
-    if (due.size < 3 || result.failed) break;
+    if (due.size < 3 || results.some(entry => entry.status === 'rejected')) break;
   }
-  return result;
+  const remaining = await db.collection(jobs).where('due', '<=', Date.now()).limit(1).get();
+  return { ...result, backlog: !remaining.empty };
 }

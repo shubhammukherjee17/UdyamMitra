@@ -66,6 +66,30 @@ function send(method, { actor = 'editor', businessId = workspace.id, receiptId, 
   }));
 }
 
+test('private Firestore receipts handle a full-size file, retry, corruption and cleanup', async () => {
+  const previous = process.env.RECEIPT_BACKEND;
+  process.env.RECEIPT_BACKEND = 'firestore';
+  try {
+    const contents = Buffer.concat([pdf, Buffer.alloc(4 * 1024 * 1024 - pdf.length, 97)]);
+    const saved = await send('PUT', { contents });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const receiptId = (await saved.json()).receipt.id;
+    assert.equal((await (await send('PUT', { contents })).json()).receipt.id, receiptId);
+    assert.equal((await send('GET', { receiptId, actor: 'outsider' })).status, 403);
+    assert.deepEqual(Buffer.from(await (await send('GET', { receiptId })).arrayBuffer()), contents);
+    const objects = workspace.collection('_receiptObjects');
+    const docs = await objects.get();
+    assert.equal(docs.size, 7);
+    await docs.docs.find(d => d.id.endsWith('-0')).ref.update({ bytes: Buffer.from('damaged') });
+    assert.equal((await send('GET', { receiptId })).status, 409);
+    assert.equal((await send('DELETE', { receiptId })).status, 200);
+    assert.equal((await objects.get()).size, 0);
+  } finally {
+    if (previous === undefined) delete process.env.RECEIPT_BACKEND;
+    else process.env.RECEIPT_BACKEND = previous;
+  }
+});
+
 test('disabled uploads return before creating an attachment or opening the bucket', async () => {
   const previous = process.env.NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED;
   try {

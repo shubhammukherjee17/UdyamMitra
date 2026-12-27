@@ -59,7 +59,8 @@ test('Only the server can read or change financial health snapshots and schedule
 
 test('Backup frames and schedules are private and staged workspace IDs cannot be claimed', async () => {
   for (const db of [getOwnerDb(), getManagerDb(), getUnauthDb()]) {
-    for (const path of ['_backupSchedules/biz_main', '_recoveryReservations/held', '_recoveryVault/owner_user/points/p', '_recoveryVault/owner_user/points/p/frames/0']) {
+    for (const path of ['_jobStatus/recovery', 'businesses/biz_main/_receiptObjects/sample',
+      '_backupSchedules/biz_main', '_recoveryReservations/held', '_recoveryVault/owner_user/points/p', '_recoveryVault/owner_user/points/p/frames/0']) {
       await assertFails(db.doc(path).get());
       await assertFails(db.doc(path).set({ enabled: true }));
     }
