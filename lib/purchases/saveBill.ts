@@ -1,5 +1,7 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
 import { createHash } from 'node:crypto';
+import { reserveNumber } from '@/lib/transactions/documentNumber';
 import { itemDisplayName } from '@/lib/inventory/catalog';
 import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
@@ -115,6 +117,7 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
     const itemIds = [...new Set([...units.keys(), ...Object.keys(prior?.stockPosting ?? {})])];
     const itemDocs = itemIds.length ? await tx.getAll(...itemIds.map((id) => business.collection('items').doc(id))) : [];
     const items = new Map(itemDocs.flatMap((doc) => doc.exists ? [[doc.id, { ...doc.data(), id: doc.id } as Item]] : []));
+    await reserveNumber(tx, business, billRef.id, { ...input, partyName: vendor?.name || input.vendorName }, true, prior);
     const billItems = input.items.map(({ itemId, name, orderLineIndex, ...line }, index) => {
       const item = items.get(itemId);
       const oldLine = itemId ? prior?.items?.find((row) => row.itemId === itemId) : undefined;
@@ -173,5 +176,5 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
     return { invoice: { ...bill, id: billRef.id }, ...(initial ? { payment: { ...initial, id: paymentRef.id } } : {}),
       ...(order ? { order } : {}) };
   };
-  return approval ? write(approval.tx) : db.runTransaction(write);
+  return approval ? write(approval.tx) : runPosting(db, write);
 }

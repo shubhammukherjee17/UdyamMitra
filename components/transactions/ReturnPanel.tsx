@@ -45,7 +45,8 @@ export function ReturnPanel({ source, canEdit }: { source: Transaction; canEdit:
     setPending(true);
     setError('');
     setFeedback('');
-    const input = { side: sales ? 'sales' as const : 'purchases' as const, sourceId: source.id, date, reason, lines };
+    const input = { side: sales ? 'sales' as const : 'purchases' as const, sourceId: source.id, date, reason, lines,
+      revision: (sales ? source.saleRevision : source.purchaseRevision) ?? 0 };
     const payload = JSON.stringify(input);
     if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() };
     try {

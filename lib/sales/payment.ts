@@ -6,6 +6,7 @@ import { cashMovements } from '@/lib/transactions/cashFlow';
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 export const paymentRequest = z.object({
   businessId: id, invoiceId: id, requestId: z.uuid(), amount: z.number(),
+  revision: z.number().int().nonnegative().optional(),
 }).strict();
 export type PaymentRequest = z.infer<typeof paymentRequest>;
 

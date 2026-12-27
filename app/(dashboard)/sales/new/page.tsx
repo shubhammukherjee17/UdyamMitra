@@ -58,7 +58,7 @@ function SaleForm({ editId, isQuotation }: { editId: string | null; isQuotation:
       customerName: '',
       customerPhone: '',
       customerAddress: '',
-      number: `${isQuotation ? 'QUO' : 'INV'}-${Date.now().toString().slice(-6)}`,
+      number: `${isQuotation ? 'QUO' : 'INV'}-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`,
       date: format(new Date(), 'yyyy-MM-dd'),
       dueDate: '',
       items: [{ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 18, taxAmount: 0, totalAmount: 0, netAmount: 0 }],

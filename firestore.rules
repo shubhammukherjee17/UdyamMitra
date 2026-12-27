@@ -346,9 +346,7 @@ service cloud.firestore {
           (resource.data.get('type', null) != 'purchase_invoice' ||
             (isPurchaseDraft(resource.data) && resource.data.get('linkedPurchaseBillId', null) == null)) &&
           isUnconvertedOrder(resource.data) &&
-          (resource.data.get('type', null) != 'sale_invoice' ||
-            (!('stockPosting' in resource.data) && resource.data.get('amountPaid', 0) == 0 &&
-              !(resource.data.get('status', '') in ['paid', 'partially_paid'])));
+          resource.data.get('type', null) != 'sale_invoice';
       }
 
       // Customers and suppliers

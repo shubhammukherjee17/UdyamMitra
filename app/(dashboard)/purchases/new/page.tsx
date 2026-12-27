@@ -75,7 +75,7 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
       vendorName: '',
       vendorPhone: '',
       vendorAddress: '',
-      number: `BILL-${Date.now().toString().slice(-6)}`,
+      number: `BILL-${crypto.randomUUID().replaceAll('-', '').slice(0, 11).toUpperCase()}`,
       date: format(new Date(), 'yyyy-MM-dd'),
       items: [{ itemId: '', name: '', quantity: 1, rate: 0, discount: 0, taxRate: 18, taxAmount: 0, totalAmount: 0, netAmount: 0 }],
       amountPaid: 0

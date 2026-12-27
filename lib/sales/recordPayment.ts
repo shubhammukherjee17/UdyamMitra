@@ -1,5 +1,6 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
-import { requireDirectPosting } from '@/lib/approvals/audit';
+import { requireDirectPosting, writeBusinessAudit } from '@/lib/approvals/audit';
 import { isPostedTransaction } from '@/lib/parties/ledger';
 import type { Firestore } from 'firebase-admin/firestore';
 import { salesIndexRef, writeSalesIndex, type Amounts } from '@/lib/sales/salesIndex';
@@ -18,7 +19,7 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
   const invoiceRef = business.collection('transactions').doc(input.invoiceId);
   const paymentRef = business.collection('transactions').doc(`pay-${input.requestId}`);
   const date = new Date().toISOString();
-  return db.runTransaction(async (tx) => {
+  return runPosting(db, async (tx) => {
     await requireLedgerEdit(tx, business, uid, purchase ? 'purchases' : 'sales');
     const [invoiceSnapshot, paymentSnapshot, index] = await tx.getAll(invoiceRef, paymentRef, (purchase ? purchaseIndexRef : salesIndexRef)(business, invoiceRef.id));
     const saved = invoiceSnapshot.data() as Omit<Transaction, 'id'> | undefined;
@@ -31,6 +32,11 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
       }
       return { invoice: { ...saved, id: invoiceRef.id }, payment: { ...previous, id: paymentRef.id } };
     }
+    const revision = (purchase ? saved.purchaseRevision : saved.saleRevision) ?? 0;
+    if (input.revision !== undefined && input.revision !== revision) {
+      throw new SaleError(409, 'The balance changed. Reload and verify payments before trying again.');
+    }
+    if (saved.status === 'draft') throw new SaleError(409, 'Post the document before recording payment.');
     if (purchase) {
       await requireDirectPosting(tx, business, uid, input.requestId);
       if (!isPostedTransaction({ ...saved, id: invoiceRef.id })) throw new SaleError(409, 'Post the bill before recording a payment.');
@@ -55,6 +61,8 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
     if (purchase) writePurchases(tx, business, [{ row: { ...saved, ...updates, id: invoiceRef.id }, previous: index.data() as PurchaseAmounts | undefined }]);
     else writeSalesIndex(tx, business, [{ row: { ...saved, ...updates, id: invoiceRef.id }, previous: index.data() as Amounts | undefined }]);
     tx.create(paymentRef, payment);
+    writeBusinessAudit(tx, business, { actor: uid, action: purchase ? 'Record supplier payment' : 'Record customer payment',
+      reference: invoiceRef.id, outcome: 'accepted', detail: paymentRef.id });
     return { invoice: { ...saved, ...updates, id: invoiceRef.id }, payment: { ...payment, id: paymentRef.id } };
   });
 }

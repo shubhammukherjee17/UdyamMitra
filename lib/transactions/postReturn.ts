@@ -1,5 +1,7 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
 import { createHash } from 'node:crypto';
+import { writeBusinessAudit } from '@/lib/approvals/audit';
 import { salesIndexRef, writeSalesIndex, type Amounts } from '@/lib/sales/salesIndex';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { Item, Transaction } from '@/types';
@@ -44,7 +46,7 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
   const now = new Date().toISOString();
   const today = returnCalendarDay();
 
-  return db.runTransaction(async (tx) => {
+  return runPosting(db, async (tx) => {
     await requireLedgerEdit(tx, business, uid, input.side);
     const [original, replay, index] = await tx.getAll(sourceRef, receipt, (sales ? salesIndexRef : purchaseIndexRef)(business, sourceRef.id));
     const source = { ...original.data(), id: original.id } as Source;
@@ -56,6 +58,10 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
       return { invoice: source, note: { ...previous.data(), id: previous.id } as Transaction };
     }
     if (!isPostedTransaction(source)) throw new SaleError(409, 'Returns require a posted invoice or bill.');
+    const currentRevision = (sales ? source.saleRevision : source.purchaseRevision) ?? 0;
+    if (input.revision !== undefined && input.revision !== currentRevision) {
+      throw new SaleError(409, 'The document changed. Reload and verify prior returns before trying again.');
+    }
     if (input.date < source.date.slice(0, 10) || input.date > today) {
       throw new SaleError(400, 'Use a return date between the original document date and today.');
     }
@@ -137,6 +143,8 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
     ]);
     tx.create(receipt, { signature, noteId: noteRef.id, date: now });
     tx.update(sourceRef, updates);
+    writeBusinessAudit(tx, business, { actor: uid, action: sales ? 'Post sales return' : 'Post purchase return',
+      reference: sourceRef.id, outcome: 'accepted', detail: noteRef.id });
     return { invoice: { ...source, ...updates }, note: { ...note, id: noteRef.id } };
   });
 }

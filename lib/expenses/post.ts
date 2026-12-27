@@ -1,3 +1,4 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { createHash } from 'node:crypto';
 import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import type { Expense, Item } from '@/types';
@@ -98,7 +99,7 @@ async function recordExpense(db: Firestore, business: DocumentReference, uid: st
       reference: ref.id, outcome: 'accepted', detail: category.name });
     return { expense: { ...saved, id: ref.id } };
   };
-  return operation ? write(operation.tx) : db.runTransaction(write);
+  return operation ? write(operation.tx) : runPosting(db, write);
 }
 
 async function removeExpenses(db: Firestore, business: DocumentReference, uid: string, expenseIds: string[]) {
@@ -106,7 +107,7 @@ async function removeExpenses(db: Firestore, business: DocumentReference, uid: s
   const now = new Date().toISOString();
   const expenses = business.collection('expenses');
   const adjustments = business.collection('stock_adjustments');
-  return db.runTransaction(async tx => {
+  return runPosting(db, async tx => {
     await requireLedgerEdit(tx, business, uid, 'expenses');
     const stored = (await tx.getAll(...ids.map(id => expenses.doc(id)))).filter(doc => doc.exists);
     if (stored.some(doc => doc.get('receiptAttachment'))) {

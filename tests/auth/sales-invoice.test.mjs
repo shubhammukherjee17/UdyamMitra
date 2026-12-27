@@ -297,7 +297,7 @@ test('anonymous, unrelated, revoked and view-only callers cannot post, and inval
 });
 
 test('concurrent invoices cannot overdraw stock and replaying the winner never deducts twice', async () => {
-  const requests = [input({ items: [line('rice', 6)] }), input({ items: [line('rice', 6)] })];
+  const requests = [input({ items: [line('rice', 6)] }), input({ number: 'OTHER', items: [line('rice', 6)] })];
   const statuses = await Promise.all(requests.map(async (payload) => (await post(payload)).status));
   assert.deepEqual([...statuses].sort(), [200, 409]);
   const winner = requests[statuses.indexOf(200)];
@@ -334,7 +334,7 @@ test('editing unpaid invoices restores stock, rejects stale edits, and does not 
   assert.equal((await movements.get()).size, 3);
   await transactions.doc('legacy').create({ type: 'sale_invoice', status: 'unpaid', amountPaid: 0, items: [line('rice', 1)] });
   assert.equal((await post(input({ invoiceId: 'legacy', revision: 0, items: [line('rice', 2)] }))).status, 409);
-  assert.equal((await post(input({ invoiceId: 'legacy', revision: 0, items: [line('rice', 1, 60)] }))).status, 200);
+  assert.equal((await post(input({ number: 'OLD', invoiceId: 'legacy', revision: 0, items: [line('rice', 1, 60)] }))).status, 200);
   assert.equal((await item.get()).get('currentStock'), 8);
 });
 
@@ -436,7 +436,7 @@ test('customer credit uses posted invoices and collections instead of the stale 
   await business.collection('parties').doc('sample').update({ openingBalance: -10, currentBalance: -9999, creditLimit: 75 });
   const first = input({ items: [line('rice', 1, 60, 0)] });
   assert.equal((await post(first)).status, 200);
-  const next = input({ items: [line('rice', 1, 10, 0)] });
+  const next = input({ number: 'NEXT', items: [line('rice', 1, 10, 0)] });
   const denied = await post(next);
   assert.equal(denied.status, 409);
   assert.match((await denied.json()).error, /credit limit/);
@@ -446,7 +446,7 @@ test('customer credit uses posted invoices and collections instead of the stale 
 
 test('competing invoices cannot both consume the same customer credit', async () => {
   await business.collection('parties').doc('sample').update({ openingBalance: -10, creditLimit: 75 });
-  const operations = [input({ items: [line('rice', 1, 45, 0)] }), input({ items: [line('rice', 1, 45, 0)] })];
+  const operations = [input({ items: [line('rice', 1, 45, 0)] }), input({ number: 'OTHER', items: [line('rice', 1, 45, 0)] })];
   const responses = await Promise.all(operations.map((operation) => post(operation)));
   assert.deepEqual(responses.map(({ status }) => status).sort(), [200, 409]);
   assert.equal((await item.get()).get('currentStock'), 9);
@@ -531,6 +531,47 @@ test('Scanned drafts are searchable after migration but cannot accrue payments',
   assert.equal((await readPurchaseTotals(business, '2026-12')).due, 0);
 });
 
+test('Concurrent number collisions post once and a corrected number releases the old reservation', async () => {
+  const make = number => input({ number, items: [line('rice', 1)] });
+  const requests = [make('A-025'), make(' a-025 ')];
+  const results = await Promise.all(requests.map(payload => post(payload)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const winner = requests[results.findIndex(r => r.status === 200)];
+  assert.equal((await post(winner)).status, 200);
+  assert.equal((await item.get()).get('currentStock'), 9);
+  assert.equal((await business.collection('business_audit').get()).size, 1);
+  assert.equal((await post({ ...make('B-025'), invoiceId: winner.requestId, revision: 1 })).status, 200);
+  assert.equal((await post(make('A-025'))).status, 200);
+  assert.equal((await post({ ...make('A-025'), date: '2027-04-01', dueDate: undefined })).status, 200);
+  assert.equal((await post({ ...make('a-025'), date: '2027-03-31', dueDate: undefined })).status, 409);
+});
+
+test('Legacy numbers remain protected before and after indexing, scoped to the supplier', async () => {
+  await transactions.doc('old').set({ type:'purchase_invoice', status:'unpaid', number:'MiXeD', date:'2026-08-03',
+    partyId:'supplier', partyName:'Sample Supplier', grandTotal:100, amountPaid:0, items:[] });
+  const bill = purchase({ number: 'mixed', items: [line('rice', 1)] });
+  assert.equal((await postPurchase(bill)).status, 409);
+  assert.equal((await requestPurchase(purchaseOverview, {})).status, 200);
+  assert.equal((await postPurchase(bill)).status, 409);
+  await business.collection('parties').doc('second').set({ type:'vendor', name:'Sample Supplier' });
+  assert.equal((await postPurchase({ ...bill, partyId:'second' })).status, 200);
+  assert.equal((await postPurchase({ ...bill, partyId:'second', requestId:randomUUID() })).status, 409);
+});
+
+test('Draft payments fail, stale partial payments fail and exact retries remain idempotent', async () => {
+  const ref = await seedInvoice({ status: 'draft' });
+  assert.equal((await postPayment(ref.id, 10)).status, 409);
+  await ref.update({ status: 'unpaid' });
+  const attempt = requestId => requestPurchase(POST_PAYMENT, { requestId, invoiceId: ref.id, amount: 10, revision: 0 }, 'billing');
+  const ids = [randomUUID(), randomUUID()];
+  const results = await Promise.all(ids.map(attempt));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  assert.equal((await attempt(ids[results.findIndex(r => r.status === 200)])).status, 200);
+  assert.equal((await ref.get()).get('amountPaid'), 10);
+  assert.equal((await linkedReceipts(ref.id)).size, 1);
+  assert.equal((await business.collection('business_audit').get()).size, 1);
+});
+
 const returnPayload = (side, sourceId, quantity) => ({
   side, sourceId, businessId: business.id, requestId: randomUUID(), date: '2026-12-02',
   lines: [{ index: 0, quantity }],
@@ -561,6 +602,7 @@ test('partial and full sales returns restore posted godown stock and reverse ori
   assert.equal((await item.get()).get('currentStock'), 7);
   assert.equal((await item.get()).get('stockByGodown')[0].quantity, 7);
   const first = returnPayload('sales', invoice.id, 1);
+  first.revision = invoice.saleRevision;
   for (const [actor, status] of [[null, 401], ['viewer', 403], ['buyer', 403], ['outsider', 403]]) {
     assert.equal((await sendReturn(first, actor)).status, status);
   }
@@ -574,6 +616,7 @@ test('partial and full sales returns restore posted godown stock and reverse ori
   assert.equal(invoiceBalanceDue(initial.invoice), 0.11);
   assert.equal((await item.get()).get('stockByGodown')[0].quantity, 8);
   assert.equal((await (await sendReturn(first, 'billing')).json()).note.id, initial.note.id);
+  assert.equal((await sendReturn({ ...first, requestId: randomUUID() }, 'billing')).status, 409);
   assert.equal((await sendReturn({ ...first, lines: [{ index: 0, quantity: 2 }] }, 'billing')).status, 409);
   assert.equal((await postPayment(invoice.id, 0.12)).status, 409);
   assert.equal((await post(input({ invoiceId: invoice.id, revision: initial.invoice.saleRevision }), 'billing')).status, 409);
@@ -722,7 +765,7 @@ test('clean and older scanned drafts post only when reviewed and legacy posted q
     const draft = { type: 'purchase_invoice', status, category: 'Scanned Receipt', amountPaid: 0, items: [line('', 2)] };
     assert.equal(isPostedTransaction(draft), false);
     await transactions.doc(draftId).create(draft);
-    const payload = purchase({ billId: draftId, revision: 0, items: [line('rice', 2)] });
+    const payload = purchase({ number: draftId, billId: draftId, revision: 0, items: [line('rice', 2)] });
     assert.equal((await postPurchase(payload)).status, 200);
     assert.equal((await postPurchase(payload)).status, 200);
     assert.equal(isPostedTransaction((await transactions.doc(draftId).get()).data()), true);
@@ -730,7 +773,7 @@ test('clean and older scanned drafts post only when reviewed and legacy posted q
   assert.equal((await item.get()).get('currentStock'), 14);
   await transactions.doc('legacy-bill').create({ type: 'purchase_invoice', status: 'unpaid', amountPaid: 0, items: [line('rice', 1)] });
   assert.equal((await postPurchase(purchase({ billId: 'legacy-bill', revision: 0, items: [line('rice', 2)] }))).status, 409);
-  assert.equal((await postPurchase(purchase({ billId: 'legacy-bill', revision: 0, items: [line('rice', 1, 50)] }))).status, 200);
+  assert.equal((await postPurchase(purchase({ number: 'OLD', billId: 'legacy-bill', revision: 0, items: [line('rice', 1, 50)] }))).status, 200);
   assert.equal((await item.get()).get('currentStock'), 14);
   assert.equal((await movements.get()).size, 2);
 });

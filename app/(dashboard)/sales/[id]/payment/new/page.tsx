@@ -22,8 +22,8 @@ export default function RecordPaymentPage() {
   const invoice = transactions.find((row) => row.id === id && row.type === 'sale_invoice');
   if (isLoading) return <p className="p-8 text-center text-slate-500">Loading invoice…</p>;
   const balanceDue = invoice ? invoiceBalanceDue(invoice) : null;
-  if (!invoice || balanceDue === null || balanceDue <= 0 || ['paid', 'cancelled'].includes(invoice.status)) {
-    const message = !invoice ? 'Invoice not found.' : invoice.status === 'cancelled'
+  if (!invoice || balanceDue === null || balanceDue <= 0 || ['paid', 'cancelled', 'draft'].includes(invoice.status)) {
+    const message = !invoice ? 'Invoice not found.' : invoice.status === 'draft' ? 'Post this invoice before recording a payment.' : invoice.status === 'cancelled'
       ? 'This invoice is cancelled.' : balanceDue === null ? 'The recorded invoice balance could not be verified.'
       : 'This invoice is already fully paid.';
     return (
@@ -57,7 +57,7 @@ function PaymentForm({ invoice, balanceDue }: { invoice: Transaction; balanceDue
     try {
       collectionCents(amount);
       requestId.current ??= crypto.randomUUID();
-      if (!await recordSalePayment({ invoiceId: invoice.id, amount, requestId: requestId.current }) || !isCurrent()) return;
+      if (!await recordSalePayment({ invoiceId: invoice.id, amount, revision: invoice.saleRevision ?? 0, requestId: requestId.current }) || !isCurrent()) return;
       requestId.current = null;
       addNotification('Payment recorded successfully.', 'success');
       router.push('/sales/' + invoice.id);

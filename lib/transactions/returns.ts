@@ -5,6 +5,7 @@ import { quantityUnits } from '@/lib/sales/invoice';
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 export const returnRequest = z.strictObject({
   businessId: id, sourceId: id, requestId: z.uuid(),
+  revision: z.number().int().nonnegative().optional(),
   side: z.enum(['sales', 'purchases']),
   date: z.iso.date(),
   reason: z.string().trim().max(500).optional(),

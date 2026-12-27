@@ -1,3 +1,4 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { createHash } from 'node:crypto';
 import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import { asRecord, clinicActor, clinicRecord, requireClinicEditor } from '@/lib/clinic/server';
@@ -62,7 +63,7 @@ export async function postClinicOperation(db: Firestore, user: { uid: string; na
   const actorName = clinicActor(user);
   const signature = createHash('sha256').update(JSON.stringify({ uid: user.uid, ...input })).digest('hex');
 
-  return db.runTransaction(async tx => {
+  return runPosting(db, async tx => {
     const actorRole = await requireClinicEditor(tx, business, user.uid);
     const existing = await tx.get(receiptRef);
     if (existing.exists) {

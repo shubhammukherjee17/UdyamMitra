@@ -1,4 +1,14 @@
-# UdyamMitra release audit · 26 December 2026
+# UdyamMitra release audit
+
+## Phase 1B · Transaction integrity · 27 December 2026
+
+- Sales invoices reserve a business-wide number for the April–March year. Purchase bills reserve one per supplier ID or normalized walk-in supplier name for that year. Comparisons trim the ends, normalize Unicode to NFC and ignore case. Drafts do not reserve numbers. Cancelled documents retain theirs. Correcting a number releases only a reservation held by that document.
+- The posting transaction checks the number, writes its reservation, posts inventory and ledger effects, updates projections and records the audit event together. A replay of a committed request returns its result without another event. Existing duplicates require review and are never silently renumbered.
+- Once the search index is ready, the lookup reads exact number matches and verifies relevant source documents. Before preparation completes, it reads selected fields for the document type and financial year. Finish index preparation via Sales and Purchases after restoring a large workspace to avoid repeated year scans.
+- Current payment and return forms submit the displayed document revision. A conflict requires refreshing and checking earlier activity. Older API callers that omit the revision retain balance and quantity validation but cannot detect every stale partial submission. Draft sales invoices reject collections. Firestore rules protect legacy sales invoices against direct deletion.
+- Posting retries once with fresh reads if Firestore closes a transaction during contention and returns the specific closed-transaction error. Permission, validation and other invalid argument failures are propagated.
+
+## 26 December 2026 release
 
 **Published to [udyammitra.vercel.app](https://udyammitra.vercel.app/).** The Vercel CLI promoted deployment dpl_9uBUWCV455YeizhEYjPASiRhwRh6 from the local checkout. The prior deployment was dpl_DZBkYyNbzRuHpt4ULvjCLskTkYhD. These deployment identifiers describe the 26 December release before the GitHub dashboard optimization.
 

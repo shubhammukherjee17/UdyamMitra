@@ -65,13 +65,13 @@ export default function PurchaseBillPage() {
         </>}
       </dl>
       {canEdit && !draft && bill.status !== 'cancelled' && due !== null && due > 0 &&
-        <SupplierPayment key={bill.id} id={bill.id} due={due} />}
+        <SupplierPayment key={bill.id} id={bill.id} due={due} revision={bill.purchaseRevision ?? 0} />}
       <ReturnPanel key={bill.id} source={bill} canEdit={canEdit} />
     </div>
   );
 }
 
-function SupplierPayment({ id, due }: { id: string; due: number }) {
+function SupplierPayment({ id, due, revision }: { id: string; due: number; revision: number }) {
   const save = useTransactionStore(state => state.recordPurchasePayment);
   const request = useRef<{ amount: number; requestId: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,7 +86,7 @@ function SupplierPayment({ id, due }: { id: string; due: number }) {
       setBusy(true);
       setMessage('');
       try {
-        if (await save({ invoiceId: id, ...request.current })) {
+        if (await save({ invoiceId: id, revision, ...request.current })) {
           request.current = null;
           form.reset();
           setMessage('Payment recorded.');

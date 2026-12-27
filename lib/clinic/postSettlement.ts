@@ -1,3 +1,4 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import { asRecord, clinicActor, clinicRecord, requireClinicEditor } from '@/lib/clinic/server';
@@ -28,7 +29,7 @@ export async function postClinicSettlement(db: Firestore, user: { uid: string; n
     }
   }
 
-  return db.runTransaction(async tx => {
+  return runPosting(db, async tx => {
     const actorRole = await requireClinicEditor(tx, business, user.uid);
     const previous = await tx.get(receipt);
     if (previous.exists) {

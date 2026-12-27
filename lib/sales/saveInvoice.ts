@@ -1,4 +1,7 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { createHash } from 'node:crypto';
+import { reserveNumber } from '@/lib/transactions/documentNumber';
+import { writeBusinessAudit } from '@/lib/approvals/audit';
 import { salesIndexRef, writeSalesIndex, type Amounts } from '@/lib/sales/salesIndex';
 import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
@@ -129,6 +132,7 @@ export async function saveInvoice(
     const items = new Map(itemDocs.flatMap((item) => item.exists ? [[item.id, { ...item.data(), id: item.id } as Item]] : []));
     const godowns = previous && !previous.stockPosting ? []
       : (await tx.get(business.collection('godowns'))).docs.map(({ id }) => id);
+    await reserveNumber(tx, business, invoiceRef.id, input, false, previous);
     const invoiceItems = input.items.map((line, index) => {
       const item = items.get(line.itemId);
       const oldLine = previous?.items.find(({ itemId }) => itemId === line.itemId);
@@ -189,6 +193,8 @@ export async function saveInvoice(
     };
     if (!input.dueDate) delete invoice.dueDate;
     tx.set(invoiceRef, invoice);
+    writeBusinessAudit(tx, business, { actor: uid, action: previous ? 'Update sales invoice' : 'Post sales invoice',
+      reference: invoiceRef.id, outcome: 'accepted', detail: invoice.number });
     writeSalesIndex(tx, business, [{ row: { ...invoice, id: invoiceRef.id }, previous: index.data() as Amounts | undefined }]);
     if (quotation) {
       const updates = { quotationStatus: 'converted' as const, convertedInvoiceId: invoiceRef.id, lastModifiedAt: date };
@@ -207,5 +213,5 @@ export async function saveInvoice(
       ...(quotation ? { quotation } : {}),
     };
   };
-  return recurrence ? write(recurrence.tx) : db.runTransaction(write);
+  return recurrence ? write(recurrence.tx) : runPosting(db, write);
 }

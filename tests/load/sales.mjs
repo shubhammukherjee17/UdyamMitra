@@ -14,6 +14,7 @@ const hooks = registerHooks({
 });
 const { prepareSalesIndex, readSalesTotals, searchInvoices } = await import('../../lib/sales/salesIndex.ts');
 const { preparePurchases, readPurchaseTotals } = await import('../../lib/purchases/purchaseIndex.ts');
+const { reserveNumber } = await import('../../lib/transactions/documentNumber.ts');
 const app = initializeApp({ projectId });
 const db = getFirestore(app);
 const business = db.collection('businesses').doc();
@@ -63,7 +64,12 @@ try {
     const result = await searchInvoices(business, id.toLowerCase(), undefined, purchases);
     assert.deepEqual(result.rows.map(row => row.id), [id]);
   };
-  for (const run of [totals, exact, broad]) {
+  const duplicate = async i => {
+    const row = { number: 'inv-' + String(i * 97).padStart(5, '0'), date: '2026-12-13', partyId: 'party-' + i * 97 % 100 };
+    await assert.rejects(db.runTransaction(tx => reserveNumber(tx, business, 'other-' + i, row, purchases)),
+      error => error.status === 409 && /financial year/.test(error.message));
+  };
+  for (const run of [totals, exact, broad, duplicate]) {
     const times = [];
     const begin = performance.now();
     await Promise.all(Array.from({ length: parallel }, async (_, worker) => {

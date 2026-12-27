@@ -1,3 +1,4 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { createHash } from 'node:crypto';
 import { runIdempotentTransaction } from '@/lib/firebase/idempotentTransaction';
 import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
@@ -131,7 +132,7 @@ export async function manageApproval(db: Firestore, uid: string, request: Approv
 
 export async function listApprovals(db: Firestore, businessId: string, uid: string, tab: 'requests' | 'audit', after: string | null) {
   const business = db.collection('businesses').doc(businessId);
-  return db.runTransaction(async tx => {
+  return runPosting(db, async tx => {
     const [workspace, member, policy] = await tx.getAll(business, business.collection('members').doc(uid), approvalPolicy(business));
     const owner = workspace.get('ownerId') === uid;
     const active = member.exists && [undefined, 'active'].includes(member.get('status'));

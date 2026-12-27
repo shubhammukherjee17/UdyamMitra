@@ -1,3 +1,4 @@
+import { runPosting } from '@/lib/transactions/runPosting';
 import { createHash } from 'node:crypto';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { ClinicAuditLog, ClinicBill, ClinicDoctor, ClinicInventoryItem, ClinicPaymentRecord, ClinicService, ClinicStockAdjustment, Patient } from '@/types/clinic';
@@ -43,7 +44,7 @@ export async function postClinicBill(db: Firestore, user: { uid: string; name?: 
     quantities.set(line.itemId, (quantities.get(line.itemId) ?? 0) + quantityUnits(line.quantity));
   }
 
-  return db.runTransaction(async tx => {
+  return runPosting(db, async tx => {
     const actorRole = await requireClinicEditor(tx, business, user.uid);
     const receipt = await tx.get(receiptRef);
 

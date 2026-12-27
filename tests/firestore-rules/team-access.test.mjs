@@ -50,7 +50,7 @@ const getUnauthDb = () => testEnv.unauthenticatedContext().firestore();
 
 test('Financial summaries and search terms are server-managed even for owners', async () => {
   for (const key of ['_salesIndex/invoice', '_salesTotals/all-0', '_salesTotals/progress',
-    '_purchaseIndex/bill', '_supplierDues/vendor', '_purchaseTotals/progress', '_purchaseTotals/all-0']) {
+    '_purchaseIndex/bill', '_supplierDues/vendor', '_purchaseTotals/progress', '_purchaseTotals/all-0', '_documentNumbers/key']) {
     const ref = getOwnerDb().doc('businesses/biz_main/' + key);
     await assertFails(ref.get());
     await assertFails(ref.set({ ready: true, due: 0 }));
@@ -438,6 +438,7 @@ test('Shared transaction types are required at creation and stay fixed on update
   await assertFails(salesEditor.doc(`${path}/missing_type`).set({ number: 'MISSING' }));
   await assertFails(owner.doc(`${path}/unsupported_type`).set({ type: 'unsupported' }));
   await assertFails(salesEditor.doc(`${path}/sale_fixture`).update({ type: 'payment_in' }));
+  await assertFails(owner.doc(`${path}/sale_fixture`).delete());
   await assertFails(owner.doc(`${path}/sale_fixture`).update({ type: 'purchase_invoice' }));
   await assertFails(getRevokedDb().doc(`${path}/sale_fixture`).update({ grandTotal: 200 }));
   await assertFails(owner.doc(`${path}/sale_fixture`).update({ grandTotal: 6000 }));
