@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { splitLocalTax } from '@/lib/sales/invoice';
 import { isPostedTransaction } from '@/lib/parties/ledger';
 import type { Transaction } from '@/types';
 
@@ -186,8 +187,8 @@ export function prepareGstr1Review(input: {
         messages.push(`${label} has inconsistent recorded quantity or tax amounts.`);
         continue;
       }
-      const cgst = intraState ? Math.ceil(tax / 2) : 0;
-      const amounts = { rate, taxable, igst: intraState ? 0 : tax, cgst, stateOrUnionTerritoryTax: intraState ? tax - cgst : 0 };
+      const { cgst, sgst } = splitLocalTax(intraState ? tax : 0);
+      const amounts = { rate, taxable, igst: intraState ? 0 : tax, cgst, stateOrUnionTerritoryTax: sgst };
       groupRate(rates, String(rate), amounts);
       invoiceTax = addTax(invoiceTax, amounts);
       lines.push({ ...amounts, hsn: code, unit, quantity: line.quantity });

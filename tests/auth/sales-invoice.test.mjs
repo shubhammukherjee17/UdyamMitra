@@ -114,6 +114,26 @@ const querySales = (fields = {}, actor = 'viewer') => overview(new Request('http
   body: JSON.stringify({ businessId: business.id, ...fields }),
 }));
 
+test('Old ready summaries repair missing paid amounts and voided receipts once without duplicate posting', async () => {
+  const batch = db.batch();
+  const totals = business.collection('_salesTotals');
+  batch.set(totals.doc('progress'), { ready: true });
+  batch.set(totals.doc('all-0'), { received: 20000 });
+  for (let i = 0; i < 51; i++) {
+    const id = 'repair-' + String(i).padStart(2, '0');
+    const date = '2026-12-01';
+    const status = i === 50 ? 'cancelled' : i === 0 ? 'paid' : 'draft';
+    batch.set(transactions.doc(id), { type: 'sale_invoice', status, date, grandTotal: 1000,
+      ...(i === 50 ? { amountPaid: 200 } : {}), number: id, partyName: 'Buyer' });
+    batch.set(business.collection('_salesIndex').doc(id), { date, month: '2026-12', number: id,
+      customer: 'buyer', sales: i === 0 ? 100000 : 0, received: i === 50 ? 20000 : 0, due: 0 });
+  }
+  await batch.commit();
+  assert.equal((await querySales()).status, 202);
+  for (let i = 0; i < 2; i++) assert.equal((await (await querySales()).json()).received, 1000);
+  assert.equal((await transactions.doc('repair-00').get()).get('amountPaid'), undefined);
+});
+
 test('Sales index enforces view permission and reconciles legacy rows across resumable batches', async () => {
   for (const actor of [null, 'buyer', 'outsider', 'revoked']) {
     assert.equal((await querySales({}, actor)).status, actor ? 403 : 401);

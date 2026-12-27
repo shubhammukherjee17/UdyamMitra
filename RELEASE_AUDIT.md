@@ -28,6 +28,14 @@ Summary reads use 16 partitioned documents and up to three ranked suppliers. The
 
 Run `npm run test:load:purchases` with Node 24 and Java. The local emulator run used 10,000 bills across 100 vendors, ten concurrent workers and 100 requests per operation. Indexing took 30.275 seconds. The 95th percentile was 41 ms for summaries, 9,583 ms for bill search and 10,435 ms for supplier search. These are data-layer measurements for synthetic records. They do not establish hosted throughput or concurrent user capacity.
 
+### Phase 1A · Financial reconciliation
+
+The Sales page upgrades its derived summary on the first authorized visit after release. A version 2 progress marker tracks 50 records per batch. Existing contributions are compared with the source before applying receipt differences. An interrupted visit resumes at the last committed cursor. Posted invoices marked paid with a missing paid amount use the invoice total. An explicit zero stays zero. Draft and cancelled invoices contribute no receipts. Source invoices and historical exports are unchanged.
+
+Dashboard party volumes use party IDs, net of posted returns. Working capital is summed in paise. Cash flow and historical reports exclude payments attached to voided charges. Standalone payments remain part of cash flow. The invoice receipt summary covers recorded invoice payments only. The GSTR-1 review now matches invoice documents when local tax has an odd paise, assigning the remainder to the state component. This is a consistency check, not certification of tax filings.
+
+Regression cases include a two-batch repair, a reload, cancelled and draft payments, an odd-paisa invoice and a synthetic 10,000-invoice report with 5,000 linked receipts. Existing workspaces have not been inspected for historical discrepancies. This migration does not reconstruct deleted source records or repair arbitrary out-of-band edits.
+
 ## Hosted verification
 
 - The original text model timed out. Two replacement NVIDIA models passed structured-response checks. The new primary can fall back once to the second model within the original timeout. Live chat, transaction extraction, financial insights, tax assistant and CSV document scanning all returned 200 with nonempty results. These checks do not establish accounting or tax accuracy.

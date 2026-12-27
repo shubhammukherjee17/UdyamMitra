@@ -60,6 +60,12 @@ export function invoiceLine(line: Line) {
   return { gross, discount, net, tax };
 }
 
+// Preserve the existing invoice document convention for an odd paise.
+export function splitLocalTax(taxPaise: number) {
+  const cgst = Math.floor(taxPaise / 2);
+  return { cgst, sgst: taxPaise - cgst };
+}
+
 export function invoiceTotals(lines: ReturnType<typeof invoiceLine>[]) {
   const sums = lines.reduce((total, line) => ({
     gross: total.gross + line.gross, discount: total.discount + line.discount, tax: total.tax + line.tax,

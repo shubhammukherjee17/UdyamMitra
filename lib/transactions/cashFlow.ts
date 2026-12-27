@@ -1,6 +1,6 @@
 import { format, isValid, parseISO } from 'date-fns';
 import type { Expense, Transaction } from '@/types';
-import { isPostedTransaction, moneyPaise } from '@/lib/parties/ledger';
+import { isPostedTransaction, moneyPaise, postedPaymentPaise } from '@/lib/parties/ledger';
 
 type CashDirection = 'inflow' | 'outflow';
 type CashMovement = {
@@ -45,8 +45,7 @@ export function cashMovements(transactions: Transaction[], expenses: Expense[] =
     if (row.type !== 'sale_invoice' && row.type !== 'purchase_invoice') continue;
     if (!isPostedTransaction(row)) continue;
     // Older invoices can have a recorded payment without a separate receipt.
-    const paid = row.amountPaid ?? (row.status === 'paid' ? row.grandTotal : 0);
-    const paise = moneyPaise(paid) - (linkedPaise.get(row.id) ?? 0);
+    const paise = postedPaymentPaise(row) - (linkedPaise.get(row.id) ?? 0);
     if (paise <= 0) continue;
     movements.push({
       recordId: row.id, direction: row.type === 'sale_invoice' ? 'inflow' : 'outflow',

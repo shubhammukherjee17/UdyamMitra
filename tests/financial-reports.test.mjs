@@ -45,6 +45,45 @@ const data = {
     {id:'service',name:'Delivery',type:'service',unit:'pcs',currentStock:40,purchasePrice:0}],
 };
 const reports = (changes = {}, input = data) => buildFinancialReports(input, {...filters,...changes}, today,'buyer');
+
+test('10,000 invoices and 5,000 receipts reconcile across cash, P&L, GST, balances and aging', () => {
+  const parties = Array.from({ length: 100 }, (_, i) => ({
+    id: 'customer-' + i, type: 'customer', name: 'Customer ' + i, openingBalance: 0,
+  }));
+  const rows = [];
+  for (let i = 0; i < 10000; i++) {
+    const id = 'sale-' + i;
+    const partyId = parties[i % parties.length].id;
+    const paid = i % 2 === 0;
+    const invoice = { ...sale, id, partyId, status: paid ? 'paid' : 'partially_paid', amountPaid: 30 };
+    if (paid) delete invoice.amountPaid;
+    else rows.push({ ...first, id: 'receipt-' + i, partyId, linkedInvoiceId: id });
+    rows.push(invoice);
+  }
+  const result = reports({ end: today }, { ...data, parties, transactions: rows, movements: cashMovements(rows), expenses: [] });
+  assert.equal(result.cash.inflows, 1212000);
+  assert.equal(result.balance.receivable, 912000);
+  assert.equal(result.balance.payable, 0);
+  assert.equal(result.aging.length, 50);
+  assert.equal(result.outputGST, 324000);
+  assert.equal(result.pnl.revenue, 1800000);
+  assert.equal(result.pnl.net, 1200000);
+});
+
+test('Cancelled invoices and draft bills cannot leave orphan payments in reports or aging', () => {
+  const rows = [{ ...sale, status: 'cancelled' }, first, { ...bill, status: 'draft' },
+    { ...first, id: 'out', type: 'payment_out', linkedInvoiceId: 'bill', partyId: 'vendor' }];
+  const result = reports({}, { ...data, transactions: rows, movements: cashMovements(rows),
+    parties: data.parties.map(p => ({ ...p, openingBalance: 0 })) });
+  assert.equal(result.ledger.closingBalance, 0);
+  assert.equal(result.balance.receivable, 0);
+  assert.equal(result.balance.payable, 0);
+  assert.deepEqual(result.aging, []);
+  assert.deepEqual(result.tx, []);
+  assert.equal(result.outputGST, 0);
+  assert.equal(result.inputGST, 0);
+  assert.equal(result.pnl.revenue, 0);
+});
 function dataset(type, changes = {}, input = data) {
   const selected = {...filters,...changes};
   return createReportDataset(type, reports(changes,input), selected,today,input.availability,{item:'Rice',party:'Buyer'});

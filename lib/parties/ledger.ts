@@ -27,6 +27,26 @@ export function isEditablePurchaseBill(row: Pick<Transaction, 'type' | 'status' 
   return row.type === 'purchase_invoice' && (row.status === 'unpaid' || row.status === 'draft') && !(row.amountPaid > 0) && !hasReturns(row);
 }
 
+// Older paid documents can omit amountPaid. An explicit zero is authoritative.
+export function postedPaymentPaise(row: Transaction) {
+  if (!isPostedTransaction(row)) return 0;
+  return Math.max(0, moneyPaise(row.amountPaid ?? (row.status === 'paid' ? row.grandTotal : 0)));
+}
+
+// Check links before filtering by period or removing drafts and cancellations.
+export function excludeVoidedPayments(rows: Transaction[]) {
+  const excluded = new Map<string, Transaction>();
+  for (const row of rows) {
+    if (isCharge(row) && !isPostedTransaction(row)) excluded.set(row.id, row);
+  }
+  if (!excluded.size) return rows;
+  return rows.filter(row => {
+    const charge = row.linkedInvoiceId ? excluded.get(row.linkedInvoiceId) : undefined;
+    return !charge || charge.partyId !== row.partyId ||
+      row.type !== (charge.type === 'sale_invoice' ? 'payment_in' : 'payment_out');
+  });
+}
+
 export function moneyPaise(value: number | undefined) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   const scaled = Math.abs(value) * 100;
@@ -112,7 +132,7 @@ function calculateLedger(party: BalanceParty, transactions: Transaction[], detai
   for (const charge of charges.values()) {
     if (!isPostedTransaction(charge)) continue;
     const amount = Math.max(0, moneyPaise(charge.grandTotal));
-    const paid = Math.max(0, moneyPaise(charge.amountPaid ?? (charge.status === 'paid' ? charge.grandTotal : 0)));
+    const paid = postedPaymentPaise(charge);
     const actual = linked.get(charge.id) ?? 0;
     const missing = Math.max(0, paid - actual);
     const sale = charge.type === 'sale_invoice';

@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { usePermission } from '@/hooks/useAuth';
-import { hasReturns, isEditablePurchaseBill, isPurchaseDraft } from '@/lib/parties/ledger';
+import { hasReturns, isEditablePurchaseBill, isPurchaseDraft, postedPaymentPaise } from '@/lib/parties/ledger';
 import { invoiceBalanceDue } from '@/lib/sales/payment';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { ReturnPanel } from '@/components/transactions/ReturnPanel';
@@ -59,7 +59,7 @@ export default function PurchaseBillPage() {
       <dl className="ml-auto grid w-fit grid-cols-2 gap-x-8 gap-y-2 text-sm">
         <dt>Total</dt><dd className="text-right text-white">{rupees.format(bill.grandTotal)}</dd>
         {!draft && <>
-          <dt>Amount paid</dt><dd className="text-right">{rupees.format(bill.amountPaid ?? 0)}</dd>
+          <dt>Amount paid</dt><dd className="text-right">{rupees.format(postedPaymentPaise(bill) / 100)}</dd>
           {hasReturns(bill) && <><dt>Return debit</dt><dd className="text-right">{rupees.format(bill.returnedTotal ?? 0)}</dd></>}
           {due !== null && <><dt>Balance due</dt><dd className="text-right">{rupees.format(due)}</dd></>}
         </>}

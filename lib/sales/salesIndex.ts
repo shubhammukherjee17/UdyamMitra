@@ -1,6 +1,6 @@
 import { FieldPath, FieldValue, type DocumentReference, type Transaction as Tx } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
-import { moneyPaise, isPostedTransaction } from '@/lib/parties/ledger';
+import { moneyPaise, isPostedTransaction, postedPaymentPaise } from '@/lib/parties/ledger';
 import { invoiceBalanceDue } from '@/lib/sales/payment';
 import type { Transaction } from '@/types';
 
@@ -48,7 +48,7 @@ export function writeSalesIndex(tx: Tx, business: DocumentReference, changes: Ch
     const date = row.date ?? '';
     const month = /^\d{4}-\d{2}/.test(date) ? date.slice(0, 7) : '';
     const sales = posted ? moneyPaise(row.grandTotal) * (invoice ? 1 : -1) : 0;
-    const received = invoice ? moneyPaise(row.amountPaid) : 0;
+    const received = invoice ? postedPaymentPaise(row) : 0;
     const due = posted && invoice ? moneyPaise(invoiceBalanceDue(row) ?? 0) : 0;
     const shard = createHash('sha256').update(row.id).digest()[0] % shards;
     add('all-' + shard, 'received', received - (previous?.received ?? 0));
@@ -79,7 +79,10 @@ export function writeSalesIndex(tx: Tx, business: DocumentReference, changes: Ch
 // behind the cursor already have a projection from their own posting transaction.
 export async function prepareSalesIndex(tx: Tx, business: DocumentReference) {
   const marker = business.collection('_salesTotals').doc('progress');
-  const state = (await tx.get(marker)).data();
+  const saved = (await tx.get(marker)).data();
+  // Revisit v1 projections once. Apply differences against each stored contribution
+  // so a retry or a payment during migration cannot count a receipt twice.
+  const state = saved?.version === 2 ? saved : undefined;
   if (state?.ready) return true;
   let query = business.collection('transactions').where('type', 'in', ['sale_invoice', 'sales_credit_note'])
     .orderBy(FieldPath.documentId()).limit(batchSize)
@@ -87,12 +90,20 @@ export async function prepareSalesIndex(tx: Tx, business: DocumentReference) {
   if (state?.after) query = query.startAfter(state.after);
   const docs = (await tx.get(query)).docs;
   if (docs.length) {
-    const indexed = await tx.getAll(...docs.map(doc => salesIndexRef(business, doc.id)), { fieldMask: ['month'] });
-    writeSalesIndex(tx, business, docs.flatMap((doc, i) => indexed[i].exists ? [] :
-      [{ row: { ...doc.data(), id: doc.id } as Transaction }]));
+    const indexed = await tx.getAll(...docs.map(doc => salesIndexRef(business, doc.id)),
+      { fieldMask: ['month', 'sales', 'received', 'due', 'number', 'customer', 'date'] });
+    const changes: Change[] = [];
+    docs.forEach((doc, i) => {
+      const row = { ...doc.data(), id: doc.id } as Transaction;
+      const previous = indexed[i].data() as Amounts | undefined;
+      if (!previous || (row.type === 'sale_invoice' && previous.received !== postedPaymentPaise(row))) {
+        changes.push({ row, previous });
+      }
+    });
+    writeSalesIndex(tx, business, changes);
   }
   const ready = docs.length < batchSize;
-  tx.set(marker, ready ? { ready } : { ready, after: docs[docs.length - 1].id });
+  tx.set(marker, ready ? { version: 2, ready } : { version: 2, ready, after: docs[docs.length - 1].id });
   return ready;
 }
 

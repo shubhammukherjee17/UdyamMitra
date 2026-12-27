@@ -1,7 +1,7 @@
 import { differenceInCalendarDays, endOfDay, format, parseISO, subDays } from 'date-fns';
 import type { Expense, Item, Party, Transaction } from '@/types';
 import type { BankAccount } from '@/lib/banking/accounts';
-import { buildPartyLedger, isPostedTransaction, moneyPaise, partyAging, partyLedgerPeriod } from '@/lib/parties/ledger';
+import { buildPartyLedger, excludeVoidedPayments, isPostedTransaction, moneyPaise, partyAging, partyBalance, partyLedgerPeriod, postedPaymentPaise } from '@/lib/parties/ledger';
 import { cashDay, cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
 import { isReturnNote } from '@/lib/transactions/returns';
 
@@ -43,10 +43,9 @@ function ledgerEntriesThrough(transactions: Transaction[], end: string) {
   const byParty = new Map<string, Transaction[]>();
   for (const row of included) {
     const future = futurePayments.get(row.id) ?? 0;
-    const paid = row.amountPaid ?? (row.status === 'paid' ? row.grandTotal : 0);
     const group = byParty.get(row.partyId) ?? [];
     // A stored paid total can include receipts dated after the report closes.
-    group.push(future > 0 ? { ...row, amountPaid: Math.max(0, moneyPaise(paid) - future) / 100 } : row);
+    group.push(future > 0 ? { ...row, amountPaid: Math.max(0, postedPaymentPaise(row) - future) / 100 } : row);
     byParty.set(row.partyId, group);
   }
   return byParty;
@@ -89,7 +88,8 @@ function profitAndLoss(entries: ReturnType<typeof selectPeriodEntries>) {
 }
 
 export function buildFinancialReports(input: ReportInputs, filters: ReportFilters, today: string, selectedPartyId: string) {
-  const { transactions, expenses, items, parties, accounts, movements, availability } = input;
+  const { expenses, items, parties, accounts, movements, availability } = input;
+  const transactions = excludeVoidedPayments(input.transactions);
   const period = selectPeriodEntries(transactions, expenses, filters);
   const start = parseISO(filters.start);
   const span = Math.max(1, differenceInCalendarDays(parseISO(filters.end), start) + 1);
@@ -105,7 +105,8 @@ export function buildFinancialReports(input: ReportInputs, filters: ReportFilter
   const reportParty = filters.partyId === 'all' ? selectedPartyId : filters.partyId;
   const partiesInScope = parties.filter(row => row.balanceAvailable !== false);
   const byParty = ledgerEntriesThrough(transactions, today);
-  const currentLedgers = partiesInScope.map(row => buildPartyLedger(row, byParty.get(row.id) ?? []));
+  // Balance sheet totals do not need chronological entries or aging lots.
+  const currentLedgers = partiesInScope.map(row => partyBalance(row, byParty.get(row.id) ?? []));
   const stock = items.filter(row => row.type === 'product').map(row => ({
     ...row, currentStock: row.currentStock ?? row.openingStock ?? 0,
     value: decimalMoney((row.currentStock ?? row.openingStock ?? 0) * row.purchasePrice),
@@ -124,15 +125,16 @@ export function buildFinancialReports(input: ReportInputs, filters: ReportFilter
   const equity = decimalMoney(assets - liabilities);
 
   const asOf = endOfDay(parseISO(filters.end));
-  const periodByParty = ledgerEntriesThrough(transactions, filters.end);
+  const periodByParty = filters.end === today ? byParty : ledgerEntriesThrough(transactions, filters.end);
+  const selectedParty = partiesInScope.find(party => party.id === reportParty);
+  const selectedLedger = selectedParty ? buildPartyLedger(selectedParty, periodByParty.get(reportParty) ?? []) : null;
   const aging = partiesInScope.flatMap(party => {
     if (filters.partyId !== 'all' && party.id !== filters.partyId) return [];
-    const ledger = buildPartyLedger(party, periodByParty.get(party.id) ?? []);
+    const ledger = party.id === reportParty && selectedLedger ? selectedLedger :
+      buildPartyLedger(party, periodByParty.get(party.id) ?? []);
     return ledger.balance ? [{ party, balance: ledger.balance, ...partyAging(ledger, asOf) }] : [];
   }).sort((a, b) => b.totalOutstanding - a.totalOutstanding);
-  const selectedParty = partiesInScope.find(party => party.id === reportParty);
-  const ledger = selectedParty
-    ? partyLedgerPeriod(buildPartyLedger(selectedParty, periodByParty.get(reportParty) ?? []), start, asOf) : null;
+  const ledger = selectedLedger ? partyLedgerPeriod(selectedLedger, start, asOf) : null;
 
   const itemStock = stock.filter(row => filters.itemId === 'all' || row.id === filters.itemId);
   const lastSold = new Map<string, string>();

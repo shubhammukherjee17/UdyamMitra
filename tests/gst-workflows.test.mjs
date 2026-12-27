@@ -6,6 +6,7 @@ const aliases = registerHooks({ resolve(name, context, next) {
   return next(name.startsWith('@/') ? new URL(`../${name.slice(2)}.ts`, import.meta.url).href : name, context);
 } });
 const { gstPortalPayload } = await import('../lib/gst/documents.ts');
+const { prepareGstr1Review } = await import('../lib/reports/gstr1.ts');
 const { reconcileGstr2b } = await import('../lib/gst/reconcile.ts');
 const { filingCalendar } = await import('../lib/gst/calendar.ts');
 aliases.deregister();
@@ -19,6 +20,20 @@ const input = { action: 'prepare', businessId: 'business', invoiceId: 'bill', ki
   seller: { street: '10 Main Road', city: 'Pune', pin: '411001' }, buyer: { street: '22 Example Street', city: 'Bengaluru', pin: '560001' },
   placeOfSupply: '29', lines: [{ hsn: '100630', service: false, unit: 'KGS' }] };
 const today = '2026-12-05';
+
+test('The same one-paisa local tax reconciles between invoice documents and the GSTR-1 review', () => {
+  const localBuyer = { ...buyer, gstin: '27BBBBB0000B1ZT' };
+  const bill = { ...invoice, subTotal: 0.05, discountTotal: 0, taxAmountTotal: 0.01, grandTotal: 0.06,
+    items: [{ ...line, quantity: 1, rate: 0.05, discount: 0, netAmount: 0.05, taxRate: 18, taxAmount: 0.01, totalAmount: 0.06 }] };
+  const draft = prepareGstr1Review({ supplierGstin: supplier.gstin, month: '2026-11', minimumHsnDigits: 6, transactions: [bill],
+    review: { bill: { placeOfSupply: '27', buyer: 'registered', recipientGstin: localBuyer.gstin,
+      lines: { 0: { hsn: '100630', unit: 'KGS' } } } } }).draft;
+  const portal = gstPortalPayload({ ...input, placeOfSupply: '27' }, bill, supplier,
+    localBuyer, today, ['product']);
+  assert.equal(portal.ValDtls.CgstVal, draft.totals.cgst);
+  assert.equal(portal.ValDtls.SgstVal, draft.totals.stateOrUnionTerritoryTax);
+  assert.equal(portal.ValDtls.CgstVal + portal.ValDtls.SgstVal, 0.01);
+});
 
 test('IRP v1.1 regular registration payload agrees with notified document, item, and value fields', () => {
   const result = gstPortalPayload(input, invoice, supplier, buyer, today, ['product']);

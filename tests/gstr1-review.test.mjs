@@ -60,9 +60,9 @@ test('reconciles mixed rates and odd paise on intra-state B2B even with a differ
   assert.equal(draft.b2b[0].value, 105.06);
   assert.deepEqual(draft.b2b[0].rates, [
     { rate: 5, taxable: 100, cgst: 2.5, stateOrUnionTerritoryTax: 2.5, igst: 0 },
-    { rate: 18, taxable: 0.05, cgst: 0.01, stateOrUnionTerritoryTax: 0, igst: 0 },
+    { rate: 18, taxable: 0.05, cgst: 0, stateOrUnionTerritoryTax: 0.01, igst: 0 },
   ]);
-  assert.deepEqual(draft.totals, { taxable: 100.05, cgst: 2.51, stateOrUnionTerritoryTax: 2.5, igst: 0 });
+  assert.deepEqual(draft.totals, { taxable: 100.05, cgst: 2.5, stateOrUnionTerritoryTax: 2.51, igst: 0 });
   assert.equal(draft.hsn.b2b[0].hsn, '100630');
   assert.equal(draft.hsn.b2b[1].hsn, '010129');
   assert.deepEqual(draft.hsn.b2c, []);

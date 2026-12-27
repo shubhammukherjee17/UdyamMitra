@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { gstinSchema, gstStates, gstUnits } from '@/lib/reports/gstr1';
-import { invoiceLine, invoiceTotals } from '@/lib/sales/invoice';
+import { invoiceLine, invoiceTotals, splitLocalTax } from '@/lib/sales/invoice';
 import { isPostedTransaction, moneyPaise } from '@/lib/parties/ledger';
 import { calendarDaysBetween } from '@/lib/recurring/schedule';
 import type { Transaction } from '@/types';
@@ -85,8 +85,7 @@ export function gstPortalPayload(input: GstPreparation, invoice: Transaction, su
       throw new Error(`Line ${index + 1} quantity exceeds the document's supported precision.`);
     }
     const { gross, discount, net, tax } = amounts[index];
-    const cgst = inter ? 0 : Math.floor(tax / 2);
-    const sgst = inter ? 0 : tax - cgst;
+    const { cgst, sgst } = splitLocalTax(inter ? 0 : tax);
     return { row, service, hsn, unit, gross, discount, net, tax, cgst, sgst, igst: inter ? tax : 0 };
   });
   const sum = (key: 'net' | 'cgst' | 'sgst' | 'igst') => lines.reduce((total, row) => total + row[key], 0) / 100;

@@ -14,7 +14,7 @@ import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AreaChart, Area, PieChart, Pie, Cell, BarChart, Bar, Legend, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { usePartyBalances } from '@/hooks/usePartyBalances';
-import { isPostedTransaction, partyBalanceTotals } from '@/lib/parties/ledger';
+import { excludeVoidedPayments, isPostedTransaction, moneyPaise, partyBalanceTotals } from '@/lib/parties/ledger';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { topFive } from '@/lib/workspace/ranking';
 import { useBankStore } from '@/store/useBankStore';
@@ -29,7 +29,8 @@ export default function DashboardPage() {
   const { user, profile } = useAuth();
   const { parties, salesAvailable, purchasesAvailable } = usePartyBalances();
   const { transactions: records } = useTransactionStore();
-  const transactions = useMemo(() => records.filter((row) => row.type !== 'purchase_invoice' || isPostedTransaction(row)), [records]);
+  const transactions = useMemo(() => excludeVoidedPayments(records).filter(row =>
+    row.type === 'purchase_order' || row.type === 'estimate' || isPostedTransaction(row)), [records]);
   const { accounts, accountsReady } = useBankStore();
   const { movements, visibility, loading: cashLoading } = useOperationalCashFlow();
 
@@ -70,7 +71,7 @@ export default function DashboardPage() {
     const totalBankCash = manualAccountTotals(accounts).total;
     const { totalReceivables, totalPayables } = partyBalanceTotals(parties);
 
-    const netWorkingCapital = totalBankCash + totalReceivables - totalPayables;
+    const netWorkingCapital = (moneyPaise(totalBankCash) + moneyPaise(totalReceivables) - moneyPaise(totalPayables)) / 100;
 
 
     const period = timeframe === 'all_time' ? undefined
@@ -133,15 +134,20 @@ export default function DashboardPage() {
       { name: 'Inflows', value: periodCash.inflows },
       { name: 'Outflows', value: periodCash.outflows },
     ];
-    const partyVolumes = new Map<string, number>();
+    const partyVolumes = new Map<string, { name: string; volume: number }>();
     transactions.forEach(tx => {
-       if (tx.partyName && (tx.type === 'sale_invoice' || tx.type === 'purchase_invoice')) {
-         partyVolumes.set(tx.partyName, (partyVolumes.get(tx.partyName) ?? 0) + tx.grandTotal);
+       const returned = tx.type === 'sales_credit_note' || tx.type === 'purchase_debit_note';
+       if (tx.partyName && (returned || tx.type === 'sale_invoice' || tx.type === 'purchase_invoice')) {
+         const key = tx.partyId && tx.partyId !== 'walk-in' ? tx.partyId : 'name:' + tx.partyName;
+         const entry = partyVolumes.get(key) ?? { name: tx.partyName, volume: 0 };
+         entry.volume += (returned ? -1 : 1) * moneyPaise(tx.grandTotal);
+         partyVolumes.set(key, entry);
        }
     });
 
-    const pData = topFive(partyVolumes, ([, volume]) => volume)
-      .map(([name, volume]) => ({ name, volume }));
+    const pData = topFive(partyVolumes.values(), entry => entry.volume)
+      .filter(entry => entry.volume > 0)
+      .map(({ name, volume }) => ({ name, volume: volume / 100 }));
 
     return {
       netWorkingCapital,
