@@ -28,7 +28,7 @@ type IncomeTimeframe = 'this_month' | 'month_select' | 'all_time';
 export default function DashboardPage() {
   const { user, profile } = useAuth();
   const { parties, salesAvailable, purchasesAvailable } = usePartyBalances();
-  const { transactions: records } = useTransactionStore();
+  const records = useTransactionStore(state => state.transactions);
   const transactions = useMemo(() => excludeVoidedPayments(records).filter(row =>
     row.type === 'purchase_order' || row.type === 'estimate' || isPostedTransaction(row)), [records]);
   const { accounts, accountsReady } = useBankStore();
@@ -53,20 +53,22 @@ export default function DashboardPage() {
     return list;
   }, []);
 
-  const { 
-    netWorkingCapital,
-    totalBankCash,
-    totalReceivables,
-    totalPayables,
-    periodLabel, periodCash, todayInflows,
-    recentTransactions, 
-    chartData, 
-    distributionData, 
-    topPartiesData 
-  } = useMemo(() => {
-    const today = new Date();
+  const { periodLabel, periodCash, distributionData } = useMemo(() => {
     const currentMonthOpt = monthOptions[selectedMonthOffset] || monthOptions[0];
+    const period = timeframe === 'all_time' ? undefined
+      : timeframe === 'month_select' ? currentMonthOpt : monthOptions[0];
+    const periodLabel = period?.label ?? 'All time';
+    const periodCash = visibleCashTotals(cashTotals(movements, period ? {
+      start: format(period.start, 'yyyy-MM-dd'), end: format(period.end, 'yyyy-MM-dd'),
+    } : undefined), visibility);
+    const dData = [
+      { name: 'Inflows', value: periodCash.inflows },
+      { name: 'Outflows', value: periodCash.outflows },
+    ];
+    return { periodLabel, periodCash, distributionData: dData };
+  }, [timeframe, selectedMonthOffset, monthOptions, movements, visibility]);
 
+  const { netWorkingCapital, totalBankCash, totalReceivables, totalPayables } = useMemo(() => {
     // 1. Net Working Capital (Available Cash/Bank + Receivables - Payables)
     const totalBankCash = manualAccountTotals(accounts).total;
     const { totalReceivables, totalPayables } = partyBalanceTotals(parties);
@@ -74,13 +76,11 @@ export default function DashboardPage() {
     const netWorkingCapital = (moneyPaise(totalBankCash) + moneyPaise(totalReceivables) - moneyPaise(totalPayables)) / 100;
 
 
-    const period = timeframe === 'all_time' ? undefined
-      : timeframe === 'month_select' ? currentMonthOpt : monthOptions[0];
-    const periodLabel = period?.label ?? 'All time';
-    const periodCash = visibleCashTotals(cashTotals(movements, period ? {
-      start: format(period.start, 'yyyy-MM-dd'), end: format(period.end, 'yyyy-MM-dd'),
-    } : undefined), visibility);
-    // 6. Recent Transactions
+    return { netWorkingCapital, totalBankCash, totalReceivables, totalPayables };
+  }, [accounts, parties]);
+
+  const { recentTransactions, topPartiesData } = useMemo(() => {
+    const today = new Date();
     const recent = topFive(transactions.filter(tx => tx.status !== 'cancelled'), tx => Date.parse(tx.date))
       .map(tx => {
         let isDebit = false;
@@ -122,18 +122,6 @@ export default function DashboardPage() {
         };
       });
 
-    const days = Array.from({ length: 7 }, (_, index) => subDays(today, 6 - index));
-    const totals = dailyCashTotals(movements, days.map(day => format(day, 'yyyy-MM-dd')));
-    const dynamicChartData = days.map((day, index) => {
-      const { inflows, outflows } = visibleCashTotals(totals[index], visibility);
-      return { name: format(day, 'MMM dd'), Inflows: inflows, Outflows: outflows };
-    });
-    const todayInflows = dynamicChartData[6].Inflows;
-
-    const dData = [
-      { name: 'Inflows', value: periodCash.inflows },
-      { name: 'Outflows', value: periodCash.outflows },
-    ];
     const partyVolumes = new Map<string, { name: string; volume: number }>();
     transactions.forEach(tx => {
        const returned = tx.type === 'sales_credit_note' || tx.type === 'purchase_debit_note';
@@ -149,18 +137,21 @@ export default function DashboardPage() {
       .filter(entry => entry.volume > 0)
       .map(({ name, volume }) => ({ name, volume: volume / 100 }));
 
-    return {
-      netWorkingCapital,
-      totalBankCash,
-      totalReceivables,
-      totalPayables,
-      periodLabel, periodCash, todayInflows,
-      recentTransactions: recent,
-      chartData: dynamicChartData,
-      distributionData: dData,
-      topPartiesData: pData
-    };
-  }, [accounts, parties, transactions, timeframe, selectedMonthOffset, monthOptions, movements, visibility]);
+    return { recentTransactions: recent, topPartiesData: pData };
+  }, [transactions]);
+
+  const { chartData, todayInflows } = useMemo(() => {
+    const today = new Date();
+    const days = Array.from({ length: 7 }, (_, index) => subDays(today, 6 - index));
+    const totals = dailyCashTotals(movements, days.map(day => format(day, 'yyyy-MM-dd')));
+    const dynamicChartData = days.map((day, index) => {
+      const { inflows, outflows } = visibleCashTotals(totals[index], visibility);
+      return { name: format(day, 'MMM dd'), Inflows: inflows, Outflows: outflows };
+    });
+    const todayInflows = dynamicChartData[6].Inflows;
+
+    return { chartData: dynamicChartData, todayInflows };
+  }, [movements, visibility]);
 
 
   return (
@@ -193,7 +184,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Income Filter Bar (This Month / Month-by-Month / All Time) */}
-      <div className="bg-[#111310] p-4 rounded-2xl border border-white/[0.08] flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-[#111310] p-4 rounded-2xl border border-white/[0.08] flex flex-wrap flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-2 text-sm font-bold text-white">
           <Filter className="w-4 h-4 text-[#54D68C]" />
           <span>Cash flow period</span>
@@ -201,7 +192,7 @@ export default function DashboardPage() {
 
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
           {/* Timeframe Buttons */}
-          <div className="flex bg-[#2A2D28]/60 p-1 rounded-full border border-white/[0.08]">
+          <div className="grid grid-cols-3 w-full sm:w-auto sm:flex bg-[#2A2D28]/60 p-1 rounded-2xl sm:rounded-full border border-white/[0.08]">
             {([
               { value: 'this_month', label: 'This Month' },
               { value: 'month_select', label: 'Month-by-Month' },
@@ -210,15 +201,15 @@ export default function DashboardPage() {
               const isActive = timeframe === tf.value;
               return (
                 <button
-                  key={tf.value}
+                  key={tf.value} aria-pressed={isActive}
                   onClick={() => setTimeframe(tf.value)}
-                  className={`relative px-4 py-1.5 rounded-full text-xs font-bold transition-colors duration-200 focus:outline-none ${isActive ? 'text-[#062E1B]' : 'text-[#9A9C97] hover:text-white'}`}
+                  className={`relative min-h-11 min-w-0 px-1 sm:px-4 py-1.5 rounded-xl sm:rounded-full text-xs font-bold transition-colors duration-200 ${isActive ? 'text-[#062E1B]' : 'text-[#9A9C97] hover:text-white'}`}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="timeframe-active-pill"
                       transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.8 }}
-                      className="absolute inset-0 rounded-full bg-[#33D17A] shadow-sm"
+                      className="absolute inset-0 rounded-xl sm:rounded-full bg-[#33D17A] shadow-sm"
                     />
                   )}
                   <span className="relative z-10">{tf.label}</span>
@@ -240,7 +231,7 @@ export default function DashboardPage() {
               >
                 <Calendar className="w-3.5 h-3.5 text-[#54D68C] shrink-0" />
                 <select
-                  value={selectedMonthOffset}
+                  aria-label="Cash flow month" value={selectedMonthOffset}
                   onChange={(e) => setSelectedMonthOffset(Number(e.target.value))}
                   className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
@@ -267,7 +258,7 @@ export default function DashboardPage() {
                 <p className="text-[10px] uppercase tracking-[0.2em] font-mono font-semibold text-[#9A9C97]">Net Working Capital</p>
                 <span className="text-[9px] font-mono text-[#54D68C] bg-[#33D17A]/10 px-2 py-0.5 rounded border border-[#33D17A]/20">Cash + Receivables - Payables</span>
               </div>
-              <h2 className="text-2xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white flex items-center tabular-nums overflow-hidden max-w-full truncate">
+              <h2 className="text-2xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-white flex items-center tabular-nums overflow-x-auto max-w-full whitespace-nowrap [&>*]:shrink-0">
                 {salesAvailable && purchasesAvailable && accountsReady
                   ? <><span>₹</span><NumberFlow value={netWorkingCapital} format={{ notation: 'standard', maximumFractionDigits: 2 }} /></>
                   : '—'}
@@ -327,7 +318,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <p className="text-[10px] uppercase font-semibold font-mono text-[#54D68C] tracking-[0.15em]">Cash Inflows ({periodLabel})</p>
-            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
+            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-x-auto max-w-full whitespace-nowrap [&>*]:shrink-0">
               {periodCash.inflows === null ? (cashLoading ? 'Loading…' : 'Unavailable') : <>₹<NumberFlow value={periodCash.inflows} format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></>}
             </p>
           </div>
@@ -340,7 +331,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Cash Inflows Today</p>
-            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
+            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-x-auto max-w-full whitespace-nowrap [&>*]:shrink-0">
               {todayInflows === null ? (cashLoading ? 'Loading…' : 'Unavailable') : <>₹<NumberFlow value={todayInflows} format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></>}
             </p>
           </div>
@@ -353,7 +344,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <p className="text-[10px] uppercase font-semibold font-mono text-[#9A9C97] tracking-[0.15em]">Cash Outflows ({periodLabel})</p>
-            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-hidden max-w-full truncate">
+            <p className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center tabular-nums overflow-x-auto max-w-full whitespace-nowrap [&>*]:shrink-0">
               {periodCash.outflows === null ? (cashLoading ? 'Loading…' : 'Unavailable') : <>₹<NumberFlow value={periodCash.outflows} format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }} /></>}
             </p>
           </div>
@@ -444,21 +435,21 @@ export default function DashboardPage() {
           {recentTransactions.length === 0 ? (
             <div className="p-8 text-center text-[#9A9C97] text-sm font-medium">No recent transactions.</div>
           ) : (
-            recentTransactions.map((tx, idx) => (
-              <div key={idx} className="flex items-center justify-between px-8 py-4 hover:bg-white/[0.02] transition-colors group">
-                <div className="flex items-center gap-4">
+            recentTransactions.map(tx => (
+              <div key={tx.id} className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-8 py-4 hover:bg-white/[0.02] transition-colors group">
+                <div className="flex min-w-0 items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-white/[0.03] border border-white/[0.08] flex flex-shrink-0 items-center justify-center transition-colors">
                     <span className="text-[#9A9C97] font-semibold text-sm uppercase">
                       {tx.title.charAt(0)}
                     </span>
                   </div>
-                  <div>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
                     <p className="text-sm font-heading font-bold text-white">{tx.title}</p>
                     <p className="text-xs font-medium text-[#9A9C97] mt-0.5">{tx.subtitle}</p>
                   </div>
                 </div>
 
-                <div className="text-right flex flex-col items-end gap-1.5">
+                <div className="ml-auto text-right flex flex-col items-end gap-1.5">
                   <p className={`text-sm font-bold tracking-tight tabular-nums ${tx.isDebit ? 'text-[#FFB4AB]' : 'text-[#54D68C]'}`}>
                     {tx.isDebit ? '-' : '+'}₹{tx.amount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                   </p>

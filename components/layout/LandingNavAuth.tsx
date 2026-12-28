@@ -32,7 +32,7 @@ export function LandingNavAuth({ isMobile }: { isMobile?: boolean }) {
                </span>
              )}
           </div>
-          <span className="pr-1 text-zinc-200">{profile?.name || 'Account'}</span>
+          <span className="pr-1 truncate max-w-32 text-zinc-200">{profile?.name || 'Account'}</span>
         </Link>
         <button onClick={logout} className={`flex items-center gap-1.5 text-sm font-medium text-zinc-400 hover:text-red-400 transition ${!isMobile ? 'hidden sm:flex' : 'text-xl'}`}>
           <LogOut className="w-4 h-4" />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -50,10 +50,13 @@ export function GlobalSearchModal({ onClose }: { onClose: () => void }) {
   const failed = needsTransactions && !transactionDataReady && !loadingTransactions ||
     needsMaster && !masterReady && !loadingMaster;
 
-  const results = useMemo(() => searchWorkspace(query, {
+  const deferred = useDeferredValue(query);
+  const matches = useMemo(() => searchWorkspace(deferred, {
     invoices: transactions, parties, items, sales: sales && transactionDataReady, purchases: purchases && transactionDataReady,
     partyAccess: partyAccess && masterReady, inventory: inventory && masterReady, editParties, editInventory,
-  }), [query, transactions, parties, items, sales, purchases, transactionDataReady, partyAccess, inventory, masterReady, editParties, editInventory]);
+  }), [deferred, transactions, parties, items, sales, purchases, transactionDataReady, partyAccess, inventory, masterReady, editParties, editInventory]);
+  const updating = query !== deferred;
+  const results = updating ? { invoices: [], parties: [], items: [] } : matches;
   const resultCount = results.invoices.length + results.parties.length + results.items.length;
 
   return (
@@ -76,7 +79,7 @@ export function GlobalSearchModal({ onClose }: { onClose: () => void }) {
             if (needsMaster && !masterReady) void fetchData();
           }}>Retry search data</button>
         </div>}
-        {query.trim() && !loading && !failed && !resultCount && <p role="status" className="p-4 text-center text-sm text-zinc-400">No results for “{query.trim()}”.</p>}
+        {query.trim() && !updating && !loading && !failed && !resultCount && <p role="status" className="p-4 text-center text-sm text-zinc-400">No results for “{query.trim()}”.</p>}
         <Results heading="Invoices and bills" onClose={onClose} results={results.invoices.map(({ row, href }) => ({ id: row.id, label: row.number || row.id, detail: row.partyName, href }))} />
         <Results heading="Parties" onClose={onClose} results={results.parties.map(({ row, href }) => ({ id: row.id, label: row.name || row.id, detail: row.phone || row.email, href }))} />
         <Results heading="Items" onClose={onClose} results={results.items.map(({ row, href }) => ({ id: row.id, label: row.name || row.id, detail: row.description, href }))} />

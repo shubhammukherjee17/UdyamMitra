@@ -114,11 +114,11 @@ export default function SalesPage() {
       )}
       <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
         {/* Search Header */}
-        <div className="p-5 border-b border-white/[0.04] flex items-center gap-4">
+        <div className="p-4 sm:p-5 border-b border-white/[0.04] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
             <input
-              type="text"
+              type="search" aria-label="Search invoices"
               placeholder={list.exact ? 'Enter full invoice number' : 'Search by Invoice # or Customer Name...'}
               maxLength={300}
               value={list.search}
@@ -126,7 +126,7 @@ export default function SalesPage() {
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
             />
           </div>
-          <label className="flex items-center gap-2 text-xs text-zinc-300">
+          <label className="flex min-h-11 items-center gap-2 text-xs text-zinc-300">
             <input type="checkbox" checked={list.exact} onChange={list.toggleExact} /> Exact number
           </label>
         </div>

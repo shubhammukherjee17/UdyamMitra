@@ -4,73 +4,44 @@ import Link from 'next/link';
 import { Play, ArrowRight, Activity, Check, CreditCard, ShieldCheck, FileText, Blocks, Zap, X as XIcon } from 'lucide-react';
 import { LandingNavBar } from '@/components/layout/LandingNavBar';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
-import gsap from 'gsap';
-import { useGSAP } from '@gsap/react';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import Lenis from 'lenis';
-import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from 'recharts';
+import dynamic from 'next/dynamic';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { AnimatePresence } from 'framer-motion';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
-gsap.registerPlugin(ScrollTrigger);
+const LandingChart = dynamic(() => import('@/components/ui/LandingChart'), {
+  loading: () => <div role="status" className="p-4 text-zinc-400">Loading cash flow chart…</div>,
+});
+
+function ChartPreview() {
+  const frame = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '400px' });
+    if (frame.current) observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={frame} className="h-[240px] sm:h-[300px] w-full">{visible && <LandingChart />}</div>;
+}
 
 export default function LandingPage() {
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const lenis = new Lenis({
-      duration: 1.2,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      touchMultiplier: 2,
-    });
-
-    function raf(time: number) {
-      lenis.raf(time);
-      requestAnimationFrame(raf);
-    }
-    requestAnimationFrame(raf);
-
-    return () => lenis.destroy();
-  }, []);
-
-  useGSAP(() => {
-    const hiddenElements = gsap.utils.toArray('.gsap-reveal') as Element[];
-    hiddenElements.forEach((el) => {
-      gsap.fromTo(el,
-        { y: 30, opacity: 0 },
-        {
-          scrollTrigger: { trigger: el, start: 'top 85%' },
-          y: 0, opacity: 1, duration: 0.8, ease: 'power2.out'
-        }
-      );
-    });
-
-    gsap.fromTo('.mock-chart-container',
-      { width: '100%' },
-      {
-        scrollTrigger: { trigger: '.product-demo-section', start: 'top 60%' },
-        width: '0%', duration: 1.2, ease: 'power3.inOut'
-      }
-    );
-
-  }, { scope: containerRef });
-
   return (
-    <div ref={containerRef} className="min-h-screen bg-brand-neutral text-white selection:bg-brand-primary/20 selection:text-brand-primary font-sans relative overflow-hidden">
+    <div className="min-h-screen bg-brand-neutral text-white selection:bg-brand-primary/20 selection:text-brand-primary font-sans relative overflow-x-clip">
       {/* Custom Cursor removed as requested */}
       <LandingNavBar />
 
       <main>
         {/* --- HERO SECTION --- */}
-        <section className="relative pt-32 pb-20 flex flex-col items-center text-center px-6 mt-8">
+        <section className="relative pt-10 md:pt-32 pb-12 md:pb-20 flex flex-col items-center text-center px-4 sm:px-6 md:mt-8">
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(255,255,255,0.03)_0%,_transparent_70%)] pointer-events-none"></div>
 
-          <div className="relative z-10 max-w-4xl mx-auto flex flex-col items-center mt-12">
-            <motion.div
-              initial={{ y: 10, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.35, duration: 0.6 }}
+          <div className="relative z-10 w-full max-w-4xl mx-auto flex flex-col items-center md:mt-12">
+            <div
               className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border border-emerald-500/25 bg-emerald-950/30 text-emerald-400 font-mono text-xs mb-4 shadow-sm backdrop-blur-md"
             >
               <span className="inline-flex items-center gap-1">
@@ -79,39 +50,27 @@ export default function LandingPage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-[#138808] inline-block" />
               </span>
               <span className="font-semibold tracking-wide uppercase text-[11px]">Finance · Compliance · Growth · Together</span>
-            </motion.div>
+            </div>
 
-            <motion.div
-              initial={{ y: 10, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.4, duration: 0.6 }}
+            <div
               className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-zinc-800 bg-zinc-900/90 font-mono text-xs text-zinc-300 mb-8 shadow-sm"
             >
               Introducing UdyamMitra Copilot <ArrowRight className="w-3 h-3 text-zinc-500" />
-            </motion.div>
+            </div>
 
-            <motion.h1
-              initial={{ y: 15, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.5, duration: 0.7 }}
-              className="text-5xl md:text-7xl font-heading font-semibold tracking-tight leading-[1.1] mb-6 text-white"
+            <h1
+              className="text-[clamp(2rem,9.6vw,3rem)] md:text-7xl font-heading font-semibold tracking-tight leading-[1.1] mb-6 text-white"
             >
               Modern finance infrastructure for scaling businesses.
-            </motion.h1>
+            </h1>
 
-            <motion.p
-              initial={{ y: 15, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.6, duration: 0.7 }}
-              className="text-lg md:text-xl text-zinc-400 mb-10 max-w-2xl leading-relaxed font-light"
+            <p
+              className="text-base sm:text-lg md:text-xl text-zinc-400 mb-6 md:mb-10 max-w-2xl leading-relaxed font-light"
             >
               Manage ledgers, automate expense tracking, and monitor cash flow with precision. An integrated financial suite built for the Indian market.
-            </motion.p>
+            </p>
 
-            <motion.div
-              initial={{ y: 15, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.7, duration: 0.7 }}
+            <div
               className="flex flex-col sm:flex-row items-center gap-4 w-full justify-center"
             >
               {/* Primary UI Kit Button */}
@@ -122,14 +81,11 @@ export default function LandingPage() {
               <a href="#demo" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-zinc-900 border border-zinc-800 text-zinc-200 px-8 py-3.5 rounded-xl font-heading font-medium hover:bg-zinc-800 transition active:scale-[0.98] duration-200 shadow-sm">
                 <Play className="h-4 w-4 fill-zinc-400 text-zinc-400" /> View product demo
               </a>
-            </motion.div>
+            </div>
           </div>
 
-          <motion.div
-            initial={{ y: 40, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.9, duration: 0.8 }}
-            className="mt-20 relative w-full max-w-5xl mx-auto z-10 px-4 md:px-0"
+          <div
+            className="mt-10 md:mt-20 relative w-full max-w-5xl mx-auto z-10 px-4 md:px-0"
           >
             <div className="bg-[#111] rounded-2xl p-2 border border-white/[0.05] shadow-2xl relative">
               <div className="bg-[#0A0A0A] rounded-xl border border-white/[0.08] overflow-hidden">
@@ -153,27 +109,27 @@ export default function LandingPage() {
                       <div className="h-4 w-full bg-white/5 rounded"></div>
                     </div>
                   </div>
-                  <div className="flex-1 p-6 relative">
+                  <div className="flex-1 min-w-0 p-3 sm:p-6 relative">
                     <div className="flex justify-between items-start mb-8">
                       <div>
                         <div className="h-5 w-32 bg-white/10 rounded mb-2"></div>
                         <div className="h-3 w-48 bg-white/5 rounded"></div>
                       </div>
-                      <div className="h-8 w-64 bg-[#181818] border border-white/5 rounded flex items-center px-3">
+                      <div className="h-8 w-64 bg-[#181818] border border-white/5 rounded hidden sm:flex items-center px-3">
                         <div className="w-3 h-3 rounded-full bg-white/20 mr-2"></div>
                         <div className="h-2 w-12 bg-white/10 rounded"></div>
                       </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-4 mb-6">
-                      <div className="h-20 border border-white/[0.05] rounded-lg p-4 bg-[#111]">
+                    <div className="grid grid-cols-3 gap-1 sm:gap-4 mb-6">
+                      <div className="h-20 border border-white/[0.05] rounded-lg p-2 sm:p-4 [&>div]:max-w-full bg-[#111]">
                         <div className="h-3 w-16 bg-white/10 rounded mb-4"></div>
                         <div className="h-5 w-24 bg-white/70 rounded"></div>
                       </div>
-                      <div className="h-20 border border-white/[0.05] rounded-lg p-4 bg-[#111]">
+                      <div className="h-20 border border-white/[0.05] rounded-lg p-2 sm:p-4 [&>div]:max-w-full bg-[#111]">
                         <div className="h-3 w-16 bg-white/10 rounded mb-4"></div>
                         <div className="h-5 w-32 bg-white/70 rounded"></div>
                       </div>
-                      <div className="h-20 border border-white/[0.05] rounded-lg p-4 bg-brand-primary/[0.02] border-brand-primary/10">
+                      <div className="h-20 border border-white/[0.05] rounded-lg p-2 sm:p-4 [&>div]:max-w-full bg-brand-primary/[0.02] border-brand-primary/10">
                         <div className="h-3 w-16 bg-brand-primary/40 rounded mb-4"></div>
                         <div className="h-5 w-24 bg-brand-primary/80 rounded"></div>
                       </div>
@@ -183,7 +139,7 @@ export default function LandingPage() {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
         </section>
 
         {/* --- LOGO MARQUEE --- */}
@@ -211,15 +167,15 @@ export default function LandingPage() {
         {/* --- CORE PRODUCT DEMO --- */}
         <section id="demo" className="py-24 relative product-demo-section px-6">
           <div className="max-w-5xl mx-auto">
-            <div className="text-center mb-16 gsap-reveal">
+            <div className="text-center mb-16">
               <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4">Financial clarity, instantly.</h2>
               <p className="text-zinc-400 text-lg max-w-2xl mx-auto">Monitor your cash flow, track expenses, and view real-time projections inside a dashboard built for speed.</p>
             </div>
 
-            <div className="bg-[#111] p-1.5 rounded-2xl border border-white/[0.05] gsap-reveal">
+            <div className="bg-[#111] p-1.5 rounded-2xl border border-white/[0.05]">
               <div className="bg-brand-neutral rounded-[14px] border border-white/[0.05]">
-                <div className="p-8">
-                  <div className="flex justify-between items-center mb-8">
+                <div className="p-3 sm:p-8">
+                  <div className="flex flex-wrap gap-3 justify-between items-center mb-8">
                     <div>
                       <h3 className="font-heading text-xl font-semibold text-white">Cash Flow</h3>
                       <p className="font-mono text-sm text-zinc-500 mt-1">Last 30 Days</p>
@@ -236,38 +192,7 @@ export default function LandingPage() {
                     </div>
                   </div>
 
-                  <div className="h-[300px] w-full relative">
-                    <div className="absolute inset-0 z-10 w-full mock-chart-container pointer-events-none" style={{ backgroundColor: 'var(--color-brand-neutral)', transformOrigin: 'right', float: 'right' }}></div>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={[
-                        { name: '1st', in: 4000, out: 2400 },
-                        { name: '5th', in: 3000, out: 1398 },
-                        { name: '10th', in: 2000, out: 4800 },
-                        { name: '15th', in: 2780, out: 3908 },
-                        { name: '20th', in: 1890, out: 4800 },
-                        { name: '25th', in: 2390, out: 3800 },
-                        { name: '30th', in: 5500, out: 2300 },
-                      ]}>
-                        <defs>
-                          <linearGradient id="colorIn" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#10B981" stopOpacity={0.15} />
-                            <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                          </linearGradient>
-                          <linearGradient id="colorOut" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#52525b" stopOpacity={0.1} />
-                            <stop offset="95%" stopColor="#52525b" stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <XAxis dataKey="name" stroke="#333" tick={{ fill: '#71717a', fontSize: 11, fontFamily: 'var(--font-space-grotesk)' }} axisLine={false} tickLine={false} />
-                        <Tooltip
-                          contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', fontSize: '12px', fontFamily: 'var(--font-space-grotesk)' }}
-                          itemStyle={{ color: '#fff' }}
-                        />
-                        <Area type="monotone" dataKey="in" stroke="#10B981" strokeWidth={2} fillOpacity={1} fill="url(#colorIn)" />
-                        <Area type="monotone" dataKey="out" stroke="#52525b" strokeWidth={2} fillOpacity={1} fill="url(#colorOut)" />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <ChartPreview />
                 </div>
               </div>
             </div>
@@ -277,7 +202,7 @@ export default function LandingPage() {
         {/* --- INTELLIGENCE SECTION --- */}
         <section id="product" className="py-24 px-6 border-y border-white/[0.02] bg-[#0c0c0c]">
           <div className="max-w-5xl mx-auto flex flex-col md:flex-row gap-16 items-center">
-            <div className="flex-1 gsap-reveal">
+            <div className="flex-1">
               <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">
                 Assisted by continuous intelligence.
               </h2>
@@ -307,7 +232,7 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="flex-1 w-full gsap-reveal relative perspective-1000">
+            <div className="flex-1 w-full relative perspective-1000">
               <motion.div
                 initial={{ rotateY: -5 }}
                 whileHover={{ rotateY: 0 }}
@@ -336,7 +261,7 @@ export default function LandingPage() {
         {/* --- FEATURES GRID --- */}
         <section id="features" className="py-24 px-6">
           <div className="max-w-5xl mx-auto">
-            <div className="mb-16 gsap-reveal">
+            <div className="mb-16">
               <h2 className="font-heading text-3xl md:text-4xl font-semibold mb-4">Complete financial toolkit.</h2>
               <p className="text-zinc-400">Everything required to operate smoothly.</p>
             </div>
@@ -361,7 +286,7 @@ export default function LandingPage() {
 
         {/* --- FOOTER CTA --- */}
         <section className="py-24 px-6 text-center">
-          <div className="max-w-2xl mx-auto gsap-reveal bg-[#111] p-12 md:p-16 rounded-3xl border border-white/[0.05]">
+          <div className="max-w-2xl mx-auto bg-[#111] p-5 sm:p-12 md:p-16 rounded-3xl border border-white/[0.05]">
             <h2 className="font-heading text-3xl md:text-5xl font-semibold text-white mb-6">
               Start building your financial foundation.
             </h2>
@@ -527,7 +452,7 @@ function PricingSection() {
       </AnimatePresence>
 
       <div className="max-w-5xl mx-auto flex flex-col items-center">
-        <div className="text-center mb-16 gsap-reveal">
+        <div className="text-center mb-16">
           <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">Simple, predictable pricing.</h2>
           <p className="text-zinc-400 text-lg max-w-2xl mx-auto mb-10">Preview example plans and prices. Paid subscriptions are not available through this page.</p>
 
@@ -549,7 +474,7 @@ function PricingSection() {
           </div>
         </div>
 
-        <div className="grid md:grid-cols-3 gap-6 w-full gsap-reveal">
+        <div className="grid lg:grid-cols-3 gap-6 w-full">
           <div className="bg-[#111]/80 backdrop-blur-xl border border-white/[0.05] rounded-[24px] p-8 flex flex-col">
             <p className="font-mono text-[10px] font-bold tracking-[0.2em] text-zinc-500 uppercase mb-4">Essential</p>
             <h3 className="font-heading text-2.5xl font-bold mb-4 text-white">Starter</h3>

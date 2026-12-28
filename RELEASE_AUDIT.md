@@ -1,5 +1,12 @@
 # UdyamMitra release audit
 
+## Phase 1F.4 · Frontend and mobile
+
+- The homepage uses native scrolling and renders the main action immediately. The interactive chart loads within 400 pixels of the viewport. Workspace search, notifications and the assistant load on demand. The assistant retains a draft across close and reopen within the same workspace.
+- Changes to the dashboard period recalculate the selected cash totals independently of party rankings, recent transactions and seven-day chart data. Inventory search reuses normalized labels while filtering a snapshot. Global search defers matching during input and hides stale results.
+- Run the browser suite for reduced-motion phone, landscape and tablet checks plus signed-in navigation, period changes, assistant focus, search and transaction tabs. Keep the Playwright output directory separate from archived release reports.
+- Run `node tests/load/frontend.mjs` against a production build on localhost port 3000 or add `--live` for three public homepage visits. Use PLAYWRIGHT_CHANNEL=chrome for installed Chrome. The 360 by 780 test uses 100 ms simulated latency and 200,000 bytes per second downstream. It reports median largest contentful paint, initial script body bytes, summed unexpected layout shifts and primary action position. These lab samples cannot establish real-user percentiles.
+
 ## Phase 1F.3 · Simultaneous postings and contention
 
 Run `npm run test:load:concurrency` using Node 24 and local Firebase emulators. The harness requires a loopback demo project. It checks competing stock deductions, payment limits, duplicate requests, invoice number collisions, migrated businesses and separate SDK clients. The sustained runs use 32 workers for 320 invoices across eight workspaces and 100 workers for 1,000 mixed sales and purchases across 25 workspaces. Each mixed workspace must finish with 20 units, 40 stock revisions, 40 posted documents and matching movements, audit entries, number reservations and financial events.

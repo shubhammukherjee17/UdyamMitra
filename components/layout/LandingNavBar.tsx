@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
-import { Menu, X, Sparkles } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { LandingNavAuth } from './LandingNavAuth';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -11,6 +11,7 @@ import { BrandLogo } from '@/components/ui/BrandLogo';
 export function LandingNavBar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
+  const toggle = useRef<HTMLButtonElement>(null);
   const navLinks = [
     { name: 'Product', href: '#product' },
     { name: 'Features', href: '#features' },
@@ -19,11 +20,16 @@ export function LandingNavBar() {
   ];
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-white/5 bg-[#0a0a0a]/80 backdrop-blur-md">
+    <nav aria-label="Main" onKeyDown={event => {
+      if (event.key === 'Escape' && isMobileMenuOpen) {
+        setIsMobileMenuOpen(false);
+        toggle.current?.focus();
+      }
+    }} className="sticky top-0 z-50 border-b border-white/5 bg-[#0a0a0a]/80 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
         <BrandLogo variant="website" size="md" href="/" priority glow />
         {/* Desktop Links */}
-        <div className="hidden md:flex items-center gap-8">
+        <div className="hidden lg:flex items-center gap-8">
           {navLinks.map((link) => (
             <Link 
               key={link.name}
@@ -39,12 +45,13 @@ export function LandingNavBar() {
         </div>
 
         <div className="flex items-center gap-4">
-          <div className="hidden md:block">
+          <div className="hidden lg:block">
             <LandingNavAuth />
           </div>
           
-          <button 
-            className="md:hidden text-slate-300 p-2 hover:bg-white/5 rounded-lg transition"
+          <button ref={toggle} aria-label={isMobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={isMobileMenuOpen} aria-controls="landing-menu"
+            className="lg:hidden text-slate-300 p-3 hover:bg-white/5 rounded-lg transition"
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
           >
             {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -60,7 +67,7 @@ export function LandingNavBar() {
             animate={{ opacity: 1, height: 'max-content' }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3, ease: 'easeInOut' }}
-            className="md:hidden absolute top-20 left-0 right-0 bg-[#0a0a0a] border-b border-white/5 p-6 flex flex-col gap-6 shadow-2xl overflow-hidden origin-top"
+            id="landing-menu" className="lg:hidden max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain absolute top-20 left-0 right-0 bg-[#0a0a0a] border-b border-white/5 p-6 flex flex-col gap-6 shadow-2xl overflow-x-hidden origin-top"
           >
             <div className="flex flex-col gap-6">
               {navLinks.map((link, i) => (
@@ -87,7 +94,7 @@ export function LandingNavBar() {
               transition={{ delay: 0.4 }}
               className="pt-6 border-t border-white/10 w-full flex justify-start"
             >
-              <LandingNavAuth />
+              <LandingNavAuth isMobile />
             </motion.div>
           </motion.div>
         )}

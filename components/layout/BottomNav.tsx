@@ -40,26 +40,8 @@ export function BottomNav({ onMenuClick, menuOpen }: BottomNavProps) {
   }
 
   return (
-    <div className="fixed bottom-3 inset-x-3 sm:bottom-5 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] z-40 lg:hidden pointer-events-none">
+    <div className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] inset-x-3 sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] z-40 lg:hidden pointer-events-none">
       <div className="relative w-full">
-        {/* Living Human-Centric AI Ambient Aura (Atmospheric, breathing, NO harsh neon light, NO green) */}
-        <motion.div
-          aria-hidden="true"
-          className="absolute -inset-1 rounded-[30px] sm:rounded-full pointer-events-none opacity-40 blur-xl"
-          animate={{
-            opacity: [0.2, 0.45, 0.2],
-            scale: [0.98, 1.015, 0.98],
-          }}
-          transition={{
-            duration: 5.5,
-            repeat: Infinity,
-            ease: "easeInOut",
-          }}
-        >
-          <div className="w-full h-full bg-gradient-to-r from-blue-500/20 via-indigo-400/25 to-violet-500/20 rounded-[30px] sm:rounded-full" />
-        </motion.div>
-
-        {/* Translucent Frosted Glass Capsule with Little Blur */}
         <nav aria-label="Mobile workspace navigation"
           className={cn(
             "pointer-events-auto relative p-1.5 rounded-[26px] sm:rounded-full",
@@ -69,21 +51,6 @@ export function BottomNav({ onMenuClick, menuOpen }: BottomNavProps) {
             "flex items-center justify-around select-none overflow-hidden"
           )}
         >
-          {/* Subtle Organic AI Shimmer along Top Rim (Natural glass refraction, NOT harsh neon) */}
-          <motion.div 
-            className="absolute inset-x-10 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent pointer-events-none rounded-full" 
-            animate={{
-              opacity: [0.35, 0.7, 0.35],
-              x: [-12, 12, -12],
-            }}
-            transition={{
-              duration: 6,
-              repeat: Infinity,
-              ease: "easeInOut",
-            }}
-            aria-hidden="true" 
-          />
-
           {bottomNavItems.map((item) => {
             const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href + '/'));
             const Icon = item.icon;
@@ -93,7 +60,7 @@ export function BottomNav({ onMenuClick, menuOpen }: BottomNavProps) {
                 key={item.name}
                 href={item.href}
                 aria-current={isActive ? 'page' : undefined}
-                className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-2 rounded-[20px] sm:rounded-full focus:outline-none"
+                className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-0.5 sm:px-2 rounded-[20px] sm:rounded-full focus-visible:outline-offset-[-3px]"
               >
                 {/* Translucent Frosted Active Pill (Zero green, humanized subtle glow) */}
                 {isActive && (
@@ -169,7 +136,7 @@ export function BottomNav({ onMenuClick, menuOpen }: BottomNavProps) {
             onClick={onMenuClick}
             aria-expanded={menuOpen}
             aria-controls="workspace-drawer"
-            className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-2 rounded-[20px] sm:rounded-full text-neutral-400 hover:text-white transition-colors focus:outline-none"
+            className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-0.5 sm:px-2 rounded-[20px] sm:rounded-full text-neutral-400 hover:text-white transition-colors focus-visible:outline-offset-[-3px]"
           >
             <div className="relative z-10 flex flex-col items-center justify-center gap-1">
               <Menu className="w-5 h-5 transition-transform duration-200 group-hover:scale-110" strokeWidth={1.8} />

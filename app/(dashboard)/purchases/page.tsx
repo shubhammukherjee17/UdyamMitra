@@ -19,29 +19,29 @@ export default function PurchasesPage() {
   return (
     <div className="space-y-6 text-zinc-200 w-full max-w-[1400px] mx-auto pb-8 font-sans pt-4">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
         <div>
           <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Purchases</h1>
           <p className="text-sm font-medium text-zinc-400 mt-1">Manage vendor bills, receipts, and track outbounds.</p>
         </div>
 
-        <div className="flex items-center gap-4 w-full md:w-auto mt-2 md:mt-0">
-          <div className="relative flex-1 md:w-96">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-4 w-full xl:w-auto">
+          <div className="relative min-w-0 flex-1 xl:w-80">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
             <input
-              type="text"
+              type="search" aria-label="Search bills"
               placeholder={list.exact ? 'Enter full bill number' : 'Search bill number or supplier'}
               maxLength={300} value={list.search}
               onChange={(e) => list.changeSearch(e.target.value)}
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-brand-primary/50 focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium"
             />
-            <label className="mt-2 flex items-center gap-2 text-xs text-zinc-300">
+            <label className="flex min-h-11 items-center gap-2 text-xs text-zinc-300">
               <input type="checkbox" checked={list.exact} onChange={list.toggleExact} /> Exact number
             </label>
           </div>
           {canEditPurchases && <Link
             href="/purchases/new"
-            className="flex items-center gap-2 bg-brand-primary text-black px-4 py-2.5 rounded-xl font-heading font-semibold text-sm hover:bg-brand-primary/90 transition-all shadow-sm active:scale-[0.98]"
+            className="flex justify-center items-center gap-2 bg-brand-primary text-black px-4 py-2.5 rounded-xl font-heading font-semibold text-sm hover:bg-brand-primary/90 transition-all shadow-sm active:scale-[0.98]"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" /> Add Purchase
           </Link>}
@@ -50,7 +50,7 @@ export default function PurchasesPage() {
 
       {/* Filters and Count */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 py-2">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Link href="/approvals" className="rounded-xl border border-white/10 px-4 py-2 text-sm font-semibold hover:bg-white/5">Approvals</Link>
           <Link href="/purchases/orders" className="rounded-xl border border-white/10 px-4 py-2 text-sm hover:bg-white/5">Purchase Orders</Link>
         </div>

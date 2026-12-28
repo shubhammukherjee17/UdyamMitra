@@ -57,12 +57,17 @@ function InventoryList({ record }: { record: string | null }) {
   const [adjNotes, setAdjNotes] = useState('');
   const [adjGodownId, setAdjGodownId] = useState('');
 
+  // Normalize display names once per inventory snapshot while search is active.
+  const searching = Boolean(searchTerm.trim());
+  const labels = useMemo(() => searching
+    ? items.map(item => (itemDisplayName(item) + ' ' + (item.barcode ?? '')).toLowerCase())
+    : null, [items, searching]);
   const filteredItems = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     if (!term && !record) return items;
-    return items.filter(i => (!record || i.id === record) &&
-      `${itemDisplayName(i)} ${i.barcode ?? ''}`.toLowerCase().includes(term));
-  }, [items, record, searchTerm]);
+    return items.filter((item, index) => (!record || item.id === record) &&
+      (!labels || labels[index].includes(term)));
+  }, [items, labels, record, searchTerm]);
   const range = pageWindow(filteredItems.length, page);
 
   const openAdjModal = (item: Item, initialType?: 'add' | 'reduce') => {
@@ -146,14 +151,14 @@ function InventoryList({ record }: { record: string | null }) {
       <div className="flex border-b border-white/[0.04]">
         <button
           onClick={() => setActiveTab('items')}
-          className={`px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'items' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
+          className={`px-2 sm:px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'items' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
             }`}
         >
           Items & Stock
         </button>
         <button
           onClick={() => setActiveTab('godowns')}
-          className={`px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'godowns' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
+          className={`px-2 sm:px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'godowns' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
             }`}
         >
           Godowns
@@ -161,7 +166,7 @@ function InventoryList({ record }: { record: string | null }) {
         {canEditInventory && (
           <button
             onClick={() => setActiveTab('transfers')}
-            className={`px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'transfers' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
+            className={`px-2 sm:px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'transfers' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
               }`}
           >
             Stock Transfers
@@ -184,7 +189,7 @@ function InventoryList({ record }: { record: string | null }) {
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
               <input
-                type="text"
+                type="search" aria-label="Search inventory"
                 placeholder="Search by item, variant, batch, or barcode"
                 value={searchTerm}
                 onChange={(e) => { setSearchTerm(e.target.value); setPage(0); }}
