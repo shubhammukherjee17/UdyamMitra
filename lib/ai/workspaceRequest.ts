@@ -114,7 +114,11 @@ export async function requireAiRequest<T extends { businessId: string }>(
     }
 
     const now = Date.now();
-    const previous = (await transaction.get(quota)).data();
+    const [privacy, usage] = await transaction.getAll(db.collection('_accountPrivacy').doc(actor.uid), quota);
+    if (privacy.get('cloud') === false || privacy.get('deletion')) {
+      throw new AiRequestError(403, 'Cloud AI is paused. Review Account & privacy to manage access.');
+    }
+    const previous = usage.data();
     const resetAt = previous?.resetAt instanceof Timestamp ? previous.resetAt.toMillis() : 0;
     const active = resetAt > now;
     const counts = active ? previous?.counts : undefined;

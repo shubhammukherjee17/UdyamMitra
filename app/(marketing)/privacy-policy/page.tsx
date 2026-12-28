@@ -44,7 +44,7 @@ export default function PrivacyPolicyPage() {
                <Server className="w-8 h-8 text-emerald-400 shrink-0" />
                <div>
                  <h2 className="text-2xl font-bold text-white mb-3">3. Data Retention and Deletion</h2>
-                 <p>Your data is securely stored while your account is active. If you choose to delete your account, UdyamMitra will permanently remove all your associated data from our servers within 30 days.</p>
+                 <p>Open <Link href="/account" className="text-emerald-300 underline">Account &amp; privacy</Link> to download your personal profile, disable cloud AI or request account deletion. You can cancel a pending request until review begins. During review we check shared business records and backups separately to protect other users. Your data is securely stored while your account is active. If you choose to delete your account, UdyamMitra will permanently remove all your associated data from our servers within 30 days.</p>
                </div>
             </div>
             

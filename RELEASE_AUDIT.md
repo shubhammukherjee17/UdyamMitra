@@ -1,5 +1,27 @@
 # UdyamMitra release audit
 
+## Phase 1F.6 · Account lifecycle and operator procedures
+
+Account & privacy is available directly at /account and from the workspace sidebar, including staff accounts. The service derives identity from a verified Firebase token. Downloads contain selected sign-in metadata, personal profile fields and privacy state. They do not include accounting data. Workspace owners use Settings → Workspace data for accounting exports. Reauthentication is required for export, changes and session revocation. Existing client tokens may continue until expiry after sign-out.
+
+The account-wide AI switch applies on the server before provider use, including document scanning. Local chat still works. Pending deletion pauses provider use without erasing the previous preference. Cancellation restores it. The account timeline stores the latest 20 preference and lifecycle changes. Request references and revisions prevent stale cancellations and duplicate submission. Users can cancel while pending. The original 30-day deadline survives review and release.
+
+### Operator checklist
+
+Assign a primary and backup privacy operator with protected administrative credentials. Check the privacy inbox and queue daily. Verify mailbox delivery separately. Keep operator assignments and approvals in the restricted case log. Never paste service credentials into chat, tickets or version control. Use Node 24 and an approved service account for the intended project. The command below lists at most 50 open cases ordered by deadline. To page forward append the last case reference after list.
+
+```sh
+node --env-file=.env scripts/privacy-queue.mjs PROJECT_ID list
+```
+
+1. Replace list with `review CASE_ID` to take a pending case. Look up the case in the protected _accountPrivacy collection using deletion.caseId. Verify the account and ownership independently. A reference alone is insufficient. Use `release CASE_ID` before freezing if the user needs to cancel. Check pending requests daily even when health status is green.
+2. Resolve ownership and access with authorized people. Check legacy membership documents without uid or status. Resolve outstanding invitations, report links, personal support content, images, external copies, recovery points, reservations, exports and schedules. Check retention obligations and isolate required business records. Document dispositions and any required communications. Never remove a tenant or transfer it based solely on a personal request. Escalate blockers immediately.
+3. After verified review, `freeze CASE_ID --reviewed` disables the detached identity and revokes refresh tokens. An interrupted freeze can be retried. This closes the cancellation window. If frozen in error, stop and escalate to the designated administrator. Wait at least 65 minutes, then recheck attachments, sessions and the restricted case log. Verify the project and case again.
+4. Only with documented approval, `finish CASE_ID --confirm-permanent-removal` permanently removes the disabled Firebase identity, profile, AI and invitation counters, recovery root and privacy state. The operation checks for owned businesses, indexed active memberships, known legacy paths, profile subcollections and recovery blockers. These checks cannot replace the manual review above. It never recursively deletes a shared workspace. If Auth removal succeeded but Firestore cleanup failed, retry the identical case. Confirm completion in the restricted log.
+5. A completion receipt stores case ID and times without account UID, name or email. Receipts expire after 90 days. The existing daily health job removes up to 100 expired receipts per run. Inspect backlog if this cap is reached. The job reports the oldest deadline as clear, pending, due-soon (within seven days) or overdue. scripts/check-jobs.mjs exits nonzero for due-soon or overdue. No email or pager delivery is implied.
+
+Rehearse with local emulators only. The lifecycle tests cover ownership blockers, races, cancellation, disabled accounts, interrupted cleanup, token wait and expiry. Never use real customers as test fixtures.
+
 ## Phase 1F.5 · Security, privacy and production checks
 
 - Verify private API and shared report responses have no-store and noindex directives on the hosted domain. Check for no-referrer, frame and object restrictions and local font assets. The CSP limits embedding, objects and base URLs. It does not restrict script sources.

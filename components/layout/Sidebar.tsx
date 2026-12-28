@@ -15,6 +15,7 @@ import {
   Wallet,
   Settings,
   HelpCircle,
+  ShieldCheck,
   Plus,
   LogOut,
   IndianRupee,
@@ -180,6 +181,10 @@ export function Sidebar({ isOpen, setIsOpen }: SidebarProps) {
                 <span>Settings</span>
               </Link>
             )}
+            <Link href="/account" prefetch={false} onClick={() => setIsOpen(false)} className="flex items-center gap-3 py-2 px-3 rounded-full text-[13px] font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05]">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Account &amp; privacy</span>
+            </Link>
             <Link href="/support" onClick={() => setIsOpen(false)} className="flex items-center gap-3 py-2 px-3 rounded-full text-[13px] font-medium text-[#9A9C97] hover:text-white hover:bg-white/[0.05] transition-colors">
               <HelpCircle className="w-4 h-4 text-[#9A9C97]" />
               <span>Support</span>

@@ -18,6 +18,11 @@ try {
     const status = !state ? 'unobserved' : state === 'running' && now - started > 90000 ? 'interrupted'
       : state === 'ok' && (!lastSuccess || now - lastSuccess > 27 * 3600000) ? 'overdue' : state;
     console.log(doc.id, status, lastSuccess ? new Date(lastSuccess).toISOString() : '-', durationMs ?? '-');
+    if (doc.id === 'health') {
+      const privacy = doc.get('counts.privacy');
+      if (privacy) console.log('Privacy queue', privacy);
+      if (privacy === 'overdue' || privacy === 'due-soon') process.exitCode = 1;
+    }
     if (status !== 'ok') process.exitCode = 1;
   }
 } finally { await deleteApp(app); }

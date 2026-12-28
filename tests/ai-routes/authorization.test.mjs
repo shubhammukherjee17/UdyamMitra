@@ -458,3 +458,25 @@ test('cloud chat needs a separate opt-in to include business context and history
   }
   assert.equal(calls.length, 3);
 });
+
+test('personal cloud opt-out and pending deletion stop every provider before quota consumption', async () => {
+  const privacy = db.collection('_accountPrivacy').doc('owner');
+  const environment = await initializeTestEnvironment({ projectId });
+  try {
+    for (const settings of [{ cloud: false }, { cloud: true, deletion: { status: 'pending' } }]) {
+      await privacy.set(settings);
+      for (const route of Object.keys(handlers)) assert.equal((await post(route, 'owner')).status, 403);
+    }
+    assert.equal((await db.doc('_aiRequestLimits/owner').get()).exists, false);
+    assert.equal(calls.length, 0);
+    const own = environment.authenticatedContext('owner').firestore().doc('_accountPrivacy/owner');
+    await assertFails(own.get());
+    await assertFails(own.set({ cloud: true }));
+    await assertFails(environment.authenticatedContext('viewer').firestore().doc('_accountPrivacy/owner').get());
+    await privacy.set({ cloud: true });
+    assert.equal((await post('chat', 'owner')).status, 200);
+  } finally {
+    await privacy.delete();
+    await environment.cleanup();
+  }
+});

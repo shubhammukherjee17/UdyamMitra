@@ -496,6 +496,7 @@ export default function SettingsPage() {
         <div className="p-6 bg-white/[0.01]">
           <h2 className="text-base font-heading font-bold text-white">Administrator Account</h2>
           <p className="text-xs text-[#9A9C97] mt-0.5 mb-4">Your personal login details.</p>
+          <Link href="/account" className="inline-block py-3 text-sm text-emerald-300 underline">Account &amp; privacy</Link>
 
           <div className="max-w-2xl space-y-2 text-xs">
             <div className="flex justify-between items-center py-2.5 border-b border-white/[0.06]">
