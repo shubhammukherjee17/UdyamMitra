@@ -4,8 +4,8 @@ import { moneyPaise, isPostedTransaction, postedPaymentPaise } from '@/lib/parti
 import { invoiceBalanceDue } from '@/lib/sales/payment';
 import type { Transaction } from '@/types';
 
+import { invoicePreview, shardCount as shards, shareReads, sumShards } from '@/lib/transactions/overview';
 const widths = [1, 2, 3, 6, 12];
-const shards = 8;
 const batchSize = 50;
 export type Amounts = {
   month: string; sales: number; received: number; due: number;
@@ -60,11 +60,11 @@ export function writeSalesIndex(tx: Tx, business: DocumentReference, changes: Ch
     const ref = salesIndexRef(business, row.id);
     if (invoice && previous?.number === number && previous.customer === customer && previous.date === date) {
       // Payments and returns do not change the search terms.
-      tx.update(ref, { sales, received, due });
+      tx.update(ref, { sales, received, due, preview: invoicePreview(row) });
     } else {
       tx.set(ref, {
         month, sales, received, due, date,
-        ...(invoice ? { number, customer, terms: termsFor([number, customer]) } : {}),
+        ...(invoice ? { number, customer, preview: invoicePreview(row), terms: termsFor([number, customer]) } : {}),
       });
     }
   }
@@ -107,41 +107,52 @@ export async function prepareSalesIndex(tx: Tx, business: DocumentReference) {
   return ready;
 }
 
-export async function readSalesTotals(business: DocumentReference, month: string) {
-  const refs = [month, 'all'].flatMap(prefix => Array.from({ length: shards }, (_, i) =>
-    business.collection('_salesTotals').doc(prefix + '-' + i)));
-  const docs = await business.firestore.getAll(...refs);
-  const sum = (field: string) => {
-    const amount = docs.reduce((total, doc) => total + (doc.get(field) ?? 0), 0);
-    if (!Number.isSafeInteger(amount)) throw new Error('Sales total outside safe range');
-    return amount / 100;
-  };
-  return { sales: sum('sales'), received: sum('received'), due: sum('due') };
-}
+export const readSalesTotals = shareReads(async (business: DocumentReference, month: string) =>
+  business.firestore.runTransaction(async tx => {
+    const sum = (field: string, prefix = 'all') => sumShards(tx, business, '_salesTotals', prefix, field);
+    const [sales, received, due] = await Promise.all([sum('sales', month), sum('received'), sum('due')]);
+    return { sales, received, due };
+  }, { readOnly: true }));
 
 type Cursor = { date: string; id: string };
-export async function searchInvoices(business: DocumentReference, term: string, after?: Cursor, purchases = false) {
+type SearchOptions = { exact?: boolean; compact?: boolean };
+export const searchInvoices = shareReads(async (business: DocumentReference, term: string, after?: Cursor,
+  purchases = false, options: SearchOptions = {}) => {
   const chars = Array.from(term);
   const width = widths.filter(n => n <= chars.length).at(-1);
   if (!width) throw new Error('Missing search term');
-  const token = chars.slice(-width).join('');
-  const page = business.collection(purchases ? '_purchaseIndex' : '_salesIndex').where('terms', 'array-contains', token)
-    .orderBy('date', 'desc').orderBy(FieldPath.documentId(), 'desc')
-    .select('date', 'number', 'customer').limit(51);
+  const index = business.collection(purchases ? '_purchaseIndex' : '_salesIndex');
+  const matches = options.exact ? index.where('number', '==', term)
+    : index.where('terms', 'array-contains', chars.slice(-width).join(''));
+  const page = matches.orderBy('date', 'desc').orderBy(FieldPath.documentId(), 'desc')
+    .select('date', 'number', 'customer', ...(options.compact ? ['preview'] : [])).limit(51);
+  const type = purchases ? 'purchase_invoice' : 'sale_invoice';
   const ids: string[] = [];
+  const found = new Map<string, Record<string, unknown>>();
   let next = after;
-  // Limit false-positive work on common substrings, retaining an exact resume cursor.
   for (let round = 0; round < 5; round++) {
     const batch = await (next ? page.startAfter(next.date, next.id) : page).get();
     for (const doc of batch.docs) {
       if (ids.length === 50) break;
       next = { date: doc.get('date'), id: doc.id };
-      if (doc.get('number').includes(term) || doc.get('customer').includes(term)) ids.push(doc.id);
+      if (!options.exact && !doc.get('number').includes(term) && !doc.get('customer').includes(term)) continue;
+      ids.push(doc.id);
+      const preview = options.compact && doc.get('preview');
+      if (preview) found.set(doc.id, { ...preview, ...next, type });
     }
     if (batch.empty || (batch.size < 51 && next?.id === batch.docs.at(-1)?.id)) next = undefined;
     if (!next || ids.length === 50) break;
   }
-  const docs = ids.length ? await business.firestore.getAll(...ids.map(id => business.collection('transactions').doc(id))) : [];
-  const rows = docs.filter(doc => doc.get('type') === (purchases ? 'purchase_invoice' : 'sale_invoice')).map(doc => ({ ...doc.data(), id: doc.id }));
+  // Existing workspaces retain their indexes. Fetch only missing previews or explicitly requested full rows.
+  const missing = ids.filter(id => !found.has(id));
+  if (missing.length) {
+    const docs = await business.firestore.getAll(...missing.map(id => business.collection('transactions').doc(id)));
+    for (const doc of docs) {
+      if (doc.get('type') !== type) continue;
+      const row = doc.data() as Transaction;
+      found.set(doc.id, options.compact ? { ...invoicePreview(row), type, date: row.date, id: doc.id } : { ...row, id: doc.id });
+    }
+  }
+  const rows = ids.flatMap(id => found.has(id) ? [found.get(id)!] : []);
   return { rows, next };
-}
+});

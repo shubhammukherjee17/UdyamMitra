@@ -5,7 +5,7 @@ import { normalizeSearch, termsFor } from '@/lib/sales/salesIndex';
 import { invoiceBalanceDue } from '@/lib/sales/payment';
 import type { Transaction } from '@/types';
 
-const shards = 8;
+import { invoicePreview, shardCount as shards, shareReads, sumShards } from '@/lib/transactions/overview';
 const batchSize = 50;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const supplierKey = (id: string, name: string) => hash(id && id !== 'walk-in' ? 'id:' + id : 'name:' + normalizeSearch(name || 'Walk-in Vendor'));
@@ -52,9 +52,9 @@ export function writePurchases(tx: Tx, business: DocumentReference,
     const ref = purchaseIndexRef(business, row.id);
     const amounts = { month, net, tax, due, supplier, date };
     if (bill && previous?.number === number && previous.customer === customer && previous.date === date) {
-      tx.update(ref, amounts);
+      tx.update(ref, { ...amounts, preview: invoicePreview(row) });
     } else {
-      tx.set(ref, { ...amounts, ...(bill ? { number, customer, terms: termsFor([number, customer]) } : {}) });
+      tx.set(ref, { ...amounts, ...(bill ? { number, customer, preview: invoicePreview(row), terms: termsFor([number, customer]) } : {}) });
     }
   }
   for (const [id, delta] of totals) {
@@ -90,19 +90,12 @@ export async function preparePurchases(tx: Tx, business: DocumentReference) {
   return ready;
 }
 
-export async function readPurchaseTotals(business: DocumentReference, month: string) {
-  const refs = [month, 'all'].flatMap(prefix => Array.from({ length: shards }, (_, i) =>
-    business.collection('_purchaseTotals').doc(prefix + '-' + i)));
+export const readPurchaseTotals = shareReads(async (business: DocumentReference, month: string) => {
   const suppliers = business.collection('_supplierDues').where('due', '>', 0).orderBy('due', 'desc').limit(3);
   return business.firestore.runTransaction(async tx => {
-    const docs = await tx.getAll(...refs);
-    const top = await tx.get(suppliers);
-    const sum = (field: string) => {
-      const value = docs.reduce((total, doc) => total + (doc.get(field) ?? 0), 0);
-      if (!Number.isSafeInteger(value)) throw new Error('Purchase total outside safe range');
-      return value / 100;
-    };
-    return { net: sum('net'), due: sum('due'), tax: sum('tax'),
+    const sum = (field: string, prefix = 'all') => sumShards(tx, business, '_purchaseTotals', prefix, field);
+    const [net, due, tax, top] = await Promise.all([sum('net', month), sum('due'), sum('tax'), tx.get(suppliers)]);
+    return { net, due, tax,
       vendors: top.docs.map(doc => ({ id: doc.id, name: doc.get('name'), amount: doc.get('due') / 100 })) };
   }, { readOnly: true });
-}
+});

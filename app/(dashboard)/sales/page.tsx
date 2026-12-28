@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import NumberFlow from '@number-flow/react';
 import { useInvoicePages } from '@/hooks/useInvoicePages';
+import { getDocument } from '@/lib/firebase/firestore';
 import { Plus, Search, Eye, Download, IndianRupee } from 'lucide-react';
 import { format } from 'date-fns';
 import { usePermission } from '@/hooks/useAuth';
@@ -21,9 +22,15 @@ export default function SalesPage() {
   const filteredSales = list.rows;
 
   const download = async (invoice: Transaction) => {
-    if (!business) return;
+    if (!business || !list.businessId || business.id !== list.businessId) return;
     const isCurrent = workspaceRevision.capture();
     try {
+      if (list.search.trim()) {
+        const source = await getDocument<Transaction>(`businesses/${list.businessId}/transactions`, invoice.id);
+        if (!isCurrent()) return;
+        if (source?.type !== 'sale_invoice') throw new Error('Invoice unavailable');
+        invoice = { ...source, id: invoice.id };
+      }
       const { generateInvoicePDF } = await import('@/lib/pdf/generateInvoice');
       const { downloadInvoiceFile } = await import('@/lib/sales/shareInvoice');
       const { invoiceFilename } = await import('@/lib/sales/invoicePresentation');
@@ -112,13 +119,16 @@ export default function SalesPage() {
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
             <input
               type="text"
-              placeholder="Search by Invoice # or Customer Name..."
+              placeholder={list.exact ? 'Enter full invoice number' : 'Search by Invoice # or Customer Name...'}
               maxLength={300}
               value={list.search}
               onChange={(e) => list.changeSearch(e.target.value)}
               className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium placeholder:text-zinc-500"
             />
           </div>
+          <label className="flex items-center gap-2 text-xs text-zinc-300">
+            <input type="checkbox" checked={list.exact} onChange={list.toggleExact} /> Exact number
+          </label>
         </div>
 
         {/* Content */}

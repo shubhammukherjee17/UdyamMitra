@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { Party, Item, Godown, StockTransfer } from '@/types';
+import { Party, Item, Godown } from '@/types';
 import { getCollection, addDocument, updateDocument, deleteDocument } from '@/lib/firebase/firestore';
 import { sendSystemNotification } from '@/hooks/useSystemNotifications';
 import { workspaceRevision } from '@/lib/workspace/revision';
@@ -7,7 +7,7 @@ import { db } from '@/lib/firebase/config';
 import { commitStock } from '@/lib/inventory/commitStock';
 import type { InventoryOperation } from '@/lib/inventory/stock';
 import { commitImportRow } from '@/lib/import/commitRow';
-import { doc, collection, runTransaction } from 'firebase/firestore';
+import { doc, collection, runTransaction, writeBatch } from 'firebase/firestore';
 import { itemCatalogFields } from '@/lib/inventory/catalog';
 import { updateBarcodeClaim } from '@/lib/inventory/barcodes';
 
@@ -15,7 +15,6 @@ interface MasterDataState {
   parties: Party[];
   items: Item[];
   godowns: Godown[];
-  stockTransfers: StockTransfer[];
   isLoading: boolean;
   dataReady: boolean;
   businessId: string | null;
@@ -49,7 +48,6 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   parties: [],
   items: [],
   godowns: [],
-  stockTransfers: [],
   isLoading: false,
   dataReady: false,
   businessId: null,
@@ -59,7 +57,7 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   setBusinessId: (id, canViewParties = false, canViewInventory = false) => {
     set({
       businessId: id, canViewParties, canViewInventory, isLoading: Boolean(id), dataReady: false,
-      parties: [], items: [], godowns: [], stockTransfers: [],
+      parties: [], items: [], godowns: [],
     });
     if (id) void get().fetchData();
   },
@@ -71,11 +69,10 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
 
     set({ isLoading: true });
     try {
-      const [partiesData, itemsData, godownsData, transfersData] = await Promise.all([
+      const [partiesData, itemsData, godownsData] = await Promise.all([
         canViewParties ? getCollection<Party>(`businesses/${businessId}/parties`) : [],
         canViewInventory ? getCollection<Item>(`businesses/${businessId}/items`) : [],
         canViewInventory ? getCollection<Godown>(`businesses/${businessId}/godowns`) : [],
-        canViewInventory ? getCollection<StockTransfer>(`businesses/${businessId}/stock_transfers`) : [],
       ]);
       if (!isCurrent()) return;
       set((state) => {
@@ -87,7 +84,6 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
             return local && (local.stockRevision ?? 0) > (item.stockRevision ?? 0) ? local : item;
           }),
           godowns: godownsData,
-          stockTransfers: [...new Map([...state.stockTransfers, ...transfersData].map((transfer) => [transfer.id, transfer])).values()],
           isLoading: false,
           dataReady: true,
         };
@@ -214,29 +210,21 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const { businessId, godowns } = get();
     if (!businessId) throw new Error("No business selected");
 
-    // If it's the first godown, or marked as default, make sure we only have one default
-    const isDefault = godownData.isDefault || godowns.length === 0;
-
-    if (isDefault && godowns.length > 0) {
-      // Find current default and unset it (requires iterating, simplest approach for MVP is just UI enforcement, but we can do a quick map)
-      const currentDefault = godowns.find(g => g.isDefault);
-      if (currentDefault) {
-        await updateDocument(`businesses/${businessId}/godowns`, currentDefault.id, { isDefault: false });
-      }
+    const isDefault = Boolean(godownData.isDefault || godowns.length === 0);
+    const folder = collection(db, 'businesses', businessId, 'godowns');
+    const ref = doc(folder);
+    const batch = writeBatch(db);
+    const previous = isDefault && godowns.find(g => g.isDefault);
+    if (previous) batch.update(doc(folder, previous.id), { isDefault: false });
+    batch.set(ref, { ...godownData, isDefault });
+    await batch.commit();
+    if (isCurrent() && get().businessId === businessId) {
+      set(state => ({ godowns: [
+        ...state.godowns.map(g => previous && g.id === previous.id ? { ...g, isDefault: false } : g),
+        { ...godownData, isDefault, id: ref.id },
+      ] }));
     }
-
-    const docId = await addDocument(`businesses/${businessId}/godowns`, { ...godownData, isDefault });
-    const newGodown = { id: docId, ...godownData, isDefault } as Godown;
-
-    if (!isCurrent()) return docId;
-    // Refresh to get clean state if requested default changed things
-    if (isDefault && godowns.length > 0) {
-      get().fetchData();
-    } else {
-      set({ godowns: [...godowns, newGodown] });
-    }
-
-    return docId;
+    return ref.id;
   },
 
   updateGodown: async (id, updates) => {
@@ -244,15 +232,18 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const { businessId, godowns } = get();
     if (!businessId) throw new Error("No business selected");
 
-    if (updates.isDefault) {
-      const currentDefault = godowns.find(g => g.isDefault && g.id !== id);
-      if (currentDefault) {
-        await updateDocument(`businesses/${businessId}/godowns`, currentDefault.id, { isDefault: false });
-      }
+    const folder = collection(db, 'businesses', businessId, 'godowns');
+    const previous = updates.isDefault && godowns.find(g => g.isDefault && g.id !== id);
+    const batch = writeBatch(db);
+    if (previous) batch.update(doc(folder, previous.id), { isDefault: false });
+    batch.update(doc(folder, id), updates);
+    await batch.commit();
+    if (isCurrent() && get().businessId === businessId) {
+      set(state => ({ godowns: state.godowns.map(g => {
+        if (g.id === id) return { ...g, ...updates, id };
+        return previous && g.id === previous.id ? { ...g, isDefault: false } : g;
+      }) }));
     }
-
-    await updateDocument(`businesses/${businessId}/godowns`, id, updates);
-    if (isCurrent()) void get().fetchData(); // Simplest to refetch to ensure default states sync
   },
 
   deleteGodown: async (id) => {
@@ -269,13 +260,11 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const { businessId } = get();
     if (!businessId) throw new Error('No business selected.');
 
-    const { item, previousStock, applied, transfer } = await commitStock(db, businessId, operationId, operation);
+    const { item, previousStock, applied } = await commitStock(db, businessId, operationId, operation);
     if (!isCurrent() || get().businessId !== businessId) return;
     set((state) => ({
       items: state.items.map((current) => current.id === item.id && (current.stockRevision ?? 0) <= (item.stockRevision ?? 0)
         ? item : current),
-      stockTransfers: transfer && !state.stockTransfers.some(({ id }) => id === transfer.id)
-        ? [transfer, ...state.stockTransfers] : state.stockTransfers,
     }));
 
     if (applied && previousStock > item.lowStockAlertLimit && item.currentStock <= item.lowStockAlertLimit) {

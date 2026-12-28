@@ -1,5 +1,15 @@
 # UdyamMitra release audit
 
+## Phase 1F.2 · Database performance and cost checks
+
+- Sales and purchases keep partial matching by default. Select **Exact number** for a complete invoice or bill identifier. The new equality queries use number and descending date indexes. Deploy firestore.indexes.json and test both queries before promoting the application. Same-date results use the document ID as a tie breaker.
+- New or updated index records store the list fields alongside normalized terms. Compact search reads those fields and falls back to the source for older rows. Existing indexes require no bulk rewrite. Downloading an invoice from search fetches the complete source document. Other API clients still receive full rows unless they request compact results.
+- Each authorized query can share an identical pending read within one server instance. Workspace, database, module, query options and cursor separate results. Entries expire on completion or failure. Receipt bytes, encrypted backup lines and compact previews are excluded from unnecessary single-field indexes.
+- Monthly and lifetime amounts use three independent sums in a read-only transaction. Hosted Query Explain on 55 synthetic rows per module reported one read operation and 64 scanned index entries per sum. Previously each module fetched 16 shard documents. Permission checks, migration, supplier rankings, write costs and index storage are separate. Recheck scan counts as monthly history grows.
+- Direct visits to inventory, clinic, settings and ordinary expense screens avoid an unrelated ledger fetch. The master store skips transfer history. Warehouse changes batch the current and previous default updates and update the local list without reloading parties or items.
+
+Run both sales and purchase load scripts. Each seeds 10,000 rows and uses ten workers with 100 requests per operation. The exact test now uses the explicit number option. The substring case measures the original partial-match behavior on the same number inputs. Broad tests use identical overlapping terms, so results include request sharing. Emulator times do not establish production capacity.
+
 ## Phase 1F.1 · Operations and recovery checks
 
 **Scheduler health.** Each of the five authenticated daily runners records one private status document in `_jobStatus`. Run `node --env-file=.env scripts/check-jobs.mjs vypaar-business` from a trusted operator machine with the matching Firebase Admin JSON. The command reads five documents and exits nonzero for missing, running, interrupted, failed or overdue jobs. Allow a full schedule cycle at rollout. Investigate `scheduled_job` and `request_error` in Vercel logs for failures. Request telemetry uses route templates and excludes headers, URLs and payloads. No outbound alert service is configured.

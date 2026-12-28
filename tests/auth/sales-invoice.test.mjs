@@ -160,6 +160,15 @@ test('Sales index enforces view permission and reconciles legacy rows across res
   assert.equal(new Set([...first.rows, ...last.rows].map(row => row.id)).size, 51);
   assert.equal(last.next, undefined);
   assert.deepEqual((await (await querySales({ term: 'fake-company' })).json()).rows, []);
+  const exact = { term: ' SAMPLE-1 ', exact: true, compact: true };
+  assert.equal((await querySales(exact, 'outsider')).status, 403);
+  const matched = (await (await querySales(exact)).json()).rows;
+  assert.deepEqual(matched.map(row => row.id), ['seed-1']);
+  assert.equal(matched[0].partyName, 'भारत Company');
+  assert.equal((await (await querySales({ ...exact, term: 'sample-' })).json()).rows.length, 0);
+  assert.equal((await (await querySales({ ...exact, exact: false })).json()).rows.length, 11);
+  await business.collection('_salesIndex').doc('seed-1').update({ preview: null });
+  assert.deepEqual((await (await querySales(exact)).json()).rows, matched);
 });
 
 test('Sales totals and search follow invoice edits, month changes, payments and credits exactly once', async () => {
@@ -179,6 +188,9 @@ test('Sales totals and search follow invoice edits, month changes, payments and 
     assert.equal((await sendReturn(credit, 'billing')).status, 200);
   }
   assert.deepEqual(await readSalesTotals(business, '2026-12'), { sales: 55, received: 20, due: 35 });
+  const preview = (await (await querySales({ term: 'revised-251', exact: true, compact: true })).json()).rows[0];
+  assert.equal(preview.amountPaid, 20);
+  assert.equal(preview.items, undefined);
 });
 
 const postQuotation = (payload, actor = 'billing') => POST_QUOTATION(new Request('http://localhost/api/sales/quotation', {
@@ -495,6 +507,11 @@ test('Purchase migration resumes, separates same-name suppliers and excludes dra
   assert.equal(first.rows.length, 50);
   assert.equal(last.rows.length, 3);
   assert.equal(new Set([...first.rows, ...last.rows].map(row => row.id)).size, 53);
+  const exact = { term: 'bill-51', exact: true, compact: true };
+  const result = await (await requestPurchase(purchaseOverview, exact)).json();
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].status, 'draft');
+  assert.equal(result.rows[0].number, 'BILL-51');
 });
 
 test('Supplier payment retries, concurrent payments, edits, tax and debit notes reconcile', async () => {

@@ -9,6 +9,8 @@ import { returnCalendarDay } from '@/lib/transactions/returns';
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const schema = z.strictObject({
   businessId: id,
+  exact: z.boolean().optional(),
+  compact: z.boolean().optional(),
   term: z.string().max(300).transform(normalizeSearch).pipe(z.string().min(1)).optional(),
   after: z.strictObject({ date: z.string().max(64), id: z.string().min(1).max(1500).regex(/^[^/]+$/) }).optional(),
 });
@@ -30,7 +32,9 @@ export async function POST(request: Request) {
       return prepareSalesIndex(tx, business);
     });
     if (!ready) return Response.json({ indexing: true }, { status: 202 });
-    const result = term ? await searchInvoices(business, term, after)
+    const result = term ? await searchInvoices(business, term, after, false, {
+      exact: input.data.exact, compact: input.data.compact,
+    })
       : await readSalesTotals(business, returnCalendarDay().slice(0, 7));
     return Response.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {

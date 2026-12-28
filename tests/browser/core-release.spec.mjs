@@ -830,6 +830,11 @@ test('owner and billing staff complete the core business journey', async ({ page
         await expect(row(owner, 'PAGE-0')).toBeVisible();
         await expect(owner.locator('tbody tr')).toHaveCount(1);
         await expect(owner.getByText('Total Received', { exact: true })).toBeVisible();
+        await owner.getByLabel('Exact number').check();
+        await owner.getByPlaceholder('Enter full invoice number').fill('page-1');
+        await expect(row(owner, 'PAGE-1')).toBeVisible();
+        await expect(owner.locator('tbody tr')).toHaveCount(1);
+        await owner.getByLabel('Exact number').uncheck();
         await owner.getByPlaceholder('Search by Invoice # or Customer Name...').fill('URSOR fixt');
         await expect(owner.locator('tbody tr')).toHaveCount(50);
         await nav.getByRole('button', { name: 'Next' }).click();
@@ -849,6 +854,11 @@ test('owner and billing staff complete the core business journey', async ({ page
         const billPages = owner.getByRole('navigation', { name: 'Bill pages' });
         await billPages.getByRole('button', { name: 'Next' }).click();
         await expect(row(owner, 'BATCH-0')).toBeVisible();
+        await owner.getByLabel('Exact number').check();
+        await owner.getByPlaceholder('Enter full bill number').fill('batch-1');
+        await expect(row(owner, 'BATCH-1')).toBeVisible();
+        await expect(owner.locator('tbody tr')).toHaveCount(1);
+        await owner.getByLabel('Exact number').uncheck();
         await owner.getByPlaceholder('Search bill number or supplier').fill('ATCH supp');
         await expect(owner.locator('tbody tr')).toHaveCount(50);
         await billPages.getByRole('button', { name: 'Next' }).click();
@@ -862,6 +872,26 @@ test('owner and billing staff complete the core business journey', async ({ page
       } finally {
         await deleteApp(app);
       }
+    });
+    await test.step('Warehouse defaults update locally and survive reload', async () => {
+      await owner.goto('/inventory');
+      await owner.getByRole('button', { name: 'Godowns', exact: true }).click();
+      for (const name of ['North Warehouse', 'South Warehouse']) {
+        await owner.getByRole('button', { name: 'Add Godown' }).click();
+        await field(owner, 'name').fill(name);
+        if (!await field(owner, 'isDefault').isChecked()) await field(owner, 'isDefault').locator('..').click();
+        await owner.getByRole('button', { name: 'Save Godown' }).click();
+        await expect(owner.getByLabel('Delete godown ' + name)).toBeDisabled();
+      }
+      await expect(owner.getByLabel('Delete godown North Warehouse')).toBeEnabled();
+      await owner.getByLabel('Edit godown North Warehouse').click();
+      await field(owner, 'isDefault').locator('..').click();
+      await owner.getByRole('button', { name: 'Save Godown' }).click();
+      await expect(owner.getByLabel('Delete godown North Warehouse')).toBeDisabled();
+      await owner.reload();
+      await owner.getByRole('button', { name: 'Godowns', exact: true }).click();
+      await expect(owner.getByLabel('Delete godown North Warehouse')).toBeDisabled();
+      await expect(owner.getByLabel('Delete godown South Warehouse')).toBeEnabled();
     });
   } finally {
     await staffContext.close();

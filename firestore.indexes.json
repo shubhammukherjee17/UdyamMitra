@@ -1,6 +1,22 @@
 {
   "indexes": [
     {
+      "collectionGroup": "_salesIndex",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "number", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "_purchaseIndex",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "number", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "_purchaseIndex",
       "queryScope": "COLLECTION",
       "fields": [
@@ -74,6 +90,10 @@
     }
   ],
   "fieldOverrides": [
+    { "collectionGroup": "_receiptObjects", "fieldPath": "bytes", "indexes": [] },
+    { "collectionGroup": "frames", "fieldPath": "line", "indexes": [] },
+    { "collectionGroup": "_purchaseIndex", "fieldPath": "preview", "indexes": [] },
+    { "collectionGroup": "_salesIndex", "fieldPath": "preview", "indexes": [] },
     { "collectionGroup": "_purchaseIndex", "fieldPath": "terms", "indexes": [] },
     { "collectionGroup": "_salesIndex", "fieldPath": "terms", "indexes": [] },
     {

@@ -54,22 +54,29 @@ try {
     { sales: 1002200, received: 201100, due: 801100 });
   };
   const broad = async () => {
-    const result = await searchInvoices(business, purchases ? 'sample vendor' : 'sample buyer', undefined, purchases);
+    const result = await searchInvoices(business, purchases ? 'sample vendor' : 'sample buyer', undefined, purchases, { compact: true });
     assert.equal(result.rows.length, 50);
     assert.equal(result.rows[0].id, 'INV-09999');
     assert.ok(result.next);
   };
   const exact = async i => {
     const id = 'INV-' + String(i * 97).padStart(5, '0');
-    const result = await searchInvoices(business, id.toLowerCase(), undefined, purchases);
+    const result = await searchInvoices(business, id.toLowerCase(), undefined, purchases, { exact: true, compact: true });
     assert.deepEqual(result.rows.map(row => row.id), [id]);
+    assert.equal(result.rows[0].grandTotal, 100.22);
   };
   const duplicate = async i => {
     const row = { number: 'inv-' + String(i * 97).padStart(5, '0'), date: '2026-12-13', partyId: 'party-' + i * 97 % 100 };
     await assert.rejects(db.runTransaction(tx => reserveNumber(tx, business, 'other-' + i, row, purchases)),
       error => error.status === 409 && /financial year/.test(error.message));
   };
-  for (const run of [totals, exact, broad, duplicate]) {
+  // Keep a distinct measurement for the original substring path on number-shaped input.
+  const substring = async i => {
+    const id = 'INV-' + String(i * 97).padStart(5, '0');
+    const result = await searchInvoices(business, id.toLowerCase(), undefined, purchases, { compact: true });
+    assert.deepEqual(result.rows.map(row => row.id), [id]);
+  };
+  for (const run of [totals, exact, broad, duplicate, substring]) {
     const times = [];
     const begin = performance.now();
     await Promise.all(Array.from({ length: parallel }, async (_, worker) => {

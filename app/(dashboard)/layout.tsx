@@ -75,6 +75,9 @@ function WorkspaceContent({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   useLayoutEffect(() => {
     const store = useTransactionStore.getState();
+    // These screens own their data sources. Chat and global search request the
+    // ledger themselves if opened, so a direct visit need not read every entry.
+    if (/^\/(settings|inventory|clinic)(\/|$)/.test(path) || path === '/expenses' || path === '/expenses/new') return;
     if (!store.access?.scope || store.transactionsReady || path === '/sales' || path === '/sales/new' || path === '/reports/history') return;
     if (['/purchases', '/purchases/new', '/purchases/import', '/purchases/orders', '/purchases/orders/new'].includes(path)) return;
     const purchase = /^\/purchases\/(orders\/)?([^/]+)$/.exec(path);

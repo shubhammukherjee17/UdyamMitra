@@ -93,12 +93,14 @@ export function GodownManager() {
                             <div className="mt-5 flex justify-end gap-2 border-t border-white/5 pt-4">
                                 <button
                                     onClick={() => openEditModal(godown)}
+                                    aria-label={`Edit godown ${godown.name}`}
                                     className="text-zinc-500 hover:text-emerald-400 p-2 transition-colors rounded-lg hover:bg-emerald-500/10"
                                 >
                                     <Edit className="w-4 h-4" />
                                 </button>
                                 <button
                                     onClick={() => handleDelete(godown.id, godown.name)}
+                                    aria-label={`Delete godown ${godown.name}`}
                                     className={`p-2 transition-colors rounded-lg ${godown.isDefault ? 'text-slate-600 cursor-not-allowed' : 'text-slate-500 hover:text-red-500 hover:bg-red-500/10'}`}
                                     disabled={godown.isDefault} // Usually shouldn't delete the default easily
                                     title={godown.isDefault ? "Cannot delete default godown directly" : ""}

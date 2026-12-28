@@ -10,14 +10,14 @@ type Totals = { sales: number; received: number; due: number };
 type Cursor = QueryDocumentSnapshot | { date: string; id: string };
 type Page = { rows: Transaction[]; next?: Cursor };
 
-async function overview<T>(purchases: boolean, businessId: string, signal: AbortSignal, term?: string, after?: Cursor): Promise<T> {
+async function overview<T>(purchases: boolean, businessId: string, signal: AbortSignal, term?: string, after?: Cursor, exact = false): Promise<T> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('Sign in again.');
   for (;;) {
     const response = await fetch(purchases ? '/api/purchases/overview' : '/api/sales/overview', {
       method: 'POST', signal,
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ businessId, term, after }),
+      body: JSON.stringify({ businessId, term, after, ...(term ? { compact: true, exact } : {}) }),
     });
     if (!response.ok) throw new Error('Sales unavailable');
     if (response.status !== 202) return response.json();
@@ -32,13 +32,15 @@ export function useInvoicePages<P extends 'sales' | 'purchases' | 'orders' = 'sa
   const access = useTransactionStore(state => state.access);
   const businessId = access?.scope && access.scope !== (purchases ? 'sales' : 'purchases') ? access.businessId : undefined;
   const [search, setSearch] = useState('');
+  const [exact, setExact] = useState(false);
   const [totals, setTotals] = useState<Summary>();
   const [summaryFailed, setSummaryFailed] = useState(false);
   const [cursors, setCursors] = useState<Cursor[]>([]);
   const [result, setResult] = useState<Page>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const term = search.trim().toLowerCase();
+  const term = search.normalize('NFC').trim().toLowerCase();
+  const numberOnly = !!term && exact;
   const cursor = cursors.at(-1);
   const waiting = !orders && !!term && !totals;
 
@@ -59,7 +61,7 @@ export function useInvoicePages<P extends 'sales' | 'purchases' | 'orders' = 'sa
     const timer = setTimeout(async () => {
       try {
         const page = orders ? await orderPage(db, businessId, term, signal, cursor as QueryDocumentSnapshot | undefined)
-          : term ? await overview<Page>(purchases, businessId, signal, term, cursor)
+          : term ? await overview<Page>(purchases, businessId, signal, term, cursor, numberOnly)
           : await invoicePage(db, businessId, cursor as QueryDocumentSnapshot | undefined, purchases ? 'purchase_invoice' : 'sale_invoice');
         if (!signal.aborted) setResult(page);
       } catch {
@@ -67,7 +69,7 @@ export function useInvoicePages<P extends 'sales' | 'purchases' | 'orders' = 'sa
       }
     }, term && !cursor ? 300 : 0);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [businessId, term, cursor, waiting, retry, purchases, orders]);
+  }, [businessId, term, cursor, waiting, retry, purchases, orders, numberOnly]);
 
   function reset(next: Cursor[]) {
     setFailed(false);
@@ -76,12 +78,16 @@ export function useInvoicePages<P extends 'sales' | 'purchases' | 'orders' = 'sa
   }
 
   return {
+    businessId, exact, toggleExact: () => {
+      if (term) reset([]);
+      setExact(value => !value);
+    },
     rows: result?.rows ?? [], page: cursors.length, more: !!result?.next,
     move: (forward: boolean) => reset(forward && result?.next ? [...cursors, result.next] : cursors.slice(0, -1)),
     totals, summaryFailed, failed, loading: !result,
     retry: () => { setSummaryFailed(false); setFailed(false); setRetry(value => value + 1); },
     search, changeSearch: (value: string) => {
-      if (value.trim().toLowerCase() !== term) reset([]);
+      if (value.normalize('NFC').trim().toLowerCase() !== term) reset([]);
       setSearch(value);
     },
   };
