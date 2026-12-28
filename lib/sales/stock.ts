@@ -1,7 +1,20 @@
 import type { Item } from '@/types';
+import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import { planInventoryOperation, stockAt } from '@/lib/inventory/stock';
 
 export type Allocation = { godownId: string; quantity: number };
+
+// Preserve the previous document-ID allocation order without scanning unrelated warehouses.
+export async function activeGodowns(tx: Transaction, business: DocumentReference, ids: string[]) {
+  const candidates = [...new Set(ids.filter(id => id && !id.includes('/') && id !== '.' && id !== '..'))];
+  const folder = business.collection('godowns');
+  const active: string[] = [];
+  for (let i = 0; i < candidates.length; i += 100) {
+    const docs = await tx.getAll(...candidates.slice(i, i + 100).map(id => folder.doc(id)), { fieldMask: ['name'] });
+    for (const doc of docs) if (doc.exists) active.push(doc.id);
+  }
+  return active.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+}
 
 export function planSaleStock(item: Item, allocated: Allocation[], target: number, godowns: string[]) {
   const allocations = allocated.map((entry) => ({ ...entry }));

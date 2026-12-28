@@ -5,6 +5,8 @@ import { invoiceBalanceDue } from '@/lib/sales/payment';
 import type { Transaction } from '@/types';
 
 import { invoicePreview, shardCount as shards, shareReads, sumShards } from '@/lib/transactions/overview';
+import { backfillNumbers, normalizeSearch } from '@/lib/transactions/documentNumber';
+export { normalizeSearch };
 const widths = [1, 2, 3, 6, 12];
 const batchSize = 50;
 export type Amounts = {
@@ -12,10 +14,6 @@ export type Amounts = {
   number?: string; customer?: string; date: string;
 };
 type Change = { row: Transaction; previous?: Amounts };
-
-export function normalizeSearch(text: string) {
-  return text.normalize('NFC').trim().toLowerCase();
-}
 
 // Use code points so a token never splits a surrogate pair.
 export function termsFor(values: string[]) {
@@ -83,13 +81,15 @@ export async function prepareSalesIndex(tx: Tx, business: DocumentReference) {
   // Revisit v1 projections once. Apply differences against each stored contribution
   // so a retry or a payment during migration cannot count a receipt twice.
   const state = saved?.version === 2 ? saved : undefined;
-  if (state?.ready) return true;
+  if (state?.ready && state.numbersReserved) return true;
   let query = business.collection('transactions').where('type', 'in', ['sale_invoice', 'sales_credit_note'])
     .orderBy(FieldPath.documentId()).limit(batchSize)
     .select('type', 'status', 'number', 'partyName', 'date', 'amountPaid', 'grandTotal', 'returnedTotal');
-  if (state?.after) query = query.startAfter(state.after);
+  if (state?.reserving && state.after) query = query.startAfter(state.after);
   const docs = (await tx.get(query)).docs;
-  if (docs.length) {
+  if (state?.ready) {
+    await backfillNumbers(tx, business, docs, false);
+  } else if (docs.length) {
     const indexed = await tx.getAll(...docs.map(doc => salesIndexRef(business, doc.id)),
       { fieldMask: ['month', 'sales', 'received', 'due', 'number', 'customer', 'date'] });
     const changes: Change[] = [];
@@ -100,10 +100,13 @@ export async function prepareSalesIndex(tx: Tx, business: DocumentReference) {
         changes.push({ row, previous });
       }
     });
+    await backfillNumbers(tx, business, docs, false);
     writeSalesIndex(tx, business, changes);
   }
-  const ready = docs.length < batchSize;
-  tx.set(marker, ready ? { version: 2, ready } : { version: 2, ready, after: docs[docs.length - 1].id });
+  const complete = docs.length < batchSize;
+  const ready = complete || state?.ready === true;
+  tx.set(marker, complete ? { version: 2, ready, numbersReserved: true }
+    : { version: 2, ready, reserving: true, after: docs[docs.length - 1].id });
   return ready;
 }
 

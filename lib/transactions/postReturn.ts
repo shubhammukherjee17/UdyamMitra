@@ -10,7 +10,7 @@ import { planInventoryOperation } from '@/lib/inventory/stock';
 import { isPostedTransaction, moneyPaise } from '@/lib/parties/ledger';
 import { recordedInvoiceAmounts } from '@/lib/sales/payment';
 import { requireLedgerEdit, SaleError } from '@/lib/sales/server';
-import { planSaleStock, type Allocation } from '@/lib/sales/stock';
+import { activeGodowns, planSaleStock, type Allocation } from '@/lib/sales/stock';
 import { calculateReturn, returnCalendarDay, type ReturnRequest } from '@/lib/transactions/returns';
 
 type Source = Transaction & { stockPosting?: Record<string, Allocation[] | number> };
@@ -89,7 +89,10 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
     }
     const itemIds = [...new Set(stockLines.map(({ itemId }) => itemId))].filter(id => Object.hasOwn(source.stockPosting ?? {}, id));
     const itemDocs = itemIds.length ? await tx.getAll(...itemIds.map(id => business.collection('items').doc(id))) : [];
-    const godowns = sales && itemIds.length ? (await tx.get(business.collection('godowns'))).docs.map(doc => doc.id) : [];
+    const godowns = sales ? await activeGodowns(tx, business, itemIds.flatMap(id => {
+      const posting = source.stockPosting?.[id];
+      return Array.isArray(posting) ? posting.map(entry => entry.godownId) : [];
+    })) : [];
     const reason = sales ? 'Sales Return' : 'Purchase Return';
     let movement = 0;
 
@@ -150,5 +153,5 @@ export async function postReturn(db: Firestore, uid: string, input: ReturnReques
     writeBusinessAudit(tx, business, { actor: uid, action: sales ? 'Post sales return' : 'Post purchase return',
       reference: sourceRef.id, outcome: 'accepted', detail: noteRef.id });
     return { invoice: { ...source, ...updates }, note: { ...note, id: noteRef.id } };
-  });
+  }, { workspace: business.id, keys: ['document:' + sourceRef.id, 'return:' + input.requestId] });
 }

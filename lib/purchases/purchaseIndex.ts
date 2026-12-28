@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { FieldPath, FieldValue, type DocumentReference, type Transaction as Tx } from 'firebase-admin/firestore';
 import { moneyPaise, isPostedTransaction } from '@/lib/parties/ledger';
 import { normalizeSearch, termsFor } from '@/lib/sales/salesIndex';
+import { backfillNumbers } from '@/lib/transactions/documentNumber';
 import { invoiceBalanceDue } from '@/lib/sales/payment';
 import type { Transaction } from '@/types';
 
@@ -73,20 +74,25 @@ export function writePurchases(tx: Tx, business: DocumentReference,
 export async function preparePurchases(tx: Tx, business: DocumentReference) {
   const marker = business.collection('_purchaseTotals').doc('progress');
   const state = (await tx.get(marker)).data();
-  if (state?.ready) return true;
+  if (state?.ready && state.numbersReserved) return true;
   let query = business.collection('transactions').where('type', 'in', ['purchase_invoice', 'purchase_debit_note'])
     .orderBy(FieldPath.documentId()).limit(batchSize)
     .select('type','status','date','partyId','partyName','number','grandTotal','taxAmountTotal',
       'amountPaid','returnedTotal','category','purchaseRevision','items');
-  if (state?.after) query = query.startAfter(state.after);
+  if (state?.reserving && state.after) query = query.startAfter(state.after);
   const docs = (await tx.get(query)).docs;
-  if (docs.length) {
+  if (state?.ready) {
+    await backfillNumbers(tx, business, docs, true);
+  } else if (docs.length) {
     const indexed = await tx.getAll(...docs.map(doc => purchaseIndexRef(business, doc.id)), { fieldMask: ['month'] });
+    await backfillNumbers(tx, business, docs, true);
     writePurchases(tx, business, docs.flatMap((doc, i) => indexed[i].exists ? [] :
       [{ row: { ...doc.data(), id: doc.id } as Transaction }]));
   }
-  const ready = docs.length < batchSize;
-  tx.set(marker, ready ? { ready } : { ready, after: docs[docs.length - 1].id });
+  const complete = docs.length < batchSize;
+  const ready = complete || state?.ready === true;
+  tx.set(marker, complete ? { ready, numbersReserved: true }
+    : { ready, reserving: true, after: docs[docs.length - 1].id });
   return ready;
 }
 

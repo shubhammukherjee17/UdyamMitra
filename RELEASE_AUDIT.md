@@ -1,5 +1,15 @@
 # UdyamMitra release audit
 
+## Phase 1F.3 · Simultaneous postings and contention
+
+Run `npm run test:load:concurrency` using Node 24 and local Firebase emulators. The harness requires a loopback demo project. It checks competing stock deductions, payment limits, duplicate requests, invoice number collisions, migrated businesses and separate SDK clients. The sustained runs use 32 workers for 320 invoices across eight workspaces and 100 workers for 1,000 mixed sales and purchases across 25 workspaces. Each mixed workspace must finish with 20 units, 40 stock revisions, 40 posted documents and matching movements, audit entries, number reservations and financial events.
+
+**Posting behavior.** A local queue orders overlapping invoice, order, item and payment requests in each workspace. Disjoint keys can proceed together. After eight seconds of waiting or 64 queued requests, clients receive a 503 with Retry-After and should reuse the same request ID and original input. Expired work is removed before execution. This limit applies to waiting on one server instance. All permission checks, period locks, request receipts and balance validation still run inside the Firestore transaction. Independent instances rely on Firestore conflict handling.
+
+**Number migration.** On sales and purchase overview visits, each existing index processes up to 50 source documents per page. Completed totals remain readable. The migration adds point lookups and one-time writes for missing reservations. Historical collisions retain the indexed verification path. The completion marker and reservations commit together. Direct Firestore imports outside the posting service need derived indexes and number coverage rebuilt before use. Standard workspace restores omit derived indexes and rebuild them through the overview.
+
+**Measurements.** Before coordination, the isolated last-stock and balance races took 20.334 and 17.912 seconds at p95. Six of 32 multi-workspace workers finished all ten postings. After coordination and number reservations the same races measured 1.303 and 0.883 seconds, and all 32 workers finished. The expanded mixed test measured 403 ms p95 across 1,000 postings with zero failures. These measurements cover emulator data-layer calls on one machine. Re-test staging traffic, operating costs and multiple server instances before committing to a production capacity target.
+
 ## Phase 1F.2 · Database performance and cost checks
 
 - Sales and purchases keep partial matching by default. Select **Exact number** for a complete invoice or bill identifier. The new equality queries use number and descending date indexes. Deploy firestore.indexes.json and test both queries before promoting the application. Same-date results use the document ID as a tie breaker.

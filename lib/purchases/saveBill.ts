@@ -2,7 +2,7 @@ import { runPosting } from '@/lib/transactions/runPosting';
 import { logChange, requireOpen, version } from '@/lib/finance/history';
 import { purchaseIndexRef, writePurchases, type PurchaseAmounts } from '@/lib/purchases/purchaseIndex';
 import { createHash } from 'node:crypto';
-import { reserveNumber } from '@/lib/transactions/documentNumber';
+import { numberIdentity, reserveNumber } from '@/lib/transactions/documentNumber';
 import { itemDisplayName } from '@/lib/inventory/catalog';
 import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
@@ -39,13 +39,13 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
 
   const write = async (tx: FirestoreTransaction) => {
     await requireLedgerEdit(tx, business, uid, 'purchases');
-    const requestSnapshot = await tx.get(receipt);
     let billRef = records.doc(input.billId ?? input.requestId);
+    const [requestSnapshot, original] = await tx.getAll(receipt, billRef);
     if (requestSnapshot.exists) {
       if (requestSnapshot.get('signature') !== signature) throw new SaleError(409, 'This purchase request was already used.');
       billRef = records.doc(requestSnapshot.get('billId'));
     }
-    let prior = (await tx.get(billRef)).data() as Bill | undefined;
+    let prior = (billRef.id === original.id ? original : await tx.get(billRef)).data() as Bill | undefined;
     if (requestSnapshot.exists) {
       if (prior?.type !== 'purchase_invoice') {
         throw new SaleError(409, 'This purchase request was already used.');
@@ -183,5 +183,10 @@ export async function savePurchaseBill(db: Firestore, uid: string, input: Purcha
     return { invoice: { ...bill, id: billRef.id }, ...(initial ? { payment: { ...initial, id: paymentRef.id } } : {}),
       ...(order ? { order } : {}) };
   };
-  return approval ? write(approval.tx) : runPosting(db, write);
+  if (approval) return write(approval.tx);
+  const keys = ['purchase:' + input.requestId, 'document:' + (input.billId ?? input.requestId),
+    'number:' + numberIdentity({ ...input, partyName: input.vendorName }, true).key];
+  if (input.orderId) keys.push('document:' + input.orderId);
+  for (const line of input.items) if (line.itemId) keys.push('stock:' + line.itemId);
+  return runPosting(db, write, { workspace: business.id, keys });
 }

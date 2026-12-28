@@ -1,4 +1,5 @@
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
+import { PostingBusy } from '@/lib/transactions/runPosting';
 import { FirebaseAdminConfigError, isFirebaseCredentialError } from '@/lib/firebase/admin';
 import { hasPermissionLevel } from '@/types/team';
 
@@ -15,6 +16,9 @@ export const FIREBASE_ADMIN_MISSING_MESSAGE =
   'Server Firebase Admin credentials are missing or invalid. Configure FIREBASE_ADMIN_SERVICE_ACCOUNT in your environment variables and redeploy.';
 
 export function saleErrorResponse(error: unknown, logLabel: string, fallbackMessage: string) {
+  if (error instanceof PostingBusy) {
+    return Response.json({ error: error.message }, { status: 503, headers: { 'Retry-After': '2', 'Cache-Control': 'no-store' } });
+  }
   if (error instanceof SaleError) {
     return Response.json({ error: error.message }, { status: error.status });
   }

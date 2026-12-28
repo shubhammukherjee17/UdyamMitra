@@ -69,5 +69,5 @@ export async function recordPayment(db: Firestore, uid: string, input: PaymentRe
     writeBusinessAudit(tx, business, { actor: uid, action: purchase ? 'Record supplier payment' : 'Record customer payment',
       reference: invoiceRef.id, outcome: 'accepted', detail: paymentRef.id });
     return { invoice: { ...saved, ...updates, id: invoiceRef.id }, payment: { ...payment, id: paymentRef.id } };
-  });
+  }, { workspace: business.id, keys: ['document:' + invoiceRef.id, 'document:' + paymentRef.id] });
 }

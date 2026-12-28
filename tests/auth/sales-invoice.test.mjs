@@ -567,6 +567,28 @@ test('Concurrent number collisions post once and a corrected number releases the
   assert.equal((await post({ ...make('a-025'), date: '2027-03-31', dueDate: undefined })).status, 409);
 });
 
+test('already indexed workspaces keep serving totals during number migration and preserve historical collisions', async () => {
+  const batch = db.batch();
+  const progress = business.collection('_salesTotals').doc('progress');
+  batch.set(progress, { version: 2, ready: true });
+  for (let i = 0; i < 51; i++) {
+    const number = i === 0 || i === 50 ? 'Repeated' : 'Old-' + i;
+    const id = String(i).padStart(2, '0');
+    batch.create(transactions.doc(id), { number, type: 'sale_invoice', status: 'unpaid', date: '2026-12-01', grandTotal: 10 });
+    batch.create(business.collection('_salesIndex').doc(id), { number: number.toLowerCase(), date: '2026-12-01' });
+  }
+  await batch.commit();
+  assert.equal((await querySales()).status, 200);
+  assert.equal((await progress.get()).get('after'), '49');
+  assert.equal((await post(input({ number: 'REPEATED' }))).status, 409);
+  assert.equal((await querySales()).status, 200);
+  assert.equal((await progress.get()).get('numbersReserved'), true);
+  assert.equal((await post(input({ number: 'Repeated' }))).status, 409);
+  assert.equal((await post(input({ number: 'old-13' }))).status, 409);
+  assert.equal((await post(input({ number: 'unused' }))).status, 200);
+  assert.equal((await transactions.count().get()).data().count, 52);
+});
+
 test('Legacy numbers remain protected before and after indexing, scoped to the supplier', async () => {
   await transactions.doc('old').set({ type:'purchase_invoice', status:'unpaid', number:'MiXeD', date:'2026-08-03',
     partyId:'supplier', partyName:'Sample Supplier', grandTotal:100, amountPaid:0, items:[] });

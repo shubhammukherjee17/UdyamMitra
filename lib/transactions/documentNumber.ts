@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
-import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
-import { normalizeSearch } from '@/lib/sales/salesIndex';
+import type { DocumentReference, QueryDocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 import { SaleError } from '@/lib/sales/server';
 
 type Numbered = { number: string; date: string; partyId: string; partyName?: string };
+
+export function normalizeSearch(text: string) {
+  return text.normalize('NFC').trim().toLowerCase();
+}
 
 export function numberIdentity(row: Numbered, purchase: boolean) {
   const year = Number(row.date.slice(0, 4)) - (row.date.slice(5, 7) < '04' ? 1 : 0);
@@ -12,6 +15,28 @@ export function numberIdentity(row: Numbered, purchase: boolean) {
   const number = normalizeSearch(row.number);
   const key = JSON.stringify([purchase ? vendor : 'sales', year, number]);
   return { year, number, key: createHash('sha256').update(key).digest('hex') };
+}
+
+// Reuse the bounded overview migration. Never choose a winner for historical duplicates.
+export async function backfillNumbers(tx: Transaction, business: DocumentReference,
+  docs: QueryDocumentSnapshot[], purchase: boolean) {
+  const ids = new Map<string, string | null>();
+  for (const doc of docs) {
+    const row = doc.data();
+    if (row.type !== (purchase ? 'purchase_invoice' : 'sale_invoice') || row.status === 'draft' ||
+        !row.number || !row.date) continue;
+    const { key } = numberIdentity(row as Numbered, purchase);
+    ids.set(key, ids.has(key) ? null : doc.id);
+  }
+  if (!ids.size) return;
+  const locks = business.collection('_documentNumbers');
+  const existing = await tx.getAll(...Array.from(ids.keys(), key => locks.doc(key)));
+  for (const lock of existing) {
+    const id = ids.get(lock.id);
+    if (lock.get('duplicate') || (id && lock.get('id') === id)) continue;
+    if (lock.exists || !id) tx.set(lock.ref, { duplicate: true });
+    else tx.create(lock.ref, { id });
+  }
 }
 
 // Call after all posting reads. A shared document makes simultaneous first
@@ -28,8 +53,11 @@ export async function reserveNumber(tx: Transaction, business: DocumentReference
   const conflict = () => new SaleError(409, purchase
     ? 'This supplier already has a bill with that number this financial year.'
     : 'This invoice number is already used this financial year.');
-  if (lock.exists && lock.get('id') !== id) throw conflict();
-  if (!lock.exists) {
+  const duplicate = lock.get('duplicate') === true;
+  if (lock.exists && !duplicate && lock.get('id') !== id) throw conflict();
+  if (!lock.exists && progress.get('ready') && progress.get('numbersReserved') === true) {
+    tx.create(target, { id });
+  } else if (!lock.exists || duplicate) {
     const records = business.collection('transactions');
     const type = purchase ? 'purchase_invoice' : 'sale_invoice';
     const fields = ['number', 'date', 'partyId', 'partyName', 'status', 'type'];
@@ -51,7 +79,8 @@ export async function reserveNumber(tx: Transaction, business: DocumentReference
       if (data?.type !== type || data.status === 'draft' || !data.number || !data.date) continue;
       if (numberIdentity(data as Numbered, purchase).key === key) throw conflict();
     }
-    tx.create(target, { id });
+    if (duplicate) tx.set(target, { id });
+    else tx.create(target, { id });
   }
   if (previous?.get('id') === id) tx.delete(previous.ref);
 }

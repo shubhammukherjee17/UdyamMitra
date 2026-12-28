@@ -1,13 +1,13 @@
 import { runPosting } from '@/lib/transactions/runPosting';
 import { logChange, requireOpen, version } from '@/lib/finance/history';
 import { createHash } from 'node:crypto';
-import { reserveNumber } from '@/lib/transactions/documentNumber';
+import { numberIdentity, reserveNumber } from '@/lib/transactions/documentNumber';
 import { writeBusinessAudit } from '@/lib/approvals/audit';
 import { salesIndexRef, writeSalesIndex, type Amounts } from '@/lib/sales/salesIndex';
 import type { Firestore, Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Item, Party, Transaction } from '@/types';
 import { invoiceLine, invoicePayment, invoiceTotals, quantityUnits, type QuotationConversion, type SaleRequest } from '@/lib/sales/invoice';
-import { planSaleStock, type Allocation } from '@/lib/sales/stock';
+import { activeGodowns, planSaleStock, type Allocation } from '@/lib/sales/stock';
 import { requireSalesEdit, SaleError } from '@/lib/sales/server';
 import { invoicePaymentEntry } from '@/lib/sales/payment';
 import { buildPartyLedger, hasReturns, moneyPaise } from '@/lib/parties/ledger';
@@ -132,8 +132,10 @@ export async function saveInvoice(
     const itemIds = new Set([...units.keys(), ...Object.keys(previous?.stockPosting ?? {})]);
     const itemDocs = await tx.getAll(...[...itemIds].map((id) => business.collection('items').doc(id)));
     const items = new Map(itemDocs.flatMap((item) => item.exists ? [[item.id, { ...item.data(), id: item.id } as Item]] : []));
-    const godowns = previous && !previous.stockPosting ? []
-      : (await tx.get(business.collection('godowns'))).docs.map(({ id }) => id);
+    const godowns = previous && !previous.stockPosting ? [] : await activeGodowns(tx, business, [
+      ...[...items.values()].flatMap(item => (item.stockByGodown ?? []).map(entry => entry.godownId)),
+      ...Object.values(previous?.stockPosting ?? {}).flatMap(rows => rows.map(entry => entry.godownId)),
+    ]);
     await reserveNumber(tx, business, invoiceRef.id, input, false, previous);
     const invoiceItems = input.items.map((line, index) => {
       const item = items.get(line.itemId);
@@ -219,5 +221,13 @@ export async function saveInvoice(
       ...(quotation ? { quotation } : {}),
     };
   };
-  return recurrence ? write(recurrence.tx) : runPosting(db, write);
+  if (recurrence) return write(recurrence.tx);
+  const keys = ['sale:' + request.requestId, 'document:' + request.requestId];
+  if ('action' in request) keys.push('document:' + request.quotationId);
+  else {
+    if (request.invoiceId) keys.push('document:' + request.invoiceId);
+    keys.push('number:' + numberIdentity(request, false).key);
+    for (const line of request.items) keys.push('stock:' + line.itemId);
+  }
+  return runPosting(db, write, { workspace: business.id, keys });
 }
