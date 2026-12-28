@@ -8,7 +8,7 @@ if (releaseTestRequested && !isLocalReleaseTest()) {
 const securityHeaders = [
   {
     key: 'X-DNS-Prefetch-Control',
-    value: 'on'
+    value: 'off'
   },
   {
     key: 'Strict-Transport-Security',
@@ -16,7 +16,7 @@ const securityHeaders = [
   },
   {
     key: 'X-XSS-Protection',
-    value: '1; mode=block'
+    value: '0'
   },
   {
     key: 'X-Frame-Options',
@@ -28,11 +28,20 @@ const securityHeaders = [
   },
   {
     key: 'Referrer-Policy',
-    value: 'origin-when-cross-origin'
+    value: 'no-referrer'
+  },
+  {
+    key: 'Content-Security-Policy',
+    value: "base-uri 'self'; object-src 'none'; frame-ancestors 'none'"
+  },
+  {
+    key: 'Permissions-Policy',
+    value: 'geolocation=(), microphone=(), camera=(self), usb=(), browsing-topics=()'
   }
 ];
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   ...(releaseTestRequested ? {
     distDir: '.next-release-test',
     typescript: { tsconfigPath: 'tsconfig.release-test.json' },
@@ -55,6 +64,13 @@ const nextConfig: NextConfig = {
         source: '/:path*',
         headers: securityHeaders,
       },
+      ...['/api/:path*', '/share/:path*'].map(source => ({
+        source,
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
+        ],
+      })),
     ];
   },
 };

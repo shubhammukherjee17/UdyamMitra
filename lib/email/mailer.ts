@@ -212,8 +212,8 @@ Direct sign-in link: ${loginUrl}
       messageId: info.messageId,
       loginUrl,
     };
-  } catch (error: unknown) {
-    console.error('Failed to send invite email via SMTP:', (error as { code?: string })?.code);
+  } catch {
+    console.error('Failed to send invite email via SMTP.');
     return {
       success: false,
       configured: true,

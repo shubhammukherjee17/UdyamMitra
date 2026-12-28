@@ -132,7 +132,7 @@ export function ContactExportModal({ isOpen, onClose, parties }: ContactExportMo
       setEditingRows({});
       addNotification(`Updated ${dirtyCount} contact(s) in database.`, 'success');
     } catch (err) {
-      console.error(err);
+      if (process.env.NODE_ENV !== 'production') console.error(err);
       addNotification('Failed to save some contact updates to database.', 'error');
     } finally {
       setIsSavingDb(false);

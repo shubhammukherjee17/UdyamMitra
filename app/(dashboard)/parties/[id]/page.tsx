@@ -53,7 +53,7 @@ export default function EditPartyPage() {
       addNotification('Party updated successfully', 'success');
       router.push('/parties');
     } catch (error) {
-      console.error("Error saving party:", error);
+      if (process.env.NODE_ENV !== 'production') console.error("Error saving party:", error);
       addNotification("Failed to update party.", 'error');
     }
   };

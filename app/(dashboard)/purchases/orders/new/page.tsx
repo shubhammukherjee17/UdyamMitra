@@ -121,7 +121,7 @@ export default function NewPurchaseOrderPage() {
       addNotification("Purchase Order created successfully.", 'success');
       router.push('/purchases/orders');
     } catch (error) {
-      console.error("Error saving PO:", error);
+      if (process.env.NODE_ENV !== 'production') console.error("Error saving PO:", error);
       addNotification("Failed to save Purchase Order.", 'error');
       setIsSubmitting(false);
     }

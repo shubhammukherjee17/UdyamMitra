@@ -12,6 +12,7 @@ for (const key of ['FIREBASE_AUTH_EMULATOR_HOST', 'FIRESTORE_EMULATOR_HOST', 'FI
 process.env.FIREBASE_PROJECT_ID = 'demo-udyammitra-auth-test';
 process.env.WORKSPACE_BACKUP_SECRET = 'test-only-synthetic-workspace-backup-key';
 const aliases = registerHooks({ resolve(name, context, next) {
+  if (name === 'next/server') return next('next/server.js', context);
   return next(name.startsWith('@/') ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context);
 } });
 const { GET, POST } = await import('../../app/api/workspace-data/route.ts');
@@ -346,4 +347,19 @@ test('job monitoring blocks overlap, flags partial failures and recovers after a
   const state = await ref.get();
   assert.ok(state.get('lastFailure') && state.get('lastSuccess'));
   assert.equal(state.get('state'), 'ok');
+});
+
+test('invitation composition authenticates first, limits bytes and requires workspace ownership', async () => {
+  const { POST: invite } = await import('../../app/api/team/invite/route.ts');
+  const input = JSON.stringify({ businessId: workspace.id, inviteId: 'fixture@example.test', mode: 'compose' });
+  const send = (actor, body, headers = {}) => invite(new Request('http://localhost/api/team/invite', {
+    method: 'POST', body, headers: { Authorization: 'Bearer ' + (actors[actor]?.idToken ?? 'invalid'), ...headers },
+  }));
+  assert.equal((await send('invalid', '{')).status, 401);
+  assert.equal((await send('owner', '{')).status, 400);
+  assert.equal((await send('owner', input, { 'Content-Length': '4097' })).status, 413);
+  assert.equal((await send('owner', ' '.repeat(4096) + input)).status, 413);
+  assert.equal((await send('staff', input)).status, 403);
+  assert.equal((await send('outsider', input)).status, 403);
+  assert.equal((await send('owner', input)).status, 409);
 });

@@ -54,7 +54,7 @@ export async function POST(req: Request) {
 
     const apiKey = getAIApiKey();
     if (!apiKey) {
-      return NextResponse.json({ reply: "⚠️ Tax Assistant is currently offline. Please configure NVIDIA_API_KEY in your server environment." });
+      return NextResponse.json({ reply: "⚠️ Tax Assistant is currently offline. Please try again later." });
     }
 
 
@@ -90,7 +90,7 @@ ${JSON.stringify(context ?? {})}`
     return NextResponse.json({ reply: await requestNvidia(apiKey, payload) });
   } catch (error) {
     if (error instanceof AiRequestError) return error.toResponse();
-    console.error("Tax Assistant API Error:", error);
+    console.error("Tax Assistant API Error.");
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

@@ -33,7 +33,7 @@ export default function NewPartyPage() {
       addNotification('Party created successfully', 'success');
       router.push('/parties');
     } catch (error) {
-      console.error("Error saving party:", error);
+      if (process.env.NODE_ENV !== 'production') console.error("Error saving party:", error);
       addNotification("Failed to save party.", 'error');
     }
   };

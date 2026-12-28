@@ -43,7 +43,7 @@ export function AddSupplierModal({ isOpen, onClose }: AddSupplierModalProps) {
       });
       onClose();
     } catch (err) {
-      console.error(err);
+      if (process.env.NODE_ENV !== 'production') console.error(err);
       alert('Failed to add supplier');
     } finally {
       setIsSubmitting(false);

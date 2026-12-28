@@ -125,7 +125,7 @@ export default function NewInventoryItemPage() {
       addNotification('Item saved successfully to inventory', 'success');
       router.push('/inventory');
     } catch (error) {
-      console.error("Error saving item:", error);
+      if (process.env.NODE_ENV !== 'production') console.error("Error saving item:", error);
       addNotification(error instanceof Error ? error.message : 'Failed to save item.', 'error');
     }
   };

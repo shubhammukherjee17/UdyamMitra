@@ -1,14 +1,18 @@
 import type { Metadata, Viewport } from "next";
-import { Noto_Sans, Geist } from "next/font/google";
+import { Noto_Sans, Geist, Google_Sans_Flex, Noto_Sans_Devanagari, Roboto_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
+const ui = Google_Sans_Flex({ subsets: ['latin'], variable: '--font-ui-local' });
+const hindi = Noto_Sans_Devanagari({ preload: false, variable: '--font-hindi' });
+const mono = Roboto_Mono({ preload: false, variable: '--font-mono-local' });
+
 const notoSans = Noto_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "700"],
+  preload: false,
   variable: '--font-noto-sans',
 });
 
@@ -49,16 +53,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={cn("font-sans", geist.variable)}>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link 
-          href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,100..1000&family=Google+Sans+Flex:wght@400;500;700&family=Noto+Sans:wght@400;500;700&family=Noto+Sans+Devanagari:wght@400;500;700&family=Roboto+Mono:wght@400;500;700&display=swap" 
-          rel="stylesheet" 
-        />
-      </head>
-      <body className={`${notoSans.variable} antialiased text-[#EAEAE6] selection:bg-[#33D17A] selection:text-[#062E1B] bg-[#111310] font-sans`}>
+    <html lang="en" className={cn("font-sans", geist.variable, ui.variable, mono.variable, hindi.variable, notoSans.variable)}>
+      <body className={`antialiased text-[#EAEAE6] selection:bg-[#33D17A] selection:text-[#062E1B] bg-[#111310] font-sans`}>
         <AuthProvider>
           {children}
         </AuthProvider>

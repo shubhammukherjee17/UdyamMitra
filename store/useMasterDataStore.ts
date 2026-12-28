@@ -90,7 +90,7 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
       });
     } catch (error) {
       if (!isCurrent()) return;
-      console.error("Error fetching master data:", error);
+      if (process.env.NODE_ENV !== 'production') console.error("Error fetching master data:", error);
       set({ isLoading: false, dataReady: false });
     }
   },

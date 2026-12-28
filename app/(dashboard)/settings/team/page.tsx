@@ -118,7 +118,7 @@ export default function TeamManagementPage() {
       setMembers(list);
       setLoading(false);
     }, (err) => {
-      console.error('Error listening to members:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Error listening to members:', err);
       setLoading(false);
     });
 
@@ -130,7 +130,7 @@ export default function TeamManagementPage() {
       });
       setInvites(list);
     }, (err) => {
-      console.warn('Invites subscription notice:', err);
+      if (process.env.NODE_ENV !== 'production') console.warn('Invites subscription notice:', err);
     });
 
     return () => {
@@ -273,7 +273,7 @@ export default function TeamManagementPage() {
       setEditingMember(null);
       showNotification(`Updated role for ${editingMember.displayName || editingMember.email} to ${editRole}.`);
     } catch (err: unknown) {
-      console.error('Error updating member:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Error updating member:', err);
       showNotification((err as Error).message || 'Failed to update member role.', 'error');
     } finally {
       setIsUpdatingMember(false);
@@ -297,7 +297,7 @@ export default function TeamManagementPage() {
           : `Access restored for ${member.displayName || member.email}.`
       );
     } catch (err: unknown) {
-      console.error('Error updating status:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Error updating status:', err);
       showNotification((err as Error).message || 'Failed to update access status.', 'error');
     }
   };
@@ -312,7 +312,7 @@ export default function TeamManagementPage() {
       setMemberToDelete(null);
       showNotification(`Removed ${memberToDelete.displayName || memberToDelete.email} from the team.`);
     } catch (err: unknown) {
-      console.error('Error deleting member:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Error deleting member:', err);
       showNotification((err as Error).message || 'Failed to remove member.', 'error');
     } finally {
       setIsDeleting(false);
@@ -327,7 +327,7 @@ export default function TeamManagementPage() {
       await deleteDoc(inviteRef);
       showNotification('Invitation cancelled.');
     } catch (err: unknown) {
-      console.error('Error revoking invite:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Error revoking invite:', err);
       showNotification('Failed to cancel invite.', 'error');
     }
   };

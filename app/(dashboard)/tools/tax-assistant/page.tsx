@@ -103,7 +103,7 @@ export default function TaxAssistantPage() {
       setMessages(prev => [...prev, { role: 'model', parts: [{ text: data.reply }] }]);
 
     } catch (err) {
-      console.error(err);
+      if (process.env.NODE_ENV !== 'production') console.error(err);
       setMessages(prev => [...prev, { role: 'model', parts: [{
         text: err instanceof Error ? err.message : 'Tax Assistant could not generate a response.',
       }] }]);

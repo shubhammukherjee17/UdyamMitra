@@ -1,5 +1,14 @@
 # UdyamMitra release audit
 
+## Phase 1F.5 · Security, privacy and production checks
+
+- Verify private API and shared report responses have no-store and noindex directives on the hosted domain. Check for no-referrer, frame and object restrictions and local font assets. The CSP limits embedding, objects and base URLs. It does not restrict script sources.
+- Test workspace membership, revocation, roles, receipt isolation, invitation authentication and the 4 KiB invitation request limit on local demo emulators. Anonymous production checks must never execute scheduled work. Do not include request bodies, credentials, raw SDK errors or contact details in production diagnostics.
+- Cloud business chat defaults to the current question. Sharing workspace context and up to four prior messages is per question and resets on close or send. Local answers use the available records in the browser. Test both the client request and provider payload with synthetic fixtures. Other AI tools have their own input flows.
+- Profile files under users are owner-only in storage.rules. Verify and deploy these rules before enabling a bucket. The existing production project has no Storage bucket. Keep Firestore receipt storage in place.
+- Confirm ownership of the published privacy inbox and document how deletion requests are verified, tracked and completed within the published timeline, including applicable backups. Deletion must distinguish personal accounts and shared business data. No automatic destructive deletion is enabled by this release.
+- Repeat npm audit --omit=dev, the regression suites and production checks on each release. Track deployment errors, scheduled job outcomes and provider quotas separately. Do not infer formal compliance from these tests.
+
 ## Phase 1F.4 · Frontend and mobile
 
 - The homepage uses native scrolling and renders the main action immediately. The interactive chart loads within 400 pixels of the viewport. Workspace search, notifications and the assistant load on demand. The assistant retains a draft across close and reopen within the same workspace.

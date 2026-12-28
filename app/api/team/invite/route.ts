@@ -3,7 +3,7 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { FirebaseAdminConfigError, getFirebaseAdmin, isFirebaseCredentialError } from '@/lib/firebase/admin';
-import { FIREBASE_ADMIN_MISSING_MESSAGE } from '@/lib/sales/server';
+import { FIREBASE_ADMIN_MISSING_MESSAGE, readSalesBody, SaleError } from '@/lib/sales/server';
 import { readBearerToken, verifyRequestToken } from '@/lib/firebase/requestAuth';
 import { isSmtpConfigured, resolveBaseUrl, sendTeamInviteEmail } from '@/lib/email/mailer';
 import { ROLE_DESCRIPTIONS, TEAM_INVITE_EMAIL, type BusinessRole } from '@/types/team';
@@ -20,8 +20,10 @@ const ownerWindowMs = 60 * 60_000;
 const maxOwnerAttempts = 20;
 
 class InviteError extends Error {
-  constructor(readonly status: number, message: string) {
+  readonly status: number;
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -29,13 +31,12 @@ export async function POST(request: NextRequest) {
   const token = readBearerToken(request);
   if (!token) return NextResponse.json({ success: false, error: 'Sign in to manage invitations.' }, { status: 401 });
 
-  const parsed = requestSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ success: false, error: 'Invalid invitation request.' }, { status: 400 });
-
   try {
     const app = getFirebaseAdmin();
     const actor = await verifyRequestToken(app, token);
     if (!actor) throw new InviteError(401, 'Sign in again to manage invitations.');
+    const parsed = requestSchema.safeParse(await readSalesBody(request, 4096));
+    if (!parsed.success) throw new InviteError(400, 'Invalid invitation request.');
     const { businessId, inviteId, mode } = parsed.data;
     const db = getFirestore(app);
     const businessRef = db.collection('businesses').doc(businessId);
@@ -110,17 +111,17 @@ export async function POST(request: NextRequest) {
     }).catch(() => console.warn('Could not clear failed invitation delivery reservation.'));
     return NextResponse.json({ ...links, success: false, configured: true, error: 'Email delivery failed. You can retry or open Gmail.' }, { status: 502 });
   } catch (error: unknown) {
-    if (error instanceof InviteError) {
+    if (error instanceof InviteError || error instanceof SaleError) {
       return NextResponse.json({ success: false, error: error.message }, { status: error.status });
     }
     if (error instanceof FirebaseAdminConfigError || isFirebaseCredentialError(error)) {
-      console.error('Invitation service credentials unavailable:', error instanceof Error ? error.message : error);
+      console.error('Invitation service credentials unavailable.');
       return NextResponse.json(
-        { success: false, error: error instanceof FirebaseAdminConfigError ? error.message : FIREBASE_ADMIN_MISSING_MESSAGE },
+        { success: false, error: FIREBASE_ADMIN_MISSING_MESSAGE },
         { status: 503 },
       );
     }
-    console.error('Invitation service unavailable', (error as { code?: string })?.code);
+    console.error('Invitation service unavailable.');
     return NextResponse.json({ success: false, error: 'Invitation delivery is unavailable.' }, { status: 503 });
   }
 }

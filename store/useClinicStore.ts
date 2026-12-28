@@ -219,7 +219,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
       });
     } catch (err) {
       if (!isCurrent()) return;
-      console.error('Error fetching clinic data:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Error fetching clinic data:', err);
       set({ isLoading: false, loadError: 'Could not load clinic records. Check your connection and access, then try again.' });
     }
   },
@@ -236,7 +236,7 @@ export const useClinicStore = create<ClinicState>((set, get) => ({
 
     const { businessId } = get();
     if (businessId) {
-      addDocument(`businesses/${businessId}/clinic_audits`, newLog).catch(console.error);
+      addDocument(`businesses/${businessId}/clinic_audits`, newLog).catch(() => console.error('Clinic audit write failed.'));
     }
   },
 

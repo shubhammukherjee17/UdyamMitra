@@ -38,7 +38,7 @@ export default function SavedReportsPage() {
       await action();
       addNotification(success, 'success');
     } catch (error) {
-      console.error('Failed to change saved report', error);
+      if (process.env.NODE_ENV !== 'production') console.error('Failed to change saved report', error);
       addNotification('Could not complete the report action.', 'error');
     } finally {
       setPending(false);

@@ -49,8 +49,8 @@
   --md-shape-full: 9999px;
 
   /* Typography Variables per text.md */
-  --font-ui: 'Google Sans Flex', 'Google Sans Text', 'Roboto Flex', 'Roboto', 'Noto Sans', 'Noto Sans Devanagari', sans-serif;
-  --font-mono: 'Roboto Mono', ui-monospace, monospace;
+  --font-ui: var(--font-ui-local), var(--font-noto-sans), var(--font-hindi), sans-serif;
+  --font-mono: var(--font-mono-local), ui-monospace, monospace;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -228,11 +228,11 @@ body {
 }
 
 h1, h2, h3, h4, h5, h6 {
-  font-family: 'Google Sans Flex', 'Google Sans Text', var(--font-ui);
+  font-family: var(--font-ui);
 }
 
 button, input, select, textarea {
-  font-family: 'Google Sans Flex', 'Google Sans Text', var(--font-ui);
+  font-family: var(--font-ui);
 }
 
 /* Expressive Type Scale Classes per text.md Section 3 */
@@ -258,7 +258,7 @@ button, input, select, textarea {
 }
 
 .tabular, .tabular-nums {
-  font-family: 'Google Sans Flex', 'Google Sans Text', var(--font-ui);
+  font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
 }

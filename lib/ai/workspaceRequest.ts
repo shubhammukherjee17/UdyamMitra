@@ -88,8 +88,8 @@ export async function requireAiRequest<T extends { businessId: string }>(
     actor = await verifyRequestToken(app, token);
   } catch (error) {
     if (error instanceof FirebaseAdminConfigError || isFirebaseCredentialError(error)) {
-      console.error('Workspace AI credentials unavailable:', error instanceof Error ? error.message : error);
-      throw new AiRequestError(503, error instanceof FirebaseAdminConfigError ? error.message : FIREBASE_ADMIN_MISSING_MESSAGE);
+      console.error('Workspace AI credentials unavailable.');
+      throw new AiRequestError(503, FIREBASE_ADMIN_MISSING_MESSAGE);
     }
     throw error;
   }

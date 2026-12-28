@@ -273,7 +273,7 @@ export async function getNativeContactProperties(): Promise<string[]> {
       return await contacts.getProperties();
     }
   } catch (e) {
-    console.warn('Failed to query contact properties:', e);
+    if (process.env.NODE_ENV !== 'production') console.warn('Failed to query contact properties:', e);
   }
   return ['name', 'tel', 'email', 'address'];
 }

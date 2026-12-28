@@ -133,7 +133,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       });
     } catch (error) {
       if (get().request !== request) return;
-      console.error('Purchase lookup failed', error);
+      if (process.env.NODE_ENV !== 'production') console.error('Purchase lookup failed', error);
       set({ isLoading: false, request: null });
     }
   },
@@ -155,7 +155,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       });
     } catch (error) {
       if (get().request !== request) return;
-      console.error('Invoice lookup failed', error);
+      if (process.env.NODE_ENV !== 'production') console.error('Invoice lookup failed', error);
       set({ isLoading: false, request: null });
     }
   },
@@ -176,7 +176,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       if (get().request === request) set({ transactions: data, transactionsReady: true, isLoading: false, request: null });
     } catch (error) {
       if (get().request !== request) return;
-      console.error("Error fetching transactions:", error);
+      if (process.env.NODE_ENV !== 'production') console.error("Error fetching transactions:", error);
       set({ transactionsReady: false, isLoading: false, request: null });
     }
   },

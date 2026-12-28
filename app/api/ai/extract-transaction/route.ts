@@ -16,7 +16,7 @@ export async function POST(req: Request) {
 
     const apiKey = getAIApiKey();
     if (!apiKey) {
-      return NextResponse.json({ error: 'AI service unconfigured. Please set NVIDIA_API_KEY on the server.' }, { status: 503 });
+      return NextResponse.json({ error: 'AI service is temporarily unavailable.' }, { status: 503 });
     }
 
 
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ result: await requestNvidiaJson(apiKey, payload, transactionResult) });
   } catch (error) {
     if (error instanceof AiRequestError) return error.toResponse();
-    console.error("Extract Transaction API Error:", error);
+    console.error("Extract Transaction API Error.");
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

@@ -64,6 +64,29 @@ async function checkWorkspace(page) {
   await expect(button('Open AI Business Assistant')).toBeFocused();
   await button('Open AI Business Assistant').tap();
   await expect(page.getByLabel('Message assistant')).toHaveValue('draft');
+  const sharing = page.getByRole('checkbox', { name: /Include names/ });
+  await expect(sharing).not.toBeChecked();
+  const outbound = [];
+  await page.route('**/api/chat', async route => {
+    outbound.push(route.request().postDataJSON());
+    await route.fulfill({ json: { reply: 'Synthetic response ' + outbound.length } });
+  });
+  for (const optIn of [false, true, false]) {
+    if (optIn) await sharing.check();
+    const count = outbound.length;
+    await page.getByLabel('Message assistant').fill('Suggest a creative storefront strategy for next quarter.');
+    await button('Send message').tap();
+    await expect.poll(() => outbound.length).toBe(count + 1);
+    await expect(sharing).toBeEnabled();
+    await expect(sharing).not.toBeChecked();
+    expect(outbound[count].shareWorkspace).toBe(optIn);
+    expect(Object.hasOwn(outbound[count], 'context')).toBe(optIn);
+    expect(Object.hasOwn(outbound[count], 'history')).toBe(optIn);
+  }
+  await sharing.check();
+  await button('Close assistant').tap();
+  await button('Open AI Business Assistant').tap();
+  await expect(sharing).not.toBeChecked();
   await button('Close assistant').tap();
   await button('Search workspace').tap();
   await expect(page.getByLabel('Search invoices, parties, or items')).toBeVisible();
@@ -82,3 +105,26 @@ async function checkWorkspace(page) {
   await nav.getByRole('button', { name: 'More' }).tap();
   await button('Close workspace menu').tap();
 }
+
+test('private response policies and self-hosted homepage fonts', async ({ page }) => {
+  const externalFonts = [];
+  page.on('request', request => {
+    if (['fonts.googleapis.com', 'fonts.gstatic.com'].includes(new URL(request.url()).hostname)) {
+      externalFonts.push(request.url());
+    }
+  });
+  const response = await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  expect(externalFonts).toEqual([]);
+  expect(response.headers()['referrer-policy']).toBe('no-referrer');
+  expect(response.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+  expect(response.headers()['permissions-policy']).toContain('microphone=()');
+  expect(response.headers()['x-powered-by']).toBeUndefined();
+  for (const route of ['/share/report/demo-unpublished', '/api/team/invite', '/api/sales/overview']) {
+    const isApi = route.startsWith('/api/');
+    const res = await page.request.fetch(route, { method: isApi ? 'POST' : 'GET' });
+    expect(res.status()).toBe(isApi ? 401 : 200);
+    expect(res.headers()['cache-control']).toContain('no-store');
+    expect(res.headers()['x-robots-tag']).toContain('noindex');
+  }
+});

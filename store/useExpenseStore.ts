@@ -102,7 +102,7 @@ export const useExpenseStore = create<ExpenseState>((set, get) => ({
       });
     } catch (error) {
       if (!isCurrent()) return;
-      console.error('Error fetching expense data:', error);
+      if (process.env.NODE_ENV !== 'production') console.error('Error fetching expense data:', error);
       set({ isLoading: false, expensesReady: false });
     }
   },

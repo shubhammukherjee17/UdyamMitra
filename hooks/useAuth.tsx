@@ -161,11 +161,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           });
           await batch.commit();
         } catch (error) {
-          console.warn('An invitation could not be accepted.', (error as { code?: string })?.code);
+          if (process.env.NODE_ENV !== 'production') console.warn('An invitation could not be accepted.', (error as { code?: string })?.code);
         }
       }
     } catch (error) {
-      console.warn('Invitation lookup was unavailable.', (error as { code?: string })?.code);
+      if (process.env.NODE_ENV !== 'production') console.warn('Invitation lookup was unavailable.', (error as { code?: string })?.code);
     }
   };
 
@@ -243,7 +243,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           activeMembers.push(mData);
         }
       } catch (err) {
-        console.warn('Membership query skipped or returned:', err);
+        if (process.env.NODE_ENV !== 'production') console.warn('Membership query skipped or returned:', err);
       }
 
       // Recover known workspaces using document reads when membership discovery is unavailable.
@@ -322,7 +322,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         setActivePermissions(null);
       }
     } catch (err) {
-      console.error('Error in fetchAllBusinessesAndActiveVault:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Error in fetchAllBusinessesAndActiveVault:', err);
     }
   };
 
@@ -343,7 +343,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       // 3. Load all accessible businesses and active vault
       await fetchAllBusinessesAndActiveVault(firebaseUser, userProfile, isCurrent);
     } catch (err) {
-      console.error('Error in AuthProvider fetchProfileAndBusiness:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Error in AuthProvider fetchProfileAndBusiness:', err);
     }
   };
 
@@ -416,7 +416,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
     }, (error) => {
       clearPermissions();
-      console.warn('Realtime member listener error:', error);
+      if (process.env.NODE_ENV !== 'production') console.warn('Realtime member listener error:', error);
     });
 
     return () => {
@@ -470,7 +470,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setActiveBusinessRole(owned ? 'owner' : null);
       setActivePermissions(owned ? OWNER_PERMISSIONS : null);
     } catch (e) {
-      console.error('Error switching active business:', e);
+      if (process.env.NODE_ENV !== 'production') console.error('Error switching active business:', e);
     } finally {
       if (isCurrent()) {
         switching.current = false;

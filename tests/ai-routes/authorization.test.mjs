@@ -443,3 +443,18 @@ test('the UI request helper sends Firebase authorization and discards stale work
     globalThis.fetch = providerFetch;
   }
 });
+
+test('cloud chat needs a separate opt-in to include business context and history', async () => {
+  const data = {
+    context: { businessName: 'PrivateFixture', parties: [{ name: 'ExampleBuyer', type: 'customer', currentBalance: 22 }] },
+    history: [{ role: 'model', parts: [{ text: 'PriorFixture' }] }],
+  };
+  for (const shareWorkspace of [undefined, false, true]) {
+    assert.equal((await post('chat', 'owner', { ...data, shareWorkspace })).status, 200);
+    const payload = JSON.stringify(calls.at(-1));
+    for (const marker of ['PrivateFixture', 'ExampleBuyer', 'PriorFixture']) {
+      assert.equal(payload.includes(marker), shareWorkspace === true);
+    }
+  }
+  assert.equal(calls.length, 3);
+});

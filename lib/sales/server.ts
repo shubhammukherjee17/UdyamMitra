@@ -13,7 +13,7 @@ export class SaleError extends Error {
 }
 
 export const FIREBASE_ADMIN_MISSING_MESSAGE =
-  'Server Firebase Admin credentials are missing or invalid. Configure FIREBASE_ADMIN_SERVICE_ACCOUNT in your environment variables and redeploy.';
+  'Service temporarily unavailable. Please try again later.';
 
 export function saleErrorResponse(error: unknown, logLabel: string, fallbackMessage: string) {
   if (error instanceof PostingBusy) {
@@ -23,13 +23,16 @@ export function saleErrorResponse(error: unknown, logLabel: string, fallbackMess
     return Response.json({ error: error.message }, { status: error.status });
   }
   if (error instanceof FirebaseAdminConfigError || isFirebaseCredentialError(error)) {
-    console.error(logLabel, error instanceof Error ? error.message : error);
+    console.error(logLabel, 'Server credentials unavailable.');
     return Response.json(
-      { error: error instanceof FirebaseAdminConfigError ? error.message : FIREBASE_ADMIN_MISSING_MESSAGE },
+      { error: FIREBASE_ADMIN_MISSING_MESSAGE },
       { status: 503 },
     );
   }
-  console.error(logLabel, error);
+  // SDK messages and stack traces can contain customer data and document paths.
+  const code = (error as { code?: unknown } | null)?.code;
+  console.error(logLabel, typeof code === 'number' && Number.isInteger(code) && code >= 0 && code <= 16
+    ? 'RPC status ' + code : 'Unexpected service error.');
   return Response.json({ error: fallbackMessage }, { status: 503 });
 }
 
@@ -56,6 +59,7 @@ export async function requireLedgerAccess(
 }
 
 export async function readSalesBody(request: Request, limit: number) {
+  if (Number(request.headers.get('content-length')) > limit) throw new SaleError(413, 'The request is too large.');
   const reader = request.body?.getReader();
   if (!reader) throw new SaleError(400, 'A JSON request body is required.');
   const chunks: Uint8Array[] = [];

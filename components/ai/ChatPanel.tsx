@@ -45,6 +45,11 @@ Tap any suggestion below or ask a question!`
     }
   ]);
   const [input, setInput] = useState('');
+  const [shareWorkspace, setShareWorkspace] = useState(false);
+  function dismiss() {
+    setShareWorkspace(false);
+    close();
+  }
   const [isLoading, setIsLoading] = useState(false);
   const endOfMessagesRef = useRef<HTMLDivElement>(null);
 
@@ -76,6 +81,7 @@ Tap any suggestion below or ask a question!`
     }
 
     setInput('');
+    setShareWorkspace(false);
 
     // Add User Message to UI instantly
     const newMessages: ChatMessage[] = [
@@ -125,16 +131,17 @@ Tap any suggestion below or ask a question!`
 
     // 2. REMOTE API / INTENT PIPELINE
     try {
-      const history = newMessages.slice(1, -1).slice(-4).map(({ role, parts }) => ({
+      const history = shareWorkspace ? newMessages.slice(1, -1).slice(-4).map(({ role, parts }) => ({
         role, parts: [{ text: parts[0].text.slice(0, 6_000) }],
-      }));
+      })) : undefined;
       const data = await postWorkspaceAI('/api/chat', user, businessId, {
         message: userMessage,
-        context: {
+        shareWorkspace,
+        context: shareWorkspace ? {
           ...context,
           parties: context.parties?.slice(0, 150).map(({ name, type, currentBalance }) => ({ name, type, currentBalance })),
           inventory: context.inventory?.slice(0, 150),
-        },
+        } : undefined,
         history,
       });
       const reply =
@@ -170,8 +177,8 @@ Try asking:
 
   return (
     <div role="dialog" aria-label="Business assistant" inert={!isOpen}
-      onKeyDown={event => { if (event.key === "Escape") close(); }}
-      className={`fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-3 right-3 sm:bottom-24 sm:right-6 sm:left-auto lg:bottom-6 z-40 w-auto sm:w-[420px] h-[75dvh] sm:h-[580px] max-h-[calc(100dvh-7rem-env(safe-area-inset-bottom))] bg-[#0c0d0e] border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 origin-bottom-right ${
+      onKeyDown={event => { if (event.key === "Escape") dismiss(); }}
+      className={`fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-3 right-3 sm:bottom-24 sm:right-6 sm:left-auto lg:bottom-6 z-40 w-auto sm:w-[420px] h-[80dvh] sm:h-[620px] max-h-[calc(100dvh-7rem-env(safe-area-inset-bottom))] [@media(max-height:520px)]:inset-y-1 [@media(max-height:520px)]:h-auto [@media(max-height:520px)]:max-h-none [@media(max-height:520px)]:z-50 bg-[#0c0d0e] border border-zinc-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 origin-bottom-right ${
         isOpen ? 'scale-100 opacity-100' : 'scale-75 opacity-0 pointer-events-none'
       }`}
     >
@@ -192,7 +199,7 @@ Try asking:
           </div>
         </div>
         <button
-          ref={closeButton} aria-label="Close assistant" onClick={close}
+          ref={closeButton} aria-label="Close assistant" onClick={dismiss}
           className="p-3 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors"
         >
           <X className="w-5 h-5" />
@@ -258,7 +265,7 @@ Try asking:
       </div>
 
       {/* Quick Suggestion Chips */}
-      <div className="px-3 py-2 bg-zinc-900/50 border-t border-zinc-800/60 overflow-x-auto flex items-center gap-1.5 scrollbar-none">
+      <div className="[@media(max-height:520px)]:hidden px-3 py-2 bg-zinc-900/50 border-t border-zinc-800/60 overflow-x-auto flex items-center gap-1.5 scrollbar-none">
         {QUICK_SUGGESTIONS.map((item, i) => (
           <button
             key={i}
@@ -273,6 +280,13 @@ Try asking:
 
       {/* Input Form */}
       <div className="p-3 bg-zinc-900/90 border-t border-zinc-800/80">
+        <p className="text-xs text-zinc-300">Questions that need cloud AI go to NVIDIA.</p>
+        <label className="flex min-h-11 gap-2 items-center text-xs text-zinc-200">
+          <input type="checkbox" checked={shareWorkspace} disabled={isLoading}
+            className="size-4 shrink-0 accent-emerald-400"
+            onChange={event => setShareWorkspace(event.target.checked)} />
+          Include names, balances, stock, recent transactions and up to 4 prior messages for this question
+        </label>
         <form onSubmit={handleFormSubmit} className="relative flex items-center">
           <input
             aria-label="Message assistant" maxLength={4_000}

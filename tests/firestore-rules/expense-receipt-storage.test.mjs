@@ -53,3 +53,17 @@ test('storage clients cannot directly read, list, write, delete or mint download
     await assertFails(deleteObject(file));
   }
 });
+
+test('profile images are private to the owning user', async () => {
+  const file = uid => ref(environment.authenticatedContext(uid).storage('gs://' + projectId + '.appspot.com'), 'users/alex/avatar');
+  const own = file('alex');
+  const other = file('other');
+  await uploadBytes(own, contents, { contentType: 'image/png' });
+  await getBytes(own);
+  await assertFails(getBytes(other));
+  await assertFails(getDownloadURL(other));
+  await assertFails(uploadBytes(other, contents, { contentType: 'image/png' }));
+  await assertFails(deleteObject(other));
+  await assertFails(uploadBytes(own, contents, { contentType: 'image/svg+xml' }));
+  await deleteObject(own);
+});

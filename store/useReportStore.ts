@@ -65,7 +65,7 @@ export const useReportStore = create<ReportStore>((set, get) => {
         if (version === fetchVersion) set({ snapshots, isLoading: false });
       } catch (error) {
         if (version !== fetchVersion) return;
-        console.error('Failed to fetch report snapshots', error);
+        if (process.env.NODE_ENV !== 'production') console.error('Failed to fetch report snapshots', error);
         set({ snapshots: [], isLoading: false, loadError: true });
       }
     },

@@ -57,7 +57,7 @@ export function AddPatientModal({ isOpen, onClose }: AddPatientModalProps) {
       });
       onClose();
     } catch (err) {
-      console.error(err);
+      if (process.env.NODE_ENV !== 'production') console.error(err);
       setError('Could not register the patient. Try again.');
     } finally {
       setIsSubmitting(false);

@@ -82,7 +82,7 @@ export async function runAccountantExport(workspace: DocumentReference, now: num
       const latest = (await tx.get(ref)).data() as Schedule | undefined;
       if (stillDue(latest)) tx.update(ref, { lastFailure: message, wakeAt: now + 60 * 60_000 });
     });
-    if (!(error instanceof SaleError)) console.error('Accountant workbook failed:', error);
+    if (!(error instanceof SaleError)) console.error('Accountant workbook failed.');
     return { status: 'failed', period };
   }
 }
@@ -101,7 +101,7 @@ export async function runAccountantQueue(db: Firestore, now = Date.now()) {
       if (result.status === 'rejected') {
         counts.checked++;
         counts.failed++;
-        console.error('Scheduled accountant export failed:', result.reason);
+        console.error('Scheduled accountant export failed.');
       } else if (result.value) {
         counts.checked++;
         if (result.value.status === 'created') counts.created++;

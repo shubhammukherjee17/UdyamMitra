@@ -17,11 +17,11 @@ export default function PrivacyPolicyPage() {
         </Link>
       </header>
       
-      <main className="flex-1 flex justify-center p-12 lg:p-24 relative overflow-hidden">
+      <main className="flex-1 flex justify-center px-5 py-10 sm:p-12 lg:p-24 relative overflow-hidden">
         <div className="max-w-4xl w-full relative z-10">
           <div className="inline-block px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs font-semibold text-slate-300 mb-6 uppercase tracking-widest">Legal Document</div>
           <h1 className="text-4xl md:text-5xl font-extrabold mb-6">Privacy Policy</h1>
-          <p className="text-lg text-slate-400 mb-12 border-b border-white/10 pb-8">Last Updated: April 11, 2026. This Privacy Policy explains how UdyamMitra Technologies Pvt. Ltd. collects, uses, and protects your financial and personal data.</p>
+          <p className="text-lg text-slate-400 mb-12 border-b border-white/10 pb-8">Last updated December 28, 2026. This Privacy Policy explains how UdyamMitra Technologies Pvt. Ltd. collects, uses, and protects your financial and personal data.</p>
           
           <div className="prose prose-invert prose-lg max-w-none text-slate-300 space-y-8">
             <div className="flex gap-4">
@@ -48,8 +48,15 @@ export default function PrivacyPolicyPage() {
                </div>
             </div>
             
+            <section className="space-y-3">
+              <h2 className="text-2xl font-bold text-white">4. Cloud services and sharing</h2>
+              <p>We use Firebase for sign-in and data storage and Vercel to host the service. When you publish a report, anyone with its link can read the shared snapshot until you revoke the link. Revocation cannot remove copies people have already saved.</p>
+              <p>The business assistant answers supported questions locally. For other questions, it sends your message to NVIDIA for processing. If you select the option to include workspace data, it can also send names, balances, inventory, recent transactions and up to four previous messages for that question.</p>
+              <p>Other AI tools may send the text, financial summaries, images or extracted document content needed for the requested task to NVIDIA. Remove unnecessary personal details before submitting material. Only share information you have permission to use.</p>
+            </section>
+
             <p className="text-sm mt-12 bg-[#111] p-6 rounded-2xl border border-white/5">
-              For any questions regarding your privacy or data export requests, please reach out to our team at <span className="text-emerald-400">privacy@udyammitra.com</span>.
+              For privacy questions, data exports or account deletion requests, contact our team at <span className="text-emerald-400">privacy@udyammitra.com</span>. Do not include passwords, verification codes or financial documents in your email.
             </p>
           </div>
         </div>

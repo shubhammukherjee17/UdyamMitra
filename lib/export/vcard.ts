@@ -193,7 +193,7 @@ export async function shareVCard(
     return true;
   } catch (error) {
     if ((error as Error).name !== 'AbortError') {
-      console.error('Error sharing contacts:', error);
+      if (process.env.NODE_ENV !== 'production') console.error('Error sharing contacts:', error);
     }
     return false;
   }

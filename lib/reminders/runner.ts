@@ -162,7 +162,7 @@ export async function scanWorkspaceReminders(
       storeScan(tx, business, { startedAt: attemptedAt, finishedAt: now,
         delivered: current.progress?.delivered ?? 0, status: 'failed', message });
     });
-    console.error('Reminder inbox delivery failed:', error);
+    console.error('Reminder inbox delivery failed.');
     return { status: 'failed', delivered };
   } finally {
     await releaseLease(ref, lease);
@@ -183,7 +183,7 @@ export async function runReminderQueue(db: Firestore, now = Date.now()) {
       if (result.status === 'rejected') {
         counts.checked++;
         counts.failed++;
-        console.error('Reminder scan could not run:', result.reason);
+        console.error('Reminder scan could not run.');
       } else if (result.value) {
         counts.checked++;
         counts.delivered += result.value.delivered;

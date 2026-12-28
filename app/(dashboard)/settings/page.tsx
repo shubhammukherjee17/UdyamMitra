@@ -56,7 +56,7 @@ export default function SettingsPage() {
     let active = true;
     getDocument<Business>('businesses', currentBusinessId)
       .then((savedBusiness) => { if (active && savedBusiness) setBusiness(savedBusiness); })
-      .catch((error) => { if (active) console.error('Error fetching business', error); });
+      .catch((error) => { if (active && process.env.NODE_ENV !== 'production') console.error('Error fetching business', error); });
     return () => { active = false; };
   }, [currentBusinessId]);
 
@@ -159,7 +159,7 @@ export default function SettingsPage() {
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
     } catch (error) {
-      console.error('Failed to save:', error);
+      if (process.env.NODE_ENV !== 'production') console.error('Failed to save:', error);
       alert('Failed to save business profile.');
     }
     setIsSaving(false);
@@ -188,7 +188,7 @@ export default function SettingsPage() {
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
     } catch (err) {
-      console.error('Failed to create new business:', err);
+      if (process.env.NODE_ENV !== 'production') console.error('Failed to create new business:', err);
       alert('Failed to create new business. Please try again.');
     } finally {
       setIsCreatingBusiness(false);

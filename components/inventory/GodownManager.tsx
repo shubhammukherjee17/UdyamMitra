@@ -38,7 +38,7 @@ export function GodownManager() {
             }
             setIsModalOpen(false);
         } catch (error) {
-            console.error("Error saving godown:", error);
+            if (process.env.NODE_ENV !== 'production') console.error("Error saving godown:", error);
             alert("Failed to save godown.");
         }
     };

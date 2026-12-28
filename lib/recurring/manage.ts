@@ -150,7 +150,7 @@ async function runDuePeriods(db: Firestore, ref: DocumentReference, now: number,
           tx.update(ref, { lastError: message, nextRunAt: now + retryMs });
         }
       });
-      if (!(error instanceof SaleError)) console.error('Recurring record posting failed:', error);
+      if (!(error instanceof SaleError)) console.error('Recurring record posting failed.');
       return { generated, failure: message };
     }
   }
@@ -174,7 +174,7 @@ export async function runRecurringQueue(db: Firestore, now = Date.now()) {
         if (result.value.failure) failed++;
       } else {
         failed++;
-        console.error('Recurring schedule could not run:', result.reason);
+        console.error('Recurring schedule could not run.');
       }
     }
     if (page.size < batchSize || Date.now() >= deadline) break;

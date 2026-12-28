@@ -69,7 +69,7 @@ export function AddInventoryItemModal({ isOpen, onClose }: AddInventoryItemModal
       });
       onClose();
     } catch (err) {
-      console.error(err);
+      if (process.env.NODE_ENV !== 'production') console.error(err);
       alert('Failed to add inventory item');
     } finally {
       setIsSubmitting(false);

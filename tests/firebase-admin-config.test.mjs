@@ -102,7 +102,7 @@ test('getFirebaseAdmin fails fast on Vercel without credentials and accepts sepa
   }
 });
 
-test('saleErrorResponse surfaces credential misconfiguration clearly while preserving SaleError and fallback 503', async () => {
+test('saleErrorResponse keeps credential details private while preserving SaleError and fallback 503', async () => {
   const saleResp = saleErrorResponse(new SaleError(409, 'Not enough stock.'), 'label', 'Fallback');
   assert.equal(saleResp.status, 409);
   assert.deepEqual(await saleResp.json(), { error: 'Not enough stock.' });
@@ -110,7 +110,8 @@ test('saleErrorResponse surfaces credential misconfiguration clearly while prese
   const adcError = new Error('Could not load the default credentials.');
   assert.equal(isFirebaseCredentialError(adcError), true);
   const origConsoleError = console.error;
-  console.error = () => {};
+  const logged = [];
+  console.error = (...args) => logged.push(args.map(String).join(' '));
   try {
     const credResp = saleErrorResponse(adcError, 'label', 'Could not save the invoice. Try again.');
     assert.equal(credResp.status, 503);
@@ -118,9 +119,11 @@ test('saleErrorResponse surfaces credential misconfiguration clearly while prese
 
     const configResp = saleErrorResponse(new FirebaseAdminConfigError('Missing key'), 'label', 'Fallback');
     assert.equal(configResp.status, 503);
-    assert.deepEqual(await configResp.json(), { error: 'Missing key' });
+    assert.deepEqual(await configResp.json(), { error: FIREBASE_ADMIN_MISSING_MESSAGE });
 
     const genericResp = saleErrorResponse(new Error('Document already exists'), 'label', 'Could not save the invoice. Try again.');
+    assert.doesNotMatch(logged.join(' '), /Missing key|default credentials|Document already exists/);
+    assert.doesNotMatch(FIREBASE_ADMIN_MISSING_MESSAGE, /firebase|service_account/i);
     assert.equal(genericResp.status, 503);
     assert.deepEqual(await genericResp.json(), { error: 'Could not save the invoice. Try again.' });
   } finally {
