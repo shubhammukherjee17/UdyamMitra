@@ -146,4 +146,39 @@ test('fresh shop sells stock once, recovers a response, bills services and track
   await button('All open').tap();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText(['₹250.00']);
+
+  await page.goto('/sales');
+  const search = page.getByRole('searchbox', { name: 'Search invoices' });
+  const results = page.locator('tbody tr');
+  await expect(results).toHaveCount(3);
+  await search.fill('Cash buyer');
+  await search.fill('DIT buY');
+  await expect(results).toHaveCount(2);
+  await expect(results.first()).toContainText('Credit buyer');
+  const matchedNumber = (await results.first().locator('td').nth(1).innerText()).trim();
+  await page.getByLabel('Exact number').check();
+  await expect(page.getByText('No invoices found.')).toBeVisible();
+  await search.fill(matchedNumber.toLowerCase());
+  await expect(results).toHaveCount(1);
+  await page.getByLabel('Exact number').uncheck();
+  await search.fill(matchedNumber.slice(-6));
+  await expect(results.first()).toContainText(matchedNumber);
+  await search.clear();
+  await expect(results).toHaveCount(3);
+
+  // A failed summary must not strand search. Simulate a resumable upgrade
+  // before letting the real overview endpoint return the next result.
+  let preparing = true;
+  await page.route('**/api/sales/overview', route => {
+    if (!route.request().postDataJSON().term) return route.fulfill({ status: 503, json: {} });
+    if (preparing) return route.fulfill({ status: 202, json: { indexing: true } });
+    return route.continue();
+  });
+  await page.reload();
+  await expect(page.getByText(/Sales totals unavailable/)).toBeVisible();
+  await search.fill('cash buyer');
+  await expect(page.getByText(/Preparing invoice search in batches/)).toBeVisible();
+  preparing = false;
+  await expect(results).toHaveCount(1);
+  await expect(results.first()).toContainText('Cash buyer');
 });

@@ -78,6 +78,18 @@ try {
   };
   const runs = [totals, exact, broad, duplicate, substring];
   if (!purchases) {
+    // Use distinct searches to measure independent reads in addition to the
+    // shared broad query. Verify the whole page, including prefix collisions.
+    runs.push(async function distinctCustomers(i) {
+      const term = 'sample buyer ' + i;
+      const result = await searchInvoices(business, term, undefined, false, { compact: true });
+      const expected = [];
+      for (let j = size - 1; j >= 0 && expected.length < 50; j--) {
+        if (('sample buyer ' + j % 100).includes(term)) expected.push('INV-' + String(j).padStart(5, '0'));
+      }
+      assert.deepEqual(result.rows.map(row => row.id), expected);
+      assert.ok(result.next);
+    });
     const { collections } = await import('../../lib/collections/manage.ts');
     await business.set({ ownerId: 'load-owner' });
     const list = after => collections(db, 'load-owner', { businessId: business.id, action: 'list', filter: 'all', after });

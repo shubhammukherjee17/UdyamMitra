@@ -1,5 +1,12 @@
 # UdyamMitra Testing Guide
 
+### Sales search performance
+
+- `npm run test:load:sales` seeds 10,000 synthetic invoices. Compare the median and 95th percentile for 100 requests with ten workers. The broad case repeats one customer query, so concurrent requests may share a read. The distinct customer case checks every returned ID against an independent scan. The substring case uses 100 different invoice numbers with exact mode off. Keep the exact lookup and collections cases as controls.
+- `npm run test:auth` checks workspace permissions, Unicode, legacy projections, same-date pagination, edits and payment updates. `npm run test:browser` checks typing, clearing, exact mode, a failed summary and automatic retries during index preparation.
+- Partial sales searches order by the date stored for a matching fragment, then by document ID. Keep automatic single-field indexing enabled for the nested `_salesIndex.tokens` fields. These fields are server-managed and use more index storage than the old array. Changes to invoice numbers, customers or dates replace the fragment map. Payments reuse it.
+- The first partial search in an older workspace upgrades up to 75 projections per transaction. Each request runs at most eight batches and checks authorization for each. A 202 response tells the client to continue. The committed cursor survives interruptions. Exact lookup and summary reads remain available during the upgrade. For rollback to an array-based release, rebuild the legacy search fields before routing partial searches to it.
+
 ### Collections and payment follow-ups
 
 Open **Sales → Collections** or **Today → Collections & follow-ups**. The queue covers posted sales invoices with a positive balance after recorded payments and credits. It uses India time. The next contact date takes precedence over the original deadline. Equal dates put promises first, then larger balances. Invoices without a date are listed last until a contact is scheduled. **No date** means neither date is available.

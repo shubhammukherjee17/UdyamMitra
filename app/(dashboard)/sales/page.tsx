@@ -136,7 +136,9 @@ export default function SalesPage() {
         {list.failed ? (
           <p role="alert" className="p-6">Could not load invoices. <button className="underline" onClick={list.retry}>Retry</button></p>
         ) : list.loading ? (
-          <div className="p-8 text-center text-zinc-500 font-medium">Loading sales…</div>
+          <div role="status" className="p-8 text-center text-zinc-400 font-medium">
+            {list.indexing ? 'Preparing invoice search in batches. Your results will appear automatically.' : 'Loading sales…'}
+          </div>
         ) : filteredSales.length === 0 ? (
           <div className="p-16 text-center text-zinc-500">
             <p className="font-medium mb-3">{list.more ? 'No matches in this batch. Continue to the next page.' : 'No invoices found.'}</p>
