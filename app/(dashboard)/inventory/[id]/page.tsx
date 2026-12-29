@@ -5,7 +5,7 @@ import { useRouter, useParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useStockSubmission } from '@/hooks/useStockSubmission';
-import { stockAt, type ItemDetails } from '@/lib/inventory/stock';
+import { locationUnits, stockScale, type ItemDetails } from '@/lib/inventory/stock';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { Item } from '@/types';
 import { ItemCatalogFields } from '@/components/inventory/ItemCatalogFields';
@@ -19,6 +19,8 @@ export default function EditInventoryItemPage() {
   const { items, godowns, isLoading } = useMasterDataStore();
   const { submitStock, saving } = useStockSubmission();
   const { addNotification } = useNotificationStore();
+  const [saveError, setSaveError] = useState('');
+  const [revision, setRevision] = useState(0);
   const [initLoading, setInitLoading] = useState(true);
   const [isCustomPriceMode, setIsCustomPriceMode] = useState(false);
   const [stockValues, setStockValues] = useState<{ [godownId: string]: number }>({});
@@ -102,8 +104,17 @@ export default function EditInventoryItemPage() {
           salePercent: initialSalePercent ?? 20
         });
         
+        let locations;
+        try {
+          locations = locationUnits(item);
+        } catch {
+          addNotification('This item has invalid stock quantities. Review the source records.', 'error');
+          router.push('/inventory');
+          return;
+        }
+        setRevision(item.stockRevision ?? 0);
         const initialStock = Object.fromEntries(
-          ['', ...godowns.map(({ id }) => id)].map((id) => [id, stockAt(item, id)]),
+          ['', ...godowns.map(({ id }) => id)].map(id => [id, (locations.get(id) ?? 0) / stockScale]),
         );
         setStockValues(initialStock);
         setOriginalStockValues(initialStock);
@@ -132,11 +143,12 @@ export default function EditInventoryItemPage() {
           .map(([godownId, quantity]) => ({ godownId, quantity }))
       : [];
     try {
-      if (!await submitStock({ kind: 'edit', itemId, details, counts })) return;
+      setSaveError('');
+      if (!await submitStock({ kind: 'edit', itemId, details, counts, expectedRevision: revision })) return;
       addNotification('Item updated successfully', 'success');
       router.push('/inventory');
     } catch (error) {
-      addNotification(error instanceof Error ? error.message : 'Failed to update item.', 'error');
+      setSaveError(error instanceof Error ? error.message : 'Failed to update item.');
     }
   };
 
@@ -397,8 +409,8 @@ export default function EditInventoryItemPage() {
                             <input
                               type="number"
                               min="0" step="any"
-                              value={stockValues[g.id] ?? 0}
-                              onChange={e => setStockValues(prev => ({ ...prev, [g.id]: Number(e.target.value) }))}
+                              required value={Number.isNaN(stockValues[g.id]) ? '' : stockValues[g.id] ?? 0}
+                              onChange={e => setStockValues(prev => ({ ...prev, [g.id]: e.target.valueAsNumber }))}
                               className="w-full px-4 py-3 bg-[#0a0c0e] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium shadow-sm"
                             />
                           </div>
@@ -409,8 +421,8 @@ export default function EditInventoryItemPage() {
                             type="number"
                             min="0"
                             step="any"
-                            value={stockValues[''] ?? 0}
-                            onChange={e => setStockValues(prev => ({ ...prev, '': Number(e.target.value) }))}
+                            required value={Number.isNaN(stockValues['']) ? '' : stockValues[''] ?? 0}
+                            onChange={e => setStockValues(prev => ({ ...prev, '': e.target.valueAsNumber }))}
                             className="w-full px-4 py-3 bg-[#0a0c0e] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium shadow-sm"
                           />
                         </div>
@@ -422,8 +434,8 @@ export default function EditInventoryItemPage() {
                           type="number"
                           min="0"
                           step="any"
-                          value={stockValues[''] ?? 0}
-                          onChange={e => setStockValues(prev => ({ ...prev, '': Number(e.target.value) }))}
+                          required value={Number.isNaN(stockValues['']) ? '' : stockValues[''] ?? 0}
+                          onChange={e => setStockValues(prev => ({ ...prev, '': e.target.valueAsNumber }))}
                           className="w-full px-4 py-3 bg-[#0a0c0e] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium shadow-sm"
                         />
                       </div>
@@ -437,7 +449,8 @@ export default function EditInventoryItemPage() {
         </div>
 
         {/* Action Bar */}
-        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-[#0a0c0e]/90 backdrop-blur-md border-t border-zinc-800 p-4 flex justify-end shadow-lg z-40">
+        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-[#0a0c0e]/90 backdrop-blur-md border-t border-zinc-800 p-4 flex flex-col gap-2 justify-end shadow-lg z-40">
+          {saveError && <p role="alert" className="mx-auto text-sm text-amber-200">{saveError}</p>}
           <div className="flex gap-4 max-w-4xl mx-auto w-full justify-end px-4">
             <button
               type="button"

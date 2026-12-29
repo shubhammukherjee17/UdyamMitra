@@ -1,4 +1,5 @@
 import type { Item } from '@/types';
+import { validateOpeningStock } from '@/lib/inventory/stock';
 import { itemCatalogFields } from '@/lib/inventory/catalog';
 
 export type ImportedItem = Omit<Item, 'id' | 'currentStock'>;
@@ -52,6 +53,7 @@ export function parseItemRow(raw: Record<string, unknown>) {
     : kind === 'service' && item.openingStock !== 0 ? 'Services must have zero opening stock.' : '';
   if (!issue) {
     try {
+      validateOpeningStock(item);
       if (typeof cell('barcode') === 'number') throw new Error('Format the barcode cell as text to preserve leading zeroes.');
       const extra = itemCatalogFields({
         type: item.type, unit: item.unit, barcode: text('barcode'), variant: text('variant'), batchNumber: text('batchNumber'),

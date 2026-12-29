@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { StockTransfer } from '@/types';
 import { ArrowLeftRight, X, AlertTriangle } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useStockSubmission } from '@/hooks/useStockSubmission';
 import { stockAt } from '@/lib/inventory/stock';
+import { catalogSearch } from '@/lib/inventory/search';
 import { itemDisplayName } from '@/lib/inventory/catalog';
 import { AlternateQuantity } from '@/components/inventory/AlternateQuantity';
 
@@ -27,9 +28,17 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
 
     const [selectedItemId, selectedFromGodownId] = useWatch({ control, name: ['itemId', 'fromGodownId'] });
 
-    const selectedItem = items.find(i => i.id === selectedItemId);
-
-    const maxAvailable = selectedItem && selectedFromGodownId ? stockAt(selectedItem, selectedFromGodownId) : 0;
+    const [query, setQuery] = useState('');
+    const products = useMemo(() => items.filter(item => item.type === 'product'), [items]);
+    const search = useMemo(() => products.length > 100 ? catalogSearch(products) : null, [products]);
+    const options = useMemo(() => search ? search(query).slice(0, 100) : products, [search, query, products]);
+    const selectedItem = options.find(i => i.id === selectedItemId);
+    let maxAvailable = 0;
+    let invalid = false;
+    if (selectedItem && selectedFromGodownId) {
+        try { maxAvailable = stockAt(selectedItem, selectedFromGodownId); }
+        catch { invalid = true; }
+    }
 
     const onSubmit = async (data: Omit<StockTransfer, 'id' | 'date' | 'itemName'>) => {
         setErrorStr(null);
@@ -47,6 +56,7 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
             if (!await submitStock({ kind: 'transfer', ...data })) return;
 
             reset();
+            setQuery('');
             if (onSuccess) onSuccess();
             else alert("Transfer successful");
         } catch (error: unknown) {
@@ -92,13 +102,21 @@ export function StockTransferForm({ onSuccess, onCancel }: { onSuccess?: () => v
                 <form id="transfer-form" onSubmit={handleSubmit(onSubmit)} className="space-y-6">
                     <div className="space-y-2">
                         <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Select Item *</label>
-                        <select
+                        {search && <>
+                            <input type="search" aria-label="Find product for transfer" value={query}
+                                onChange={e => { setValue('itemId', ''); setQuery(e.target.value); }}
+                                placeholder="Product, batch or barcode"
+                                className="w-full rounded-xl border border-white/15 bg-zinc-900 p-3 text-base text-white" />
+                            <p className="text-xs text-zinc-400">Showing up to 100 products. Refine the search to find more.</p>
+                        </>}
+                        {invalid && <p role="alert" className="text-sm text-amber-300">Check this product’s stock quantities before transferring.</p>}
+                        <select aria-label="Transfer product"
                             {...register("itemId", { required: true })}
                             className="w-full px-4 py-3 bg-[#0a0a0a] border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium break-words whitespace-normal break-all"
                             style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
                         >
                             <option value="">-- Choose Item --</option>
-                            {items.filter(item => item.type === 'product').map(item => (
+                            {options.map(item => (
                                 <option key={item.id} value={item.id}>{itemDisplayName(item)}</option>
                             ))}
                         </select>

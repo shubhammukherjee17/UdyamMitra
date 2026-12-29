@@ -5,7 +5,7 @@ import { sendSystemNotification } from '@/hooks/useSystemNotifications';
 import { workspaceRevision } from '@/lib/workspace/revision';
 import { db } from '@/lib/firebase/config';
 import { commitStock } from '@/lib/inventory/commitStock';
-import type { InventoryOperation } from '@/lib/inventory/stock';
+import { validateOpeningStock, type InventoryOperation } from '@/lib/inventory/stock';
 import { commitImportRow } from '@/lib/import/commitRow';
 import { doc, collection, runTransaction, writeBatch } from 'firebase/firestore';
 import { itemCatalogFields } from '@/lib/inventory/catalog';
@@ -44,6 +44,8 @@ interface MasterDataState {
   saveStock: (operation: InventoryOperation, operationId: string) => Promise<void>;
 }
 
+let masterRequest = 0;
+
 export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   parties: [],
   items: [],
@@ -55,6 +57,7 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   canViewInventory: false,
 
   setBusinessId: (id, canViewParties = false, canViewInventory = false) => {
+    masterRequest++;
     set({
       businessId: id, canViewParties, canViewInventory, isLoading: Boolean(id), dataReady: false,
       parties: [], items: [], godowns: [],
@@ -63,7 +66,9 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
   },
 
   fetchData: async () => {
-    const isCurrent = workspaceRevision.capture();
+    const workspace = workspaceRevision.capture();
+    const request = ++masterRequest;
+    const isCurrent = () => workspace() && masterRequest === request;
     const { businessId, canViewParties, canViewInventory } = get();
     if (!businessId) return;
 
@@ -142,10 +147,10 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
 
   addItem: async (itemData) => {
     const isCurrent = workspaceRevision.capture();
-    const { businessId, items } = get();
+    const { businessId } = get();
     if (!businessId) throw new Error("No business selected");
 
-    // Initial stock
+    validateOpeningStock(itemData);
     const newItemData = { ...itemData, ...itemCatalogFields(itemData), currentStock: itemData.openingStock };
     const business = doc(db, 'businesses', businessId);
     const itemRef = doc(collection(business, 'items'));
@@ -158,32 +163,33 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const docId = itemRef.id;
 
     const newItem = { id: docId, ...newItemData } as Item;
-    if (isCurrent()) set({ items: [...items, newItem] });
+    if (isCurrent()) set(state => ({ items: [...state.items.filter(item => item.id !== docId), newItem] }));
     return docId;
   },
 
   importItem: (item, token) => {
     const { businessId, items } = get();
     if (!businessId) throw new Error('Open a workspace first.');
+    validateOpeningStock(item);
     return commitImportRow(db, businessId, token, { kind: 'items', row: { ...item, ...itemCatalogFields(item), currentStock: item.openingStock } },
       items, workspaceRevision.capture());
   },
 
   updateItem: async (id, updates) => {
     const isCurrent = workspaceRevision.capture();
-    const { businessId, items } = get();
+    const { businessId } = get();
     if (!businessId) throw new Error("No business selected");
 
     await updateDocument(`businesses/${businessId}/items`, id, updates);
 
-    if (isCurrent()) set({
-      items: items.map(i => i.id === id ? { ...i, ...updates } : i)
-    });
+    if (isCurrent()) set(state => ({
+      items: state.items.map(i => i.id === id ? { ...i, ...updates } : i)
+    }));
   },
 
   deleteItem: async (id) => {
     const isCurrent = workspaceRevision.capture();
-    const { businessId, items } = get();
+    const { businessId } = get();
     if (!businessId) throw new Error("No business selected");
 
     const business = doc(db, 'businesses', businessId);
@@ -191,13 +197,15 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     await runTransaction(db, async tx => {
       const saved = await tx.get(itemRef);
       if (!saved.exists()) return;
+      const stock = saved.get('currentStock') ?? saved.get('openingStock') ?? 0;
+      if (stock !== 0 || saved.get('stockByGodown')?.some((entry: { quantity: number }) => entry.quantity !== 0)) {
+        throw new Error('Reconcile the remaining stock before deleting this item.');
+      }
       await updateBarcodeClaim(tx, business, id, saved.get('barcode') ?? '', '');
       tx.delete(itemRef);
     });
 
-    if (isCurrent()) set({
-      items: items.filter(i => i.id !== id)
-    });
+    if (isCurrent()) set(state => ({ items: state.items.filter(i => i.id !== id) }));
   },
 
   adjustStock: (itemId, type, quantity, reason, notes, godownId) => get().saveStock({
@@ -251,6 +259,11 @@ export const useMasterDataStore = create<MasterDataState>((set, get) => ({
     const { businessId, godowns } = get();
     if (!businessId) throw new Error("No business selected");
 
+    const { items, dataReady, isLoading } = get();
+    if (!dataReady || isLoading) throw new Error('Load inventory before deleting a godown.');
+    if (items.some(item => item.stockByGodown?.some(entry => entry.godownId === id && entry.quantity !== 0))) {
+      throw new Error('Move or reconcile the remaining stock before deleting this godown.');
+    }
     await deleteDocument(`businesses/${businessId}/godowns`, id);
     if (isCurrent()) set({ godowns: godowns.filter(g => g.id !== id) });
   },

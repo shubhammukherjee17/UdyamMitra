@@ -1,5 +1,13 @@
 # UdyamMitra Testing Guide
 
+### Inventory accuracy and search
+
+- Use **Items → Review counts** to identify negative stock, missing or duplicate godowns, invalid quantities and stock allocated beyond the total. This filter is read-only. Compare physical counts before adjusting. **At or below minimum** and **Out of stock** apply to products. An expiry date is inclusive through the listed day in India.
+- The global pool is the current total less all assigned quantities. Stock calculations use millionths of the base unit. A transfer preserves the total. A sale consumes the pool before active godowns. Returns unwind those allocations in reverse. An absolute adjustment or item edit using an outdated revision requires a refresh. Retrying a completed operation with the same request ID does not move stock again.
+- Search supports unordered words across item names, variants, batches and barcodes. The index follows the loaded inventory snapshot. Use **Refresh inventory** after changes from another device. Transfer selection shows up to 100 product matches.
+- Run `npm run test:load:inventory` for a local 100,000-item catalog, 1,000 barcode lookups and an in-memory round trip through 10,000 locations. This measures client calculations and excludes document downloads, UI rendering and Firestore write limits.
+- Run `npm run test:load:concurrency` for contested stock, replay, payments and 1,000 mixed postings with isolated workspaces. Run `npm run test:rules` for overlapping physical counts and godown transfers. Run `npm run test:browser` for purchases, invoices, returns, search filters, explicit zero counts and reloads. Use the signed-out production smoke script after promotion.
+
 ### Sales search performance
 
 - `npm run test:load:sales` seeds 10,000 synthetic invoices. Compare the median and 95th percentile for 100 requests with ten workers. The broad case repeats one customer query, so concurrent requests may share a read. The distinct customer case checks every returned ID against an independent scan. The substring case uses 100 different invoice numbers with exact mode off. Keep the exact lookup and collections cases as controls.

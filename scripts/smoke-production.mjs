@@ -54,7 +54,7 @@ async function smoke(width) {
       await expect(page).toHaveURL(/\/login\?next=sales$/);
     }
   }
-  for (const protectedPath of ['/dashboard', '/sales/collections']) {
+  for (const protectedPath of ['/dashboard', '/sales/collections', '/inventory', '/inventory/new']) {
     await page.goto(protectedPath);
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
     await expect(page.getByLabel('Keep me signed in')).toBeVisible();

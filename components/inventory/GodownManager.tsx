@@ -45,7 +45,11 @@ export function GodownManager() {
 
     const handleDelete = async (id: string, name: string) => {
         if (confirm(`Are you sure you want to delete godown "${name}"?`)) {
-            await deleteGodown(id);
+            try {
+                await deleteGodown(id);
+            } catch (error) {
+                alert(error instanceof Error ? error.message : 'Could not delete the godown.');
+            }
         }
     };
 

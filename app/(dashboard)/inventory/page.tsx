@@ -1,10 +1,11 @@
 'use client';
 
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useDeferredValue, useMemo, useState } from 'react';
 import { TablePagination } from '@/components/ui/TablePagination';
 import { pageWindow } from '@/lib/workspace/pagination';
 import Link from 'next/link';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
+import { ChatAssistant } from '@/components/ai/ChatAssistant';
 import { usePermission } from '@/hooks/useAuth';
 import { Item } from '@/types';
 import NumberFlow from '@number-flow/react';
@@ -14,6 +15,7 @@ import { StockTransferForm } from '@/components/inventory/StockTransferForm';
 import { useNotificationStore } from '@/store/useNotificationStore';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useStockSubmission } from '@/hooks/useStockSubmission';
+import { catalogSearch, stockViews, matchesStock, stockIssue, type StockView } from '@/lib/inventory/search';
 import { stockAt } from '@/lib/inventory/stock';
 import { itemDisplayName } from '@/lib/inventory/catalog';
 import { itemCatalogColumns, itemCatalogRows } from '@/lib/import/itemRows';
@@ -33,8 +35,9 @@ function InventoryRoute() {
 }
 
 function InventoryList({ record }: { record: string | null }) {
-  const { items, godowns, isLoading, deleteItem } = useMasterDataStore();
+  const { items, godowns, isLoading, dataReady, fetchData, deleteItem } = useMasterDataStore();
   const { submitStock, saving: isAdjusting } = useStockSubmission();
+  const canUseAI = usePermission('aiTools');
   const canEditInventory = usePermission('inventory', 'edit');
   const { addNotification } = useNotificationStore();
   const router = useRouter();
@@ -48,7 +51,10 @@ function InventoryList({ record }: { record: string | null }) {
   // Adjustment Modal State
   const [isAdjModalOpen, setIsAdjModalOpen] = useState(false);
   const [adjustingItemId, setAdjustingItemId] = useState<string | null>(null);
-  const adjustingItem = items.find(({ id }) => id === adjustingItemId);
+  const adjustingItem = adjustingItemId ? items.find(({ id }) => id === adjustingItemId) : undefined;
+  const [adjustmentError, setAdjustmentError] = useState('');
+  const [countRevision, setCountRevision] = useState(0);
+  const [view, setView] = useState<StockView>('all');
   const [adjMode, setAdjMode] = useState<'relative' | 'absolute'>('relative');
   const [adjType, setAdjType] = useState<'add' | 'reduce'>('add');
   const [adjQty, setAdjQty] = useState(1);
@@ -57,20 +63,24 @@ function InventoryList({ record }: { record: string | null }) {
   const [adjNotes, setAdjNotes] = useState('');
   const [adjGodownId, setAdjGodownId] = useState('');
 
-  // Normalize display names once per inventory snapshot while search is active.
-  const searching = Boolean(searchTerm.trim());
-  const labels = useMemo(() => searching
-    ? items.map(item => (itemDisplayName(item) + ' ' + (item.barcode ?? '')).toLowerCase())
-    : null, [items, searching]);
+  const godownNames = useMemo(() => new Map(godowns.map(g => [g.id, g.name])), [godowns]);
+  const query = useDeferredValue(searchTerm);
+  const searching = !!query.trim() && !record;
+  const search = useMemo(() => searching ? catalogSearch(items) : null, [items, searching]);
   const filteredItems = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
-    if (!term && !record) return items;
-    return items.filter((item, index) => (!record || item.id === record) &&
-      (!labels || labels[index].includes(term)));
-  }, [items, labels, record, searchTerm]);
+    if (record) return items.filter(item => item.id === record);
+    const rows = search ? search(query) : items;
+    return view === 'all' ? rows : rows.filter(item => matchesStock(item, view, today, godownNames));
+  }, [items, record, search, query, view, today, godownNames]);
   const range = pageWindow(filteredItems.length, page);
 
   const openAdjModal = (item: Item, initialType?: 'add' | 'reduce') => {
+    try { stockAt(item, ''); } catch {
+      addNotification('Invalid stock quantity. Review the item before adjusting.', 'error');
+      return;
+    }
+    setAdjustmentError('');
+    setCountRevision(item.stockRevision ?? 0);
     setAdjustingItemId(item.id);
     setAdjMode('relative');
     setAdjType(initialType || 'add');
@@ -87,7 +97,9 @@ function InventoryList({ record }: { record: string | null }) {
     e.preventDefault();
     if (!adjustingItem || !canEditInventory) return;
     try {
+      setAdjustmentError('');
       const saved = await submitStock({
+        ...(adjMode === 'absolute' ? { expectedRevision: countRevision } : {}),
         kind: 'adjust', itemId: adjustingItem.id, reason: adjReason, notes: adjNotes,
         change: {
           type: adjMode === 'absolute' ? 'set' : adjType,
@@ -99,7 +111,7 @@ function InventoryList({ record }: { record: string | null }) {
       setIsAdjModalOpen(false);
       addNotification('Stock adjusted successfully', 'success');
     } catch (error) {
-      addNotification(error instanceof Error ? error.message : 'Failed to adjust stock.', 'error');
+      setAdjustmentError(error instanceof Error ? error.message : 'Failed to adjust stock.');
     }
   };
 
@@ -118,12 +130,17 @@ function InventoryList({ record }: { record: string | null }) {
     <div className="space-y-6 max-w-[1400px] mx-auto pb-12 w-full pt-4">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Inventory</h1>
+          <div className="flex items-center gap-4">
+            <h1 className="text-3xl font-heading font-semibold tracking-tight text-white leading-tight">Inventory</h1>
+            {canUseAI && <ChatAssistant inline />}
+          </div>
           <p className="text-sm font-medium text-zinc-400 mt-1">Manage your products, services, godowns, and stock levels.</p>
         </div>
         {activeTab === 'items' && (
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" disabled={!filteredItems.length}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={isLoading} aria-label="Refresh inventory" onClick={() => void fetchData()}
+              className="min-h-11 rounded-xl border border-white/15 px-4 text-sm text-white disabled:opacity-50">Refresh</button>
+            <button type="button" disabled={!dataReady || isLoading || query !== searchTerm || !filteredItems.length}
               onClick={() => void downloadXLSX('Inventory catalog', itemCatalogRows(filteredItems), itemCatalogColumns).catch(() =>
                 addNotification('Could not export the catalog.', 'error'))}
               className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
@@ -184,9 +201,9 @@ function InventoryList({ record }: { record: string | null }) {
 
       {activeTab === 'items' && (
         <div className="bg-[#0A0A0A] rounded-2xl shadow-sm border border-white/[0.04] overflow-hidden">
-          <div className="p-5 border-b border-white/[0.04] flex items-center gap-4">
+          <div className="p-5 border-b border-white/[0.04] flex flex-wrap items-center gap-3">
             {record ? <Link href="/inventory" className="text-sm text-emerald-300 underline">Show all items</Link> : (
-            <div className="relative flex-1 max-w-md">
+            <div className="relative w-full sm:flex-1 max-w-md">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
               <input
                 type="search" aria-label="Search inventory"
@@ -197,14 +214,20 @@ function InventoryList({ record }: { record: string | null }) {
               />
             </div>
             )}
+            {!record && <select aria-label="Filter inventory" value={view}
+              onChange={e => { setView(e.target.value as StockView); setPage(0); }}
+              className="min-h-11 max-w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-base text-white">
+              {Object.entries(stockViews).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
+            </select>}
+            {dataReady && !isLoading && <span role="status" className="text-sm text-zinc-400">{filteredItems.length} of {items.length} items</span>}
           </div>
 
-          {isLoading ? (
+          {!dataReady && !isLoading ? <p role="alert" className="p-6 text-amber-200">Inventory unavailable. Refresh inventory to try again.</p> : isLoading || query !== searchTerm ? (
             <div className="p-8 text-center text-zinc-500 font-medium">Loading inventory...</div>
           ) : filteredItems.length === 0 ? (
             <div className="p-16 text-center text-zinc-500">
               <p className="font-medium mb-3">No inventory items found.</p>
-              {canEditInventory && !record && <button onClick={() => router.push('/inventory/new')} className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
+              {canEditInventory && !record && !items.length && <button onClick={() => router.push('/inventory/new')} className="text-brand-primary font-semibold hover:text-brand-primary/80 transition-colors inline-block text-sm">
                 Add your first product or service
               </button>}
             </div>
@@ -226,6 +249,7 @@ function InventoryList({ record }: { record: string | null }) {
                     <tr key={item.id} className="hover:bg-white/[0.02] transition-colors group">
                       <td className="px-6 py-4 text-white font-semibold text-sm">
                         {itemDisplayName(item)}
+                        <span className="block text-xs text-amber-300">{stockIssue(item, godownNames)}</span>
                         {item.barcode && <span className="block font-mono text-xs text-zinc-400">{item.barcode}</span>}
                         {item.batchExpiry && <span className={`block text-xs ${item.batchExpiry < today ? 'text-red-300' : 'text-zinc-400'}`}>
                           {item.batchExpiry < today ? 'Expired' : 'Expires'} {item.batchExpiry}
@@ -258,14 +282,14 @@ function InventoryList({ record }: { record: string | null }) {
                                 <AlertTriangle className="h-4 w-4 text-orange-500" />
                               )}
                               <span className={`font-semibold text-sm ${item.currentStock <= 0 ? 'text-red-500' : 'text-white'}`}>
-                                <NumberFlow value={item.currentStock} /> {item.unit}
+                                <NumberFlow value={item.currentStock ?? item.openingStock ?? 0} format={{ maximumFractionDigits: 6 }} /> {item.unit}
                               </span>
                             </div>
                             {item.stockByGodown && item.stockByGodown.length > 0 && item.currentStock > 0 && (
                               <div className="text-[9px] font-mono font-semibold uppercase tracking-[0.2em] text-zinc-500 mt-1 space-y-0.5 text-right">
                                 {item.stockByGodown.map(s => {
-                                  const godownName = godowns.find(g => g.id === s.godownId)?.name || 'Unknown';
-                                  return s.quantity > 0 ? <div key={s.godownId}>{godownName}: <NumberFlow value={s.quantity} /></div> : null;
+                                  const godownName = godownNames.get(s.godownId) || 'Unknown';
+                                  return s.quantity > 0 ? <div key={s.godownId}>{godownName}: <NumberFlow value={s.quantity} format={{ maximumFractionDigits: 6 }} /></div> : null;
                                 })}
                               </div>
                             )}
@@ -302,7 +326,7 @@ function InventoryList({ record }: { record: string | null }) {
               </table>
             </div>
           )}
-          {!isLoading && <TablePagination range={range} onChange={setPage} />}
+          {dataReady && !isLoading && <TablePagination range={range} onChange={setPage} />}
         </div>
       )}
 
@@ -310,18 +334,18 @@ function InventoryList({ record }: { record: string | null }) {
 
       {/* Stock Adjustment Modal */}
       {isAdjModalOpen && adjustingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-[#0A0A0A] border border-white/[0.04] rounded-2xl shadow-xl w-full max-w-md overflow-hidden flex flex-col">
+        <div role="dialog" aria-modal="true" aria-label="Stock adjustment" className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-[#0A0A0A] border border-white/[0.04] rounded-2xl shadow-xl w-full max-w-md max-h-[92dvh] overflow-hidden flex flex-col">
             <div className="px-6 py-5 border-b border-white/[0.04] flex justify-between items-center bg-[#0A0A0A]">
               <h2 className="text-lg font-heading font-semibold text-white">
                 {adjMode === 'absolute' ? 'Set Stock Quantity' : adjType === 'add' ? 'Restock Item' : 'Adjust Stock'}
               </h2>
-              <button disabled={isAdjusting} onClick={() => setIsAdjModalOpen(false)} className="text-zinc-500 hover:text-white transition-colors p-1.5 rounded-lg hover:bg-white/[0.02]">
+              <button aria-label="Close adjustment" disabled={isAdjusting} onClick={() => setIsAdjModalOpen(false)} className="text-zinc-500 hover:text-white transition-colors p-1.5 rounded-lg hover:bg-white/[0.02]">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="p-6">
+            <div className="min-h-0 overflow-y-auto p-6">
               {/* Current Stock Information */}
               <div className="mb-4 flex gap-3 p-4 bg-white/[0.02] rounded-xl border border-white/[0.04] items-center">
                 <div className="flex-1">
@@ -329,7 +353,7 @@ function InventoryList({ record }: { record: string | null }) {
                   <p className="text-[9px] font-mono font-semibold tracking-[0.2em] text-zinc-500 uppercase flex items-center gap-1">
                     Current Stock ({adjGodownId ? (godowns.find(g => g.id === adjGodownId)?.name || 'Godown') : 'Global Pool'}): 
                     <span className="text-brand-primary">
-                      <NumberFlow value={stockAt(adjustingItem, adjGodownId)} /> {adjustingItem.unit}
+                      <NumberFlow value={stockAt(adjustingItem, adjGodownId)} format={{ maximumFractionDigits: 6 }} /> {adjustingItem.unit}
                     </span>
                   </p>
                 </div>
@@ -417,13 +441,15 @@ function InventoryList({ record }: { record: string | null }) {
                       min="0"
                       step="any"
                       required
-                      value={absoluteQty}
-                      onChange={e => setAbsoluteQty(Number(e.target.value))}
+                      aria-label="New stock count"
+                      value={Number.isNaN(absoluteQty) ? '' : absoluteQty}
+                      onChange={e => setAbsoluteQty(e.target.valueAsNumber)}
                       className="w-full px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-primary/50 transition-all text-white font-medium"
                     />
                     {(() => {
                       const currentQty = stockAt(adjustingItem, adjGodownId);
-                      const delta = absoluteQty - currentQty;
+                      if (!Number.isFinite(absoluteQty)) return null;
+                      const delta = Number((absoluteQty - currentQty).toFixed(6));
                       return (
                         <p className={`text-[10px] font-mono font-semibold tracking-[0.1em] uppercase ${delta > 0 ? 'text-brand-primary' : delta < 0 ? 'text-orange-500' : 'text-zinc-500'}`}>
                           {delta > 0 ? `Effect: Adds +${delta} ${adjustingItem.unit}` : delta < 0 ? `Effect: Reduces -${Math.abs(delta)} ${adjustingItem.unit}` : 'Effect: No change'}
@@ -464,7 +490,8 @@ function InventoryList({ record }: { record: string | null }) {
               </form>
             </div>
 
-            <div className="px-6 py-5 border-t border-white/[0.04] bg-[#0A0A0A] flex justify-end gap-3 rounded-b-2xl">
+            {adjustmentError && <p role="alert" className="shrink-0 px-5 pb-3 text-sm text-amber-200">{adjustmentError}</p>}
+            <div className="shrink-0 px-6 py-5 border-t border-white/[0.04] bg-[#0A0A0A] flex justify-end gap-3 rounded-b-2xl">
               <button
                 type="button"
                 disabled={isAdjusting}

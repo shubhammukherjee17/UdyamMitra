@@ -131,6 +131,23 @@ test('concurrent retry applies a request once and can return newer state after r
   assert.equal((await movements(client(), 'stock_transfers')).length, 1);
 });
 
+test('a physical count cannot overwrite a concurrent stock movement or replay twice', async () => {
+  const count = { ...adjust('set', 3, 'north'), expectedRevision: 0 };
+  const results = await Promise.allSettled([
+    submit(client(), 'count-a', count),
+    submit(client('storekeeper_user'), 'count-b', { ...adjust('set', 1, 'north'), expectedRevision: 0 }),
+  ]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.match(results.find(r => r.status === 'rejected').reason.message, /Stock changed/);
+  const first = results[0].status === 'fulfilled';
+  const saved = first ? count : { ...adjust('set', 1, 'north'), expectedRevision: 0 };
+  await submit(client(), 'restock', adjust('add', 1, 'north'));
+  assert.equal((await submit(client(), first ? 'count-a' : 'count-b', saved)).applied, false);
+  await assert.rejects(submit(client(), 'stale', count), /Stock changed/);
+  assert.deepEqual(await balances(client()), first ? [10, 4, 2, 4] : [8, 2, 2, 4]);
+  assert.equal((await movements(client(), 'stock_adjustments')).length, 2);
+});
+
 test('absolute counts use current stock, including multi-location edits and no-op retries', async () => {
   const db = client();
   await submit(db, 'count-no-change', adjust('set', 4));

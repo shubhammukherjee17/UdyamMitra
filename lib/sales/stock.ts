@@ -1,6 +1,6 @@
 import type { Item } from '@/types';
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
-import { planInventoryOperation, stockAt } from '@/lib/inventory/stock';
+import { locationUnits, stockScale, stockSnapshot } from '@/lib/inventory/stock';
 
 export type Allocation = { godownId: string; quantity: number };
 
@@ -17,45 +17,44 @@ export async function activeGodowns(tx: Transaction, business: DocumentReference
 }
 
 export function planSaleStock(item: Item, allocated: Allocation[], target: number, godowns: string[]) {
-  const allocations = allocated.map((entry) => ({ ...entry }));
+  const allocations = allocated.map(entry => ({ ...entry }));
   const current = allocated.reduce((sum, entry) => sum + entry.quantity, 0);
+  if (!Number.isSafeInteger(target) || target < 0 || !Number.isSafeInteger(current) ||
+      allocated.some(entry => !Number.isSafeInteger(entry.quantity) || entry.quantity <= 0)) {
+    throw new Error('Invoice stock allocations are invalid.');
+  }
   let delta = target - current;
   const moves: { godownId: string | null; quantity: number; type: 'add' | 'reduce' }[] = [];
-  const apply = (godownId: string, units: number, type: 'add' | 'reduce') => {
-    const result = planInventoryOperation(item, {
-      kind: 'adjust', itemId: item.id, change: { godownId, quantity: units / 1_000_000, type },
-      reason: 'Sale Invoice',
-    });
-    item = { ...item, currentStock: result.currentStock, stockByGodown: result.stockByGodown };
-    moves.push(...result.adjustments);
-  };
+  if (!delta) return { item, allocations, moves };
+  if (item.type !== 'product') throw new Error('Stock can only be moved for products.');
 
+  const locations = locationUnits(item);
+  const active = new Set(godowns);
   if (delta > 0) {
-    const availableUnits = (stock: number) => Math.max(0, Math.floor(stock * 1_000_000 + 1e-6));
-    const locations = ['', ...godowns.filter((id) => (item.stockByGodown ?? []).some((entry) => entry.godownId === id))];
-    if (availableUnits(item.currentStock ?? item.openingStock ?? 0) < delta ||
-      locations.reduce((sum, id) => sum + availableUnits(stockAt(item, id)), 0) < delta) {
-      throw new Error(`Not enough available stock for ${item.name}.`);
+    // Consume the unallocated pool first, then only the active locations in document order.
+    for (const id of ['', ...active]) {
+      const available = locations.get(id) ?? 0;
+      const taken = Math.min(delta, available);
+      if (taken <= 0) continue;
+      locations.set(id, available - taken);
+      moves.push({ godownId: id || null, quantity: taken / stockScale, type: 'reduce' });
+      allocations.push({ godownId: id, quantity: taken });
+      delta -= taken;
+      if (!delta) break;
     }
-    for (const id of locations) {
-      const taken = Math.min(delta, availableUnits(stockAt(item, id)));
-      if (taken > 0) {
-        apply(id, taken, 'reduce');
-        allocations.push({ godownId: id, quantity: taken });
-        delta -= taken;
-      }
-      if (delta === 0) break;
-    }
+    if (delta) throw new Error(`Not enough available stock for ${item.name}.`);
   }
 
   while (delta < 0) {
     const last = allocations.at(-1);
     if (!last) throw new Error('Invoice stock allocations are incomplete.');
     const returned = Math.min(-delta, last.quantity);
-    apply(godowns.includes(last.godownId) ? last.godownId : '', returned, 'add');
+    const id = active.has(last.godownId) ? last.godownId : '';
+    locations.set(id, (locations.get(id) ?? 0) + returned);
+    moves.push({ godownId: id || null, quantity: returned / stockScale, type: 'add' });
     last.quantity -= returned;
     delta += returned;
     if (last.quantity === 0) allocations.pop();
   }
-  return { item, allocations, moves };
+  return { item: { ...item, ...stockSnapshot(locations) }, allocations, moves };
 }
