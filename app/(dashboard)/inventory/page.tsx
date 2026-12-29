@@ -23,7 +23,13 @@ import { downloadXLSX } from '@/utils/export';
 import { scheduleDay } from '@/lib/recurring/schedule';
 import { AlternateQuantity } from '@/components/inventory/AlternateQuantity';
 
-type InventoryTab = 'items' | 'godowns' | 'transfers';
+import dynamic from 'next/dynamic';
+
+const StockMonitor = dynamic(() => import('@/components/inventory/StockMonitor'), {
+  loading: () => <p role="status">Loading stock monitor…</p>,
+});
+
+type InventoryTab = 'monitor' | 'items' | 'godowns' | 'transfers';
 
 export default function InventoryPage() {
   return <Suspense fallback={<p className="p-8 text-zinc-400">Loading inventory…</p>}><InventoryRoute /></Suspense>;
@@ -35,8 +41,11 @@ function InventoryRoute() {
 }
 
 function InventoryList({ record }: { record: string | null }) {
-  const { items, godowns, isLoading, dataReady, fetchData, deleteItem } = useMasterDataStore();
+  const { businessId, items, godowns, isLoading, dataReady, fetchData, deleteItem } = useMasterDataStore();
   const { submitStock, saving: isAdjusting } = useStockSubmission();
+  const sales = usePermission('sales');
+  const inventory = usePermission('inventory');
+  const canMonitor = sales && inventory && businessId;
   const canUseAI = usePermission('aiTools');
   const canEditInventory = usePermission('inventory', 'edit');
   const { addNotification } = useNotificationStore();
@@ -165,7 +174,7 @@ function InventoryList({ record }: { record: string | null }) {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-white/[0.04]">
+      <div className="grid grid-cols-2 sm:flex border-b border-white/[0.04]">
         <button
           onClick={() => setActiveTab('items')}
           className={`px-2 sm:px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'items' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
@@ -173,6 +182,11 @@ function InventoryList({ record }: { record: string | null }) {
         >
           Items & Stock
         </button>
+        {canMonitor && <button type="button" onClick={() => setActiveTab('monitor')}
+          aria-pressed={activeTab === 'monitor'}
+          className={`px-2 sm:px-4 py-3 font-semibold text-sm border-b-2 ${activeTab === 'monitor' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-400 hover:text-white'}`}>
+          Stock monitor
+        </button>}
         <button
           onClick={() => setActiveTab('godowns')}
           className={`px-2 sm:px-4 py-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === 'godowns' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-zinc-500 hover:text-white hover:border-white/[0.04]'
@@ -191,6 +205,7 @@ function InventoryList({ record }: { record: string | null }) {
         )}
       </div>
 
+      {activeTab === 'monitor' && canMonitor && <StockMonitor key={businessId} businessId={businessId} godowns={godownNames} />}
       {activeTab === 'godowns' && <GodownManager />}
 
       {activeTab === 'transfers' && canEditInventory && (

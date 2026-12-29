@@ -1,5 +1,12 @@
 # UdyamMitra Testing Guide
 
+### Stock monitor
+
+- Open **Inventory → Stock monitor** with both inventory and sales view access. The tab is read-only. **Refresh outlook** reloads the catalog and recent sales. Review counts before relying on estimates after changes from another device.
+- The endpoint reads invoices and credit notes in 200-document pages over 180 calendar dates, using the existing transactions index on type and descending date. Subsequent pages reuse the sales snapshot time. Stock comes from the separately loaded catalog. Each refresh incurs reads proportional to recent activity. No background polling or external AI calls are needed.
+- Run `npm run test:load:monitor` on Node 24 for one million synthetic records and 100,000 products. The benchmark checks every product after merging 5,000 batches in memory. It excludes Firestore read latency, transfer time and browser rendering. Measure those separately before planning high-volume rollouts.
+- Unit cases cover 30-day net demand, returns, selling frequency, unknown costs, inactivity and stock discrepancies. The auth suite checks permission combinations and same-date pagination. The mobile inventory journey verifies filtering, search, failed refresh and cancellation recovery on 1,200 products.
+
 ### Inventory accuracy and search
 
 - Use **Items → Review counts** to identify negative stock, missing or duplicate godowns, invalid quantities and stock allocated beyond the total. This filter is read-only. Compare physical counts before adjusting. **At or below minimum** and **Out of stock** apply to products. An expiry date is inclusive through the listed day in India.

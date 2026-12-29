@@ -9,6 +9,8 @@ process.env.FIREBASE_PROJECT_ID = 'demo-udyammitra-auth-test';
 const aliases = registerHooks({ resolve(name, context, next) {
   return next(name.startsWith('@/') ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context);
 } });
+const { POST: monitor } = await import('../../app/api/inventory/monitor/route.ts');
+const { returnCalendarDay } = await import('../../lib/transactions/returns.ts');
 const { GET, POST } = await import('../../app/api/reminders/route.ts');
 const { POST: collect } = await import('../../app/api/collections/route.ts');
 const { GET: cron } = await import('../../app/api/reminders/cron/route.ts');
@@ -62,6 +64,31 @@ before(async () => {
   batch.set(business.collection('items').doc('widget'), lowStock);
   batch.set(business.collection('items').doc('service'), { ...lowStock, type: 'service' });
   await batch.commit();
+});
+
+test('stock activity requires both permissions and pages same-date invoices without party data', async () => {
+  const call = (actor, businessId = business.id, after) => monitor(new Request('http://localhost/api/inventory/monitor', {
+    method: 'POST', headers: headers(actor), body: JSON.stringify({ businessId, after }),
+  }));
+  assert.equal((await call()).status, 401);
+  for (const role of ['sales', 'stock', 'outsider']) assert.equal((await call(role)).status, 403);
+  const shop = db.collection('businesses').doc();
+  const batch = db.batch();
+  batch.set(shop, { ownerId: owner() });
+  for (let i = 0; i < 203; i++) batch.create(shop.collection('transactions').doc(), {
+    type: 'sale_invoice', status: 'paid', date: returnCalendarDay(), partyName: 'Confidential',
+    items: [{ itemId: 'product', quantity: 1, rate: 999 }],
+  });
+  await batch.commit();
+  const response = await call('owner', shop.id);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const first = await response.json();
+  assert.doesNotMatch(JSON.stringify(first), /Confidential|rate/);
+  assert.equal(first.entries[0][1].sold, 200000000);
+  const second = await (await call('owner', shop.id, first.next)).json();
+  assert.equal(second.entries[0][1].sold, 3000000);
+  assert.equal(second.next, undefined);
 });
 
 after(async () => { await deleteApp(app); aliases.deregister(); });

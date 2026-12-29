@@ -48,6 +48,25 @@ test('large inventory filters and fractional godown transfers work on a small ph
     await page.goto('/inventory');
     await expect(page.getByText('1200 of 1200 items')).toBeVisible();
     await expect(page.locator('tbody tr')).toHaveCount(50);
+    const sale = biz.collection('transactions').doc();
+    await sale.set({ type: 'sale_invoice', status: 'paid', date: new Date().toISOString(),
+      items: [{ itemId: 'stock1199', quantity: 60 }] });
+    await button('Stock monitor').tap();
+    await expect(page.getByText('1200 of 1200 products')).toBeVisible();
+    await page.getByLabel('Stock outlook filter').selectOption('urgent');
+    await expect(page.getByText('1 of 1200 products')).toBeVisible();
+    await expect(page.getByText(/5 days left · Est. stockout/)).toBeVisible();
+    await page.getByLabel('Search monitored products').fill('ZX1199');
+    await expect(page.getByRole('link', { name: 'Package 1199' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.route('**/api/inventory/monitor', route => route.fulfill({ status: 503 }), { times: 1 });
+    await button('Refresh outlook').tap();
+    await expect(page.getByText(/Stock outlook unavailable/)).toBeVisible();
+    await expect(page.getByText(/5 days left/)).toHaveCount(0);
+    await sale.update({ status: 'cancelled' });
+    await button('Refresh outlook').tap();
+    await expect(page.getByText('0 of 1200 products')).toBeVisible();
+    await button('Items & Stock').tap();
     await page.getByLabel('Filter inventory').selectOption('check');
     await expect(page.getByText('Godown quantities exceed total stock')).toBeVisible();
     await page.getByLabel('Filter inventory').selectOption('all');
