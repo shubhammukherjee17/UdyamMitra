@@ -26,7 +26,8 @@ import { format, startOfMonth, endOfMonth, subDays, subMonths } from 'date-fns';
 type IncomeTimeframe = 'this_month' | 'month_select' | 'all_time';
 
 export default function DashboardPage() {
-  const { user, profile } = useAuth();
+  const { user, profile, isOwner, isClinic, business, checkPermission } = useAuth();
+  const ready = useTransactionStore(state => state.transactionsReady && !state.isLoading);
   const { parties, salesAvailable, purchasesAvailable } = usePartyBalances();
   const records = useTransactionStore(state => state.transactions);
   const transactions = useMemo(() => excludeVoidedPayments(records).filter(row =>
@@ -156,6 +157,21 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-8 max-w-[1400px] mx-auto pb-12 w-full pt-4 font-sans">
+      {isOwner && ready && !records.some(row => row.type === 'sale_invoice' && isPostedTransaction(row)) &&
+        (!isClinic || !records.length) && <section aria-label="Getting started" className="rounded-2xl border border-emerald-800 bg-emerald-950/30 p-5 sm:p-7">
+          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-300">Getting started</p>
+          <h2 className="mt-2 text-2xl font-semibold text-white">{isClinic ? 'Open your clinic workspace' : 'Create your first invoice'}</h2>
+          <p className="mt-2 max-w-xl text-sm text-zinc-300">{isClinic
+            ? 'Set up your clinic, add patients and create bills from the clinic workspace.'
+            : ['services', 'software'].includes(business?.industry ?? '')
+              ? 'Add a service, set your fee and record payment. You can share the PDF as soon as you save.'
+              : 'Add an item while you bill. Choose how much you received, then print or share the invoice.'}</p>
+          <div className="mt-5 flex flex-wrap items-center gap-4 text-sm font-semibold">
+            <Link href={isClinic ? '/clinic' : '/sales/new'} className="rounded-xl bg-emerald-400 px-4 py-3 text-black">{isClinic ? 'Open clinic' : 'Create first invoice'}</Link>
+            {!isClinic && checkPermission('inventory', 'edit') && <Link href="/inventory/import" className="text-emerald-200 underline">Import items</Link>}
+            {!isClinic && checkPermission('expenses', 'edit') && <Link href="/expenses" className="text-emerald-200 underline">Record an expense</Link>}
+          </div>
+        </section>}
       {/* Header with Logout Button */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/[0.08] pb-6">
         <div>

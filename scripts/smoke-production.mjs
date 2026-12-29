@@ -25,6 +25,22 @@ async function smoke(width) {
       await page.getByRole('link', { name: 'Start for free' }).click();
       await expect(page).toHaveURL(/\/signup$/);
     }
+    if (path === '/signup') {
+      await page.locator('#biz-name').fill('Preview workspace');
+      await page.locator('#biz-industry').selectOption('clinic');
+      await expect(page.getByText(/Includes patient records/)).toBeVisible();
+      await page.locator('#biz-industry').selectOption('services');
+      await expect(page.getByText(/No opening stock needed/)).toBeVisible();
+      await page.getByText('Add GSTIN (optional)').click();
+      await expect(page.locator('#biz-gstin')).toBeVisible();
+      await page.getByRole('button', { name: 'Continue to Contact Info' }).click();
+      await page.locator('#admin-name').fill('Preview');
+      await page.locator('#admin-phone').fill('0000000000');
+      await page.getByRole('button', { name: 'Secure Account' }).click();
+      await page.getByLabel('Show password').check();
+      await expect(page.locator('#admin-password')).toHaveAttribute('type', 'text');
+      // Leave before entering credentials or submitting the account form.
+    }
     if (path === '/login') await expect(page.getByLabel('Keep me signed in')).not.toBeChecked();
     if (path === '/privacy-policy') await expect(page.locator('body')).toContainText('two document counts');
     if (path === '/refund-policy') await expect(page.locator('body')).toContainText('collects no payment');

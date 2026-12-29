@@ -147,8 +147,9 @@ test('owner and billing staff complete the core business journey', async ({ page
       await field(staff, 'items.0.itemId').selectOption({ label: item });
       await field(staff, 'items.0.quantity').fill('2');
       await field(staff, 'items.0.rate').fill('100');
+      await staff.getByLabel('On credit', { exact: true }).check();
       await staff.getByRole('button', { name: 'Save Invoice' }).click();
-      await row(staff, invoiceNumber).getByTitle('View details').click();
+      await expect(staff.getByText(invoiceNumber, { exact: true }).first()).toBeVisible();
       await staff.getByRole('link', { name: 'Record Payment' }).click();
       await staff.getByRole('button', { name: 'Set to Max' }).click();
       await expect(field(staff, 'amount')).toHaveValue('236');
@@ -170,11 +171,13 @@ test('owner and billing staff complete the core business journey', async ({ page
 
       // A hosting-layer error can return an empty response before the invoice endpoint runs.
       await staff.route('**/api/sales/invoice', route => route.fulfill({ status: 500 }), { times: 1 });
+      await staff.getByLabel('On credit', { exact: true }).check();
       const saveInvoice = staff.getByRole('button', { name: 'Save Invoice' });
       await saveInvoice.click();
       await expect(staff.getByText(/The invoice service is unavailable/)).toBeVisible();
       await expect(field(staff, 'number')).toHaveValue(secondInvoiceNumber);
       await saveInvoice.click();
+      await staff.getByRole('link', { name: 'Back to Invoices' }).click();
       await expect(row(staff, secondInvoiceNumber)).toHaveCount(1);
       await expect(row(staff, invoiceNumber)).toHaveCount(1);
       await owner.goto('/inventory');
@@ -757,8 +760,8 @@ test('owner and billing staff complete the core business journey', async ({ page
       await owner.getByLabel('BOX quantity', { exact: true }).fill('1');
       await owner.getByRole('button', { name: 'Use base quantity', exact: true }).click();
       await expect(field(owner, 'items.0.quantity')).toHaveValue('12');
+      await owner.getByLabel('On credit', { exact: true }).check();
       await owner.getByRole('button', { name: 'Save Invoice', exact: true }).click();
-      await row(owner, 'RELEASE-LOT-01').getByTitle('View details').click();
       await expect(owner.getByText('Release Tube · Blue · Batch LOT-01', { exact: true })).toBeVisible();
       await expect(owner.getByText('12 PCS', { exact: true })).toBeVisible();
 

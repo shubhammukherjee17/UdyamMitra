@@ -19,6 +19,7 @@ import Link from 'next/link';
 import { createUserWithEmailAndPassword, updateProfile, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase/config';
 import { completeInitialWorkspace, type InitialWorkspaceInput } from '@/lib/firebase/onboarding';
+import { isClinicIndustry } from '@/lib/workspace/clinicIndustry';
 import { useAuth } from '@/hooks/useAuth';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
@@ -28,6 +29,7 @@ export default function SignUpPage() {
   const router = useRouter();
   const { user, profile, business, loading: sessionLoading, refreshProfile, logout } = useAuth();
 
+  const [showPassword, setShowPassword] = useState(false);
   const [requestedStep, setStep] = useState(1);
   const [draft, setFormData] = useState<Partial<SignupDraft>>({});
   const [loading, setLoading] = useState(false);
@@ -52,6 +54,16 @@ export default function SignUpPage() {
   useEffect(() => {
     if (!sessionLoading && complete) router.replace('/dashboard');
   }, [complete, router, sessionLoading]);
+
+  useEffect(() => {
+    const field = document.getElementById(step === 2 ? 'admin-name' : step === 3 ? 'admin-email' : 'biz-name');
+    if (step > 1) field?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [step]);
+
+  useEffect(() => {
+    if (error) document.querySelector('[role="alert"]')?.scrollIntoView({ block: 'center' });
+  }, [error]);
 
   const handleNext = () => {
     setError('');
@@ -255,7 +267,7 @@ export default function SignUpPage() {
             {error && (
               <div role="alert" className="bg-red-500/10 text-red-400 p-4 rounded-xl text-sm font-medium border border-red-500/20 mb-6 flex items-start gap-3 animate-in fade-in duration-300">
                 <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-400" />
-                <div className="flex-1">{error}</div>
+                <div role="alert" className="flex-1">{error}</div>
               </div>
             )}
 
@@ -318,7 +330,7 @@ export default function SignUpPage() {
                 <p className="text-zinc-400 font-medium text-base leading-relaxed mb-8">
                   {user
                     ? "Let's configure your business details to customize your invoices, tax calculations, and dashboard experience."
-                    : "Sign up with Google for 1-click access, or register with your email address."}
+                    : "Start with your business name and industry. You can add your first product or service while creating an invoice."}
                 </p>
 
                 {/* Google Sign-Up Quick Action (Only show if signed out) */}
@@ -360,7 +372,7 @@ export default function SignUpPage() {
                       Business Name <span className="text-emerald-500 text-base leading-none">*</span>
                     </label>
                     <input
-                      id="biz-name"
+                      id="biz-name" autoComplete="organization"
                       type="text"
                       value={formData.businessName}
                       onChange={(e) => setFormData({ ...formData, businessName: e.target.value })}
@@ -390,28 +402,28 @@ export default function SignUpPage() {
                         <option value="manufacturing">Manufacturing</option>
                         <option value="other">Other</option>
                       </select>
-                      <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-500 w-5 h-5 pointer-events-none" />
+                      <ChevronDown aria-hidden="true" className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-500 w-5 h-5 pointer-events-none" />
                     </div>
+                    <p className="text-sm text-zinc-400" aria-live="polite">{isClinicIndustry(formData.industry)
+                      ? 'Includes patient records, clinic billing and pharmacy stock.'
+                      : ['services', 'software'].includes(formData.industry)
+                        ? 'Add services by the hour or unit. No opening stock needed.'
+                        : 'Choose a healthcare industry for clinic tools. All workspaces support billing and inventory.'}</p>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase" htmlFor="biz-gstin">
-                        GSTIN
-                      </label>
-                      <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">OPTIONAL</span>
-                    </div>
+                  <details className="space-y-2">
+                    <summary className="cursor-pointer py-2 text-sm text-emerald-300">Add GSTIN (optional)</summary>
                     <input
-                      id="biz-gstin"
+                      id="biz-gstin" aria-label="GSTIN"
                       type="text"
                       value={formData.gstin}
-                      onChange={(e) => setFormData({ ...formData, gstin: e.target.value })}
+                      onChange={(e) => setFormData({ ...formData, gstin: e.target.value.toUpperCase() })}
                       className="w-full px-4 py-3 bg-[#141414] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 transition-colors placeholder:text-zinc-600 text-white font-medium uppercase"
-                      placeholder="Enter 15-digit GSTIN (if registered)"
+                      placeholder="Enter your 15-character GSTIN"
                       maxLength={15}
                     />
                     <p className="text-xs text-zinc-500 font-medium">Add your GSTIN for GST documents. Review the details and complete submission on the relevant portal.</p>
-                  </div>
+                  </details>
 
                   <button
                     type="button"
@@ -462,7 +474,7 @@ export default function SignUpPage() {
                       Admin Full Name <span className="text-emerald-500 text-base leading-none">*</span>
                     </label>
                     <input
-                      id="admin-name"
+                      id="admin-name" autoComplete="name"
                       type="text"
                       value={formData.adminName}
                       onChange={(e) => setFormData({ ...formData, adminName: e.target.value })}
@@ -476,14 +488,14 @@ export default function SignUpPage() {
                       Phone Number <span className="text-emerald-500 text-base leading-none">*</span>
                     </label>
                     <input
-                      id="admin-phone"
+                      id="admin-phone" autoComplete="tel"
                       type="tel"
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                       className="w-full px-4 py-3 bg-[#141414] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 transition-colors placeholder:text-zinc-600 text-white font-medium"
                       placeholder="+91 98765 43210"
                     />
-                    <p className="text-xs text-zinc-500 font-medium">Used for WhatsApp invoice delivery.</p>
+                    <p className="text-xs text-zinc-500 font-medium">Saved as your business contact number. You choose when to share invoices.</p>
                   </div>
 
                   {user && (
@@ -585,13 +597,17 @@ export default function SignUpPage() {
                     <input
                       id="admin-password"
                       autoComplete="new-password"
-                      type="password"
+                      type={showPassword ? 'text' : 'password'} minLength={6}
                       required
                       value={formData.password}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                       className="w-full px-4 py-3 bg-[#141414] border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 transition-colors placeholder:text-zinc-600 text-white font-medium"
                       placeholder="Create a strong password"
                     />
+                    <label className="flex items-center gap-2 py-2 text-sm text-zinc-300">
+                      <input type="checkbox" checked={showPassword} onChange={e => setShowPassword(e.target.checked)} />
+                      Show password
+                    </label>
                   </div>
 
                   <div className="flex gap-4 pt-4 mt-8">

@@ -156,6 +156,12 @@ The [invitation rules suite](tests/firestore-rules/invitations.test.mjs) exercis
 
 Publish the updated app and [Firestore rules](firestore.rules) as a coordinated release. Pending invitations created before checkpoint 05 lack the server-checked expiry timestamp and need to be reissued. Existing team memberships keep their assigned access.
 
+### First invoice
+
+Run `npm run test:browser` with the Firebase emulators. The first-invoice test creates a fresh retail owner, adds a product, selects full payment, drops the successful API response, reloads the draft and retries. Check that stock falls once and the receipt PDF downloads. It then adds a service and customer and tests partial payment and credit. Staff and quotation coverage remains in the core release suite.
+
+New invoice drafts use tab session storage, scoped to the signed-in user and business. The editor accepts a draft for up to eight hours after the last write. Saving, discarding and signing out clear it. Check both recovery and expiry with `npm test`. Customer and item creation save independently of the invoice. No server-side draft is posted.
+
 ### Financial answers and consent
 
 Run `npm test` for the four-record regression, credit notes, missing data, IST day boundaries, recorded GST and a 100,000-document calculation. The volume test uses memory and does not measure concurrent users or Firestore traffic. The assistant uses the loaded authorized ledger. Reload to include changes from other sessions. Sales include tax and exclude separate receipts. Profit and loss uses a different revenue basis.

@@ -30,7 +30,7 @@ interface TransactionState {
   request: symbol | null;
 
   addTransaction: (transaction: Omit<Transaction, 'id'>) => Promise<string>;
-  saveSaleInvoice: (invoice: Omit<SaleRequest, 'businessId'>) => Promise<boolean>;
+  saveSaleInvoice: (invoice: Omit<SaleRequest, 'businessId'>) => Promise<string | null>;
   saveQuotation: (input: QuoteInput) => Promise<{ quotation: Transaction; invoice?: Transaction } | null>;
   savePurchaseBill: (bill: Omit<PurchaseRequest, 'businessId'>) => Promise<{ billId: string; alreadyBilled?: boolean } | null>;
   recordPurchasePayment: (payment: Omit<PaymentRequest, 'businessId'>) => Promise<boolean>;
@@ -212,11 +212,11 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   saveSaleInvoice: async (input) => {
     const { access } = get();
     const posted = await postTransaction('sales/invoice', input, access, () => get().access);
-    if (!posted || get().access !== access) return false;
+    if (!posted?.invoice || get().access !== access) return null;
     set((state) => ({ transactions: mergePostedTransaction(state.transactions, posted) }));
     const inventory = useMasterDataStore.getState();
     if (inventory.businessId === access?.businessId && inventory.canViewInventory) void inventory.fetchData();
-    return true;
+    return posted.invoice.id;
   },
 
   saveQuotation: async (input) => {

@@ -91,6 +91,7 @@ export default function InvoiceViewPage() {
           <ArrowLeft className="h-4 w-4" /> Back to Invoices
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+          {canEdit && <Link href="/sales/new" className="rounded-lg border border-emerald-700 px-4 py-2 text-emerald-300 print:hidden">Next invoice</Link>}
           {canViewParties && invoice.status !== 'draft' && invoice.status !== 'cancelled' && <Link
             href={`/sales/${encodeURIComponent(invoice.id)}/gst`} className="rounded-lg bg-[#121c17] px-4 py-2 text-white">GST documents</Link>}
           {canEdit && !hasReturns(invoice) && (invoice.status === 'draft' || invoice.status === 'unpaid') && (

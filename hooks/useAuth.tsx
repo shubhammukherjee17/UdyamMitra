@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, createContext, useContext, useMemo, useCallback, useRef } from 'react';
+import { clearDraft } from '@/lib/sales/invoiceDraft';
 import { onAuthStateChanged, User, signOut as firebaseSignOut } from 'firebase/auth';
 import { isClinicIndustry } from '@/lib/workspace/clinicIndustry';
 import { 
@@ -349,6 +350,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!firebaseUser) clearDraft();
       requests.invalidate();
       const stillCurrent = requests.capture();
       const isCurrent = () => stillCurrent() && auth.currentUser === firebaseUser;
