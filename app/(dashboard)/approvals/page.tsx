@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth, usePermission } from '@/hooks/useAuth';
 import { approvalsFetch, type ApprovalPage } from '@/lib/approvals/client';
@@ -20,7 +21,8 @@ export default function ApprovalsPage() {
   const purchaseAccess = usePermission('purchases');
   const expenseAccess = usePermission('expenses');
   const canView = isOwner || purchaseAccess || expenseAccess;
-  const [tab, setTab] = useState<'requests' | 'audit'>('requests');
+  const params = useSearchParams();
+  const [tab, setTab] = useState<'requests' | 'pending' | 'audit'>(isOwner && params.get('tab') === 'pending' ? 'pending' : 'requests');
   const [page, setPage] = useState<ApprovalPage>();
   const [history, setHistory] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
@@ -60,6 +62,7 @@ export default function ApprovalsPage() {
       await approvalsFetch(request);
       if (!isCurrent()) return;
       setNotice(success);
+      if (tab === 'pending') setHistory([]);
       refresh();
     } catch (error) {
       if (isCurrent()) setActionError(error instanceof Error ? error.message : 'Could not update approval.');
@@ -101,6 +104,8 @@ export default function ApprovalsPage() {
       <div className="flex flex-wrap gap-2">
         <button type="button" className={button} disabled={busy || tab === 'requests'}
           onClick={() => navigate('requests', [])}>Requests</button>
+        {isOwner && <button type="button" className={button} disabled={busy || tab === 'pending'}
+          onClick={() => navigate('pending', [])}>Pending decisions</button>}
         {isOwner && <button type="button" className={button} disabled={busy || tab === 'audit'}
           onClick={() => navigate('audit', [])}>Business audit history</button>}
         <button type="button" className={button} disabled={busy} onClick={refresh}>Refresh</button>
@@ -116,7 +121,8 @@ export default function ApprovalsPage() {
       </section>}
       {(loadError || actionError) && <p role="alert" className="text-sm text-red-300">{loadError || actionError}</p>}
       {notice && <p role="status" className="text-sm text-emerald-400">{notice}</p>}
-      {!page && !loadError && <p role="status" className="text-zinc-400">Loading {tab === 'requests' ? 'requests' : 'audit history'}…</p>}
+      {!page && !loadError && <p role="status" className="text-zinc-400">Loading {tab === 'audit' ? 'audit history' : 'requests'}…</p>}
+      {tab === 'pending' && page?.requests?.length === 0 && <p>No pending decisions.</p>}
       {tab === 'requests' && page?.requests?.length === 0 && <p className="text-zinc-400">No requests on this page.</p>}
       {page?.requests?.map(row => <article key={row.id} className={card} aria-label={row.title}>
         <div className="flex flex-wrap items-baseline justify-between gap-1">

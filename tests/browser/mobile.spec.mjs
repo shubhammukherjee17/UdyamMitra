@@ -71,6 +71,12 @@ async function checkWorkspace(page) {
   const nav = page.getByRole('navigation', { name: 'Mobile workspace navigation' });
   await expect(nav).toBeVisible();
   await fits(page);
+  const today = nav.getByRole('link', { name: 'Today' });
+  await expect(today).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('link', { name: 'Add expense', exact: true }).tap();
+  await expect(button('Save Expense')).toBeVisible();
+  await fits(page);
+  await page.goto('/dashboard');
   await button('Month-by-Month').tap();
   await page.getByLabel('Cash flow month').selectOption('1');
   await button('All Time / Total').tap();

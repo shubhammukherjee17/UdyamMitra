@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     const business = workspaceId.safeParse(params.get('businessId'));
     const tab = params.get('tab') ?? 'requests';
     const after = params.get('after');
-    if (!business.success || (tab !== 'requests' && tab !== 'audit') ||
+    if (!business.success || (tab !== 'requests' && tab !== 'audit' && tab !== 'pending' && tab !== 'summary') ||
       (after !== null && !workspaceId.safeParse(after).success)) throw new SaleError(400, 'Check the approval filters.');
     return Response.json(await listApprovals(db, business.data, uid, tab, after), { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

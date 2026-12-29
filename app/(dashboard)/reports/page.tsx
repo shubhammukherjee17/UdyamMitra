@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -64,9 +65,15 @@ export default function ReportsPage() {
   const saveSnapshot = useReportStore(state => state.saveSnapshot);
   const addNotification = useNotificationStore(state => state.addNotification);
 
-  const [activeTab, setActiveTab] = useState<ReportTab>('pnl');
+  const initialView = useSearchParams().get('view');
+  const [activeTab, setActiveTab] = useState<ReportTab>(initialView === 'day_book' ? 'day_book'
+    : initialView === 'receivables_aging' || initialView === 'payables_aging' ? initialView : 'pnl');
   const [applied, setApplied] = useState<ReportFilters>(() => {
     const now = new Date();
+    if (initialView === 'day_book') {
+      const day = format(now, 'yyyy-MM-dd');
+      return { start: day, end: day, partyId: 'all', itemId: 'all' };
+    }
     return { start: format(startOfMonth(now), 'yyyy-MM-dd'), end: format(endOfMonth(now), 'yyyy-MM-dd'), partyId: 'all', itemId: 'all' };
   });
   const [filters, setFilters] = useState(applied);

@@ -2,8 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, BarChart2, ShoppingCart, Package, Menu } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { Home, BarChart2, ShoppingCart, Package, Menu, Wallet, Receipt, FileText, Stethoscope } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 import { ModulePermissions } from '@/types';
@@ -14,20 +13,25 @@ interface BottomNavProps {
 }
 
 const allBottomNavItems: { name: string; href: string; icon: typeof Home; module: keyof ModulePermissions | null }[] = [
-  { name: 'Home', href: '/dashboard', icon: Home, module: null },
+  { name: 'Today', href: '/dashboard', icon: Home, module: null },
+  { name: 'Clinic', href: '/clinic', icon: Stethoscope, module: 'clinic' },
   { name: 'Sales', href: '/sales', icon: BarChart2, module: 'sales' },
   { name: 'Purchases', href: '/purchases', icon: ShoppingCart, module: 'purchases' },
   { name: 'Items', href: '/inventory', icon: Package, module: 'inventory' },
+  { name: 'Expenses', href: '/expenses', icon: Receipt, module: 'expenses' },
+  { name: 'Banking', href: '/banking', icon: Wallet, module: 'banking' },
+  { name: 'Reports', href: '/reports', icon: FileText, module: 'reports' },
 ];
 
 export function BottomNav({ onMenuClick, menuOpen }: BottomNavProps) {
   const pathname = usePathname();
-  const { checkPermission } = useAuth();
+  const { checkPermission, isClinic } = useAuth();
 
   const bottomNavItems = allBottomNavItems.filter((item) => {
+    if (item.module === 'clinic' && !isClinic) return false;
     if (!item.module) return true;
     return checkPermission(item.module, 'view');
-  });
+  }).slice(0, 4);
 
   // Hide bottom tab bar on dedicated creation/editing form routes that dock their own bottom action bars
   const isFormActionPage = 
@@ -39,112 +43,22 @@ export function BottomNav({ onMenuClick, menuOpen }: BottomNavProps) {
     return null;
   }
 
+  const current = bottomNavItems.find(item => pathname === item.href || pathname.startsWith(item.href + '/'));
+  const tab = 'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-medium focus-visible:outline-offset-[-3px]';
+  const active = 'bg-emerald-400/15 text-emerald-200';
   return (
-    <div className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] inset-x-3 sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[420px] z-40 lg:hidden pointer-events-none">
-      <div className="relative w-full">
-        <nav aria-label="Mobile workspace navigation"
-          className={cn(
-            "pointer-events-auto relative p-1.5 rounded-[26px] sm:rounded-full",
-            "bg-neutral-950/40 backdrop-blur-md backdrop-saturate-150",
-            "border border-white/[0.12]",
-            "shadow-[0_12px_36px_-6px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.18),inset_0_-1px_1px_rgba(255,255,255,0.03)]",
-            "flex items-center justify-around select-none overflow-hidden"
-          )}
-        >
-          {bottomNavItems.map((item) => {
-            const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href + '/'));
-            const Icon = item.icon;
-
-            return (
-              <Link
-                key={item.name}
-                href={item.href}
-                aria-current={isActive ? 'page' : undefined}
-                className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-0.5 sm:px-2 rounded-[20px] sm:rounded-full focus-visible:outline-offset-[-3px]"
-              >
-                {/* Translucent Frosted Active Pill (Zero green, humanized subtle glow) */}
-                {isActive && (
-                  <motion.div
-                    layoutId="bottom-nav-active-pill"
-                    transition={{
-                      type: "spring",
-                      stiffness: 380,
-                      damping: 32,
-                      mass: 0.8,
-                    }}
-                    className={cn(
-                      "absolute inset-0 rounded-[20px] sm:rounded-full",
-                      "bg-gradient-to-b from-white/[0.14] via-white/[0.08] to-white/[0.02]",
-                      "border border-white/[0.18]",
-                      "shadow-[0_2px_14px_rgba(255,255,255,0.06),inset_0_1px_1px_rgba(255,255,255,0.22)]",
-                      "backdrop-blur-sm"
-                    )}
-                  >
-                    {/* Delicate inner light catch */}
-                    <div className="absolute inset-x-3 top-0.5 h-[1px] bg-gradient-to-r from-transparent via-white/25 to-transparent rounded-full" />
-                  </motion.div>
-                )}
-
-                {/* Icon & Label with Fluid Spring Animation */}
-                <motion.div 
-                  whileTap={{ scale: 0.9 }}
-                  className="relative z-10 flex flex-col items-center justify-center gap-1 w-full"
-                >
-                  <motion.div
-                    animate={{
-                      scale: isActive ? 1.08 : 1,
-                      y: isActive ? -1 : 0,
-                    }}
-                    transition={{ type: "spring", stiffness: 450, damping: 25 }}
-                  >
-                    <Icon 
-                      className={cn(
-                        "w-5 h-5 transition-colors duration-200",
-                        isActive 
-                          ? "text-white drop-shadow-[0_1px_6px_rgba(255,255,255,0.3)]" 
-                          : "text-neutral-400 group-hover:text-neutral-200"
-                      )} 
-                      strokeWidth={isActive ? 2.3 : 1.8} 
-                    />
-                  </motion.div>
-
-                  <span 
-                    className={cn(
-                      "text-[10px] font-heading font-medium leading-none tracking-tight transition-colors duration-200",
-                      isActive ? "text-white font-semibold" : "text-neutral-400 group-hover:text-neutral-200"
-                    )}
-                  >
-                    {item.name}
-                  </span>
-
-                  {/* Human-type micro indicator (Ethereal subtle pearl, NOT a neon dot) */}
-                  {isActive && (
-                    <motion.div
-                      layoutId="active-human-indicator"
-                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                      className="absolute -bottom-1 w-3 h-0.5 rounded-full bg-gradient-to-r from-blue-300/40 via-white/80 to-purple-300/40 shadow-[0_0_6px_rgba(255,255,255,0.35)]"
-                    />
-                  )}
-                </motion.div>
-              </Link>
-            );
-          })}
-
-          {/* More Button (Translucent Glass Tap) */}
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={onMenuClick}
-            aria-expanded={menuOpen}
-            aria-controls="workspace-drawer"
-            className="group relative flex-1 flex flex-col items-center justify-center min-h-[50px] py-1 px-0.5 sm:px-2 rounded-[20px] sm:rounded-full text-neutral-400 hover:text-white transition-colors focus-visible:outline-offset-[-3px]"
-          >
-            <div className="relative z-10 flex flex-col items-center justify-center gap-1">
-              <Menu className="w-5 h-5 transition-transform duration-200 group-hover:scale-110" strokeWidth={1.8} />
-              <span className="text-[10px] font-heading font-medium leading-none tracking-tight">More</span>
-            </div>
-          </motion.button>
-        </nav>
-      </div>
-    </div>
+    <nav aria-label="Mobile workspace navigation"
+      className="fixed inset-x-1 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md rounded-2xl border border-white/15 bg-zinc-950 p-1 text-zinc-300 shadow-xl lg:hidden">
+      {bottomNavItems.map(({ name, href, icon: Icon }) => (
+        <Link key={href} href={href} aria-current={current?.href === href ? 'page' : undefined}
+          className={cn(tab, current?.href === href && active)}>
+          <Icon size={20} aria-hidden />{name}
+        </Link>
+      ))}
+      <button type="button" onClick={onMenuClick} aria-expanded={menuOpen} aria-controls="workspace-drawer"
+        className={cn(tab, (!current || menuOpen) && active)}>
+        <Menu size={20} aria-hidden />More
+      </button>
+    </nav>
   );
 }

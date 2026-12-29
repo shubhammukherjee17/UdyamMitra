@@ -54,6 +54,9 @@ async function smoke(width) {
       await expect(page).toHaveURL(/\/login\?next=sales$/);
     }
   }
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(page.getByLabel('Keep me signed in')).toBeVisible();
   expect(errors).toEqual([]);
   console.log(width, 'px •', paths.length, 'public pages and key journeys passed');
   if (width === 360) {
@@ -61,7 +64,9 @@ async function smoke(width) {
       const result = await page.request.post(path, { data: {} });
       expect(result.status(), path).toBe(401);
     }
-    console.log('Three AI endpoints rejected signed-out requests');
+    const summary = await page.request.get('/api/approvals?tab=summary');
+    expect(summary.status()).toBe(401);
+    console.log('Approvals and three AI endpoints rejected signed-out requests');
   }
   await page.close();
 }

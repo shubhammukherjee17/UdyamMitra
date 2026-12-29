@@ -130,7 +130,7 @@ export async function manageApproval(db: Firestore, uid: string, request: Approv
   }
 }
 
-export async function listApprovals(db: Firestore, businessId: string, uid: string, tab: 'requests' | 'audit', after: string | null) {
+export async function listApprovals(db: Firestore, businessId: string, uid: string, tab: 'requests' | 'audit' | 'pending' | 'summary', after: string | null) {
   const business = db.collection('businesses').doc(businessId);
   return runPosting(db, async tx => {
     const [workspace, member, policy] = await tx.getAll(business, business.collection('members').doc(uid), approvalPolicy(business));
@@ -138,15 +138,21 @@ export async function listApprovals(db: Firestore, businessId: string, uid: stri
     const active = member.exists && [undefined, 'active'].includes(member.get('status'));
     const permissions = member.get('permissions');
     const canView = (kind: ApprovalRow['kind']) => active && hasPermissionLevel(permissions, null, kind, 'view');
-    if ((!owner && tab === 'audit') || (!owner && !canView('purchases') && !canView('expenses'))) {
+    if ((!owner && tab !== 'requests') || (!owner && !canView('purchases') && !canView('expenses'))) {
       throw new SaleError(403, 'You do not have access to this view.');
     }
 
     const collection = business.collection(tab === 'audit' ? 'business_audit' : 'business_approvals');
-    let query = (owner ? collection : collection.where('requestedBy', '==', uid)).orderBy(tab === 'audit' ? 'at' : 'createdAt', 'desc');
+    // A small, owner-only preview. Never download submissions on the dashboard.
+    if (tab === 'summary') {
+      const pending = await tx.get(collection.where('status', '==', 'pending').select().limit(11));
+      return { pending: Math.min(10, pending.size), more: pending.size > 10 };
+    }
+    let query = tab === 'pending' ? collection.where('status', '==', 'pending')
+      : (owner ? collection : collection.where('requestedBy', '==', uid)).orderBy(tab === 'audit' ? 'at' : 'createdAt', 'desc');
     if (after) {
       const cursor = await tx.get(collection.doc(after));
-      if (!cursor.exists || (!owner && cursor.get('requestedBy') !== uid)) throw new SaleError(400, 'This page is unavailable.');
+      if (!cursor.exists || (tab === 'pending' && cursor.get('status') !== 'pending') || (!owner && cursor.get('requestedBy') !== uid)) throw new SaleError(400, 'This page is unavailable.');
       query = query.startAfter(cursor);
     }
     const page = await tx.get(query.limit(26));

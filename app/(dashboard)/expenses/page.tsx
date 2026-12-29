@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useExpenseStore } from '@/store/useExpenseStore';
 import NumberFlow from '@number-flow/react';
@@ -36,7 +37,8 @@ export default function ExpensesPage() {
   const canEdit = usePermission('expenses', 'edit');
   const canEditInventory = usePermission('inventory', 'edit');
   const [searchTerm, setSearchTerm] = useState('');
-  const [isSlideOverOpen, setIsSlideOverOpen] = useState(false);
+  const searchParams = useSearchParams();
+  const [isSlideOverOpen, setIsSlideOverOpen] = useState(canEdit && searchParams.get('new') === '1');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [expenseError, setExpenseError] = useState('');
   const submitting = useRef(false);

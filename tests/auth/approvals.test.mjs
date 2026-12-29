@@ -65,6 +65,14 @@ test('policy protects posting and owner approval posts a bill, payment and stock
   for (const [actor, status] of [[null, 401], ['viewer', 403], ['outsider', 403], ['staff', 200], ['staff', 200]]) {
     assert.equal((await request(submission, actor)).status, status);
   }
+  for (const tab of ['summary', 'pending']) {
+    assert.equal((await list('staff', '&tab=' + tab)).status, 403);
+    assert.equal((await list('outsider', '&tab=' + tab)).status, 403);
+  }
+  assert.deepEqual(await (await list('owner', '&tab=summary')).json(), { pending: 1, more: false });
+  const pending = await (await list('owner', '&tab=pending')).json();
+  assert.equal(pending.requests.length, 1);
+  assert.equal(pending.requests[0].status, 'pending');
   assert.equal((await item.get()).get('currentStock'), 2);
   assert.equal((await business.collection('transactions').get()).size, 0);
   assert.equal((await request({ ...submission, input: { ...bill, amountPaid: 100 } }, 'staff')).status, 409);
@@ -81,6 +89,7 @@ test('policy protects posting and owner approval posts a bill, payment and stock
   assert.equal((await item.get()).get('currentStock'), 5);
   assert.equal((await business.collection('transactions').get()).size, 2);
   assert.equal((await business.collection('stock_adjustments').get()).size, 1);
+  assert.deepEqual(await (await list('owner', '&tab=summary')).json(), { pending: 0, more: false });
   const posted = await business.collection('transactions').doc(bill.requestId).get();
   assert.equal(posted.get('grandTotal'), 300);
   assert.equal(posted.get('amountPaid'), 75);

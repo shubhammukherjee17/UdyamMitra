@@ -3,7 +3,8 @@ import type { Expense, Transaction } from '@/types';
 import { isPostedTransaction, moneyPaise, postedPaymentPaise } from '@/lib/parties/ledger';
 
 type CashDirection = 'inflow' | 'outflow';
-type CashMovement = {
+export type CashMovement = {
+  expense?: boolean;
   recordId: string;
   direction: CashDirection;
   day: string;
@@ -56,7 +57,7 @@ export function cashMovements(transactions: Transaction[], expenses: Expense[] =
   for (const expense of new Map(expenses.map(row => [row.id, row])).values()) {
     const paise = moneyPaise(expense.amount);
     if (expense.isInventoryLoss || expense.paymentMethod === 'inventory_loss' || paise <= 0) continue;
-    movements.push({ recordId: expense.id, direction: 'outflow', day: cashDay(expense.date), paise,
+    movements.push({ recordId: expense.id, expense: true, direction: 'outflow', day: cashDay(expense.date), paise,
       partyId: expense.partyId, itemIds: [] });
   }
   return movements;

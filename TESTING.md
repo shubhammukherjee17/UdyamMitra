@@ -1,5 +1,13 @@
 # UdyamMitra Testing Guide
 
+### Daily dashboard regression checks
+
+- Run `npm test` for sales less returns, settlement dates, partial payments, expense exclusions, stock thresholds and closing arithmetic. The 100,000-invoice test measures aggregation over loaded data and bounds detail rows to 20 per page. It does not measure Firestore reads or concurrent users.
+- Run `npm run test:browser` with isolated emulators. The first-invoice journey checks ₹618 in sales, ₹218 received and ₹400 outstanding, refreshes, opens source invoices and checks matching and mismatched balances. The core journey verifies the pending queue for the owner and its absence for staff. Mobile coverage includes expense entry, period selection, the assistant and workspace navigation.
+- Use the device calendar day shown on Today. Compare opening cash and bank balances plus recorded operating movement against actual closing balances for the same accounts. Other transfers and financing may explain a difference. The check does not write entries or close a period. Refresh records after changes from another session.
+- After deployment, run `node scripts/smoke-production.mjs` for public journeys, the signed-out dashboard redirect and rejection of anonymous approval and AI requests. Keep financial writes in the emulator.
+
+
 ## 1. Local test workflow
 
 Use a current Node.js 24 release (24.12 or later), npm, and Java 17. Start from the repository root with ports 8080, 9099, and 9199 available. The first emulator run downloads Firebase CLI 14.27.0 and the Firestore and Storage emulator components.

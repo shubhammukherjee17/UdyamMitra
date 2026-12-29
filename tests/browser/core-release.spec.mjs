@@ -516,6 +516,15 @@ test('owner and billing staff complete the core business journey', async ({ page
       await staff.getByRole('button', { name: 'Request approval', exact: true }).click();
       await expect(staff.getByRole('button', { name: 'Save Expense' })).toHaveCount(0);
 
+      await staff.goto('/dashboard');
+      await expect(staff.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+      await expect(staff.getByRole('link', { name: /Pending approvals/ })).toHaveCount(0);
+      await owner.goto('/dashboard');
+      const queue = owner.getByRole('link', { name: /Pending approvals/ });
+      await expect(queue).toContainText('2');
+      await queue.click();
+      await expect(owner.getByRole('button', { name: 'Approve and post' })).toHaveCount(2);
+      await owner.getByRole('button', { name: 'Requests', exact: true }).click();
       await owner.getByRole('button', { name: 'Refresh' }).click();
       const ownerBill = owner.getByRole('article', { name: 'Purchase bill RELEASE-APPROVAL-01' });
       await ownerBill.getByRole('button', { name: 'Approve and post' }).click();

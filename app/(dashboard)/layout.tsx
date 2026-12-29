@@ -98,7 +98,7 @@ function WorkspaceContent({ children }: { children: React.ReactNode }) {
       <DashboardLayout>
         <PermissionGuard>{children}</PermissionGuard>
       </DashboardLayout>
-      {path !== '/sales/new' && user && businessId && checkPermission('aiTools') && <ChatAssistant />}
+      {path !== '/sales/new' && path !== '/dashboard' && user && businessId && checkPermission('aiTools') && <ChatAssistant />}
     </>
   );
 }
