@@ -10,6 +10,7 @@ const aliases = registerHooks({ resolve(name, context, next) {
   return next(name.startsWith('@/') ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context);
 } });
 const { GET, POST } = await import('../../app/api/reminders/route.ts');
+const { POST: collect } = await import('../../app/api/collections/route.ts');
 const { GET: cron } = await import('../../app/api/reminders/cron/route.ts');
 const { getFirebaseAdmin } = await import('../../lib/firebase/admin.ts');
 const { manageReminders } = await import('../../lib/reminders/manage.ts');
@@ -171,4 +172,60 @@ test('cron requires its production secret and processes multiple pages of worksp
     if (previous === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = previous;
   }
+});
+
+test('collections page, permissions, revalidation and conflicting promises', async () => {
+  const workspace = db.collection('businesses').doc();
+  const setup = db.batch();
+  setup.set(workspace, { ownerId: owner(), name: 'Test shop' });
+  setup.set(workspace.collection('members').doc(actors.sales.localId), { status: 'active', permissions: { sales: 'view' } });
+  const invoices = workspace.collection('transactions');
+  for (let i = 0; i < 52; i++) setup.set(invoices.doc('sale' + i),
+    source('INV' + i, '2020-12-01', { grandTotal: 100 + i, date: '2020-11-30', returnedTotal: 10 }));
+  setup.set(invoices.doc('paid'), source('PAID', '2020-01-01', { status: 'paid', amountPaid: 100 }));
+  setup.set(invoices.doc('undated'), source('NONE', '', { date: '2020-11-30' }));
+  await setup.commit();
+  const send = (data, actor = 'owner') => collect(new Request('http://localhost/api/collections', {
+    method: 'POST', headers: headers(actor), body: JSON.stringify({ businessId: workspace.id, ...data }),
+  }));
+  const list = { action: 'list', filter: 'ready' };
+  assert.equal((await send(list, null)).status, 401);
+  assert.equal((await send(list, 'outsider')).status, 403);
+  let page;
+  for (let i = 0; i < 8; i++) {
+    const res = await send(list, 'sales');
+    assert.equal(res.status, 200);
+    page = await res.json();
+    if (!page.indexing) break;
+  }
+  assert.equal(page.rows.length, 20);
+  assert.equal(page.rows[0].id, 'sale51');
+  assert.equal(page.rows[0].paise, 11600);
+  const second = await (await send({ ...list, after: page.after })).json();
+  assert.equal(second.rows[0].id, 'sale31');
+  assert.equal((await (await send({ ...list, filter: 'undated' })).json()).rows.length, 1);
+  const review = { action: 'review', invoiceId: 'sale51', paise: 11600, version: 0 };
+  const log = { ...review, action: 'log', outcome: 'promised', next: '2099-01-01' };
+  assert.equal((await send(log, 'sales')).status, 403);
+  assert.equal((await send(review, 'sales')).status, 403);
+  assert.equal((await send({ ...log, next: '2000-01-01' })).status, 400);
+  assert.match((await (await send(review)).json()).message, /116\.00/);
+  assert.deepEqual((await Promise.all([send(log), send(log)])).map(r => r.status).sort(), [200, 409]);
+  assert.equal((await send(review)).status, 409);
+  for (const filter of ['later', 'promises']) {
+    const result = await (await send({ ...list, filter })).json();
+    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows[0].follow.version, 1);
+  }
+  assert.equal((await (await send(list)).json()).rows[0].id, 'sale50');
+  assert.equal((await (await send({ ...review, version: 1 })).json()).history.length, 1);
+  // A restored workspace retains the log but rebuilds the derived queue.
+  await workspace.collection('_salesTotals').doc('collections').delete();
+  await workspace.collection('_salesIndex').doc('sale51').update({ follow: null, promiseKey: '', collect: '' });
+  const restored = await (await send({ ...list, filter: 'promises' })).json();
+  assert.equal(restored.rows[0].id, 'sale51');
+  assert.equal(restored.rows[0].follow.version, 1);
+  await invoices.doc('sale51').update({ amountPaid: 50 });
+  assert.equal((await send({ ...review, version: 1 })).status, 409);
+  assert.equal((await send({ ...log, version: 1 })).status, 409);
 });

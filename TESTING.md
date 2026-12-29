@@ -1,5 +1,15 @@
 # UdyamMitra Testing Guide
 
+### Collections and payment follow-ups
+
+Open **Sales → Collections** or **Today → Collections & follow-ups**. The queue covers posted sales invoices with a positive balance after recorded payments and credits. It uses India time. The next contact date takes precedence over the original deadline. Equal dates put promises first, then larger balances. Invoices without a date are listed last until a contact is scheduled. **No date** means neither date is available.
+
+Sales viewers can inspect the queue. Sales editors can review or copy a draft and save an outcome. Copying rechecks the amount and latest follow-up version. It does not send a message or save an outcome. Review the recipient before sharing. Saving retains the latest ten outcomes per invoice in the workspace backup. Record money received through **Record payment**. A promise never posts a receipt.
+
+- `npm test` checks ranking, amounts, exclusions and message content. `npm run test:auth` checks conflicts, restricted access, stale balances, pagination and rebuilding saved promises. `npm run test:rules` verifies direct access is denied.
+- `npm run test:browser` creates invoices on a simulated phone, copies a draft to a test clipboard, reloads a promise and settles the remaining balance. `npm run test:load:sales` seeds 10,000 invoices and checks 100 paginated requests with ten concurrent workers.
+- The initial visit prepares legacy indexes in resumable batches. Refresh if prompted to continue. Subsequent pages request 21 projections, display 20 and use the extra record to detect a next page. No new scheduled job or messaging provider is needed.
+
 ### Daily dashboard regression checks
 
 - Run `npm test` for sales less returns, settlement dates, partial payments, expense exclusions, stock thresholds and closing arithmetic. The 100,000-invoice test measures aggregation over loaded data and bounds detail rows to 20 per page. It does not measure Firestore reads or concurrent users.

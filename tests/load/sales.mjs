@@ -76,7 +76,26 @@ try {
     const result = await searchInvoices(business, id.toLowerCase(), undefined, purchases, { compact: true });
     assert.deepEqual(result.rows.map(row => row.id), [id]);
   };
-  for (const run of [totals, exact, broad, duplicate, substring]) {
+  const runs = [totals, exact, broad, duplicate, substring];
+  if (!purchases) {
+    const { collections } = await import('../../lib/collections/manage.ts');
+    await business.set({ ownerId: 'load-owner' });
+    const list = after => collections(db, 'load-owner', { businessId: business.id, action: 'list', filter: 'all', after });
+    const start = performance.now();
+    let first = await list();
+    for (let i = 0; first.indexing && i < 110; i++) first = await list();
+    assert.equal(first.rows.length, 20);
+    assert.equal(first.rows[0].id, 'INV-00000');
+    assert.ok(first.after);
+    console.log('collections preparation', size, elapsed(start), 'ms');
+    runs.push(async function collectionPage() {
+      const result = await list(first.after);
+      assert.equal(result.rows.length, 20);
+      assert.equal(result.rows[0].id, 'INV-00020');
+      assert.ok(result.rows.every(row => row.paise === 8011));
+    });
+  }
+  for (const run of runs) {
     const times = [];
     const begin = performance.now();
     await Promise.all(Array.from({ length: parallel }, async (_, worker) => {

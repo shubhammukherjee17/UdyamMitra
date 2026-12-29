@@ -107,4 +107,43 @@ test('fresh shop sells stock once, recovers a response, bills services and track
   await expect(page.getByText('Actual balance is ₹0.50 lower')).toBeVisible();
   await page.getByRole('link', { name: /Open today’s Day Book/ }).tap();
   await expect(page).toHaveURL(/reports\?view=day_book/);
+
+  await page.goto('/dashboard');
+  await page.getByRole('link', { name: /Collections & follow-ups/ }).tap();
+  await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible();
+  const rows = page.getByRole('article', { name: /^Invoice / });
+  await expect(rows).toHaveCount(2);
+  const partial = rows.filter({ hasText: '₹150.00' });
+  await partial.getByRole('button', { name: 'Follow up' }).tap();
+  const dialog = page.getByRole('dialog', { name: 'Payment follow-up' });
+  await expect(dialog).toContainText('₹150.00');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async value => { window.testDraft = value; } },
+  }));
+  await button('Copy message').tap();
+  await expect(dialog).toContainText('Copied.');
+  expect(await page.evaluate(() => window.testDraft)).toContain('₹150.00');
+  await dialog.getByLabel('Outcome').selectOption('promised');
+  await dialog.locator('input[type=date]').fill('2099-01-01');
+  await button('Save follow-up').tap();
+  await expect(page.getByText(/Follow-up saved/)).toBeVisible();
+  await page.reload();
+  await button('Promises').tap();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(['Promised for 2099-01-01']);
+  await button('Follow up').tap();
+  await expect(dialog).toContainText('Recent activity');
+  await expect(dialog).toContainText('Payment promised');
+  await dialog.getByRole('button', { name: 'Close' }).tap();
+  await link('Record payment').tap();
+  await button('Set to Max').tap();
+  await expect(field('amount')).toHaveValue('150');
+  await button('Record Payment').tap();
+  await expect(page.locator('aside').getByText('paid', { exact: true })).toBeVisible();
+  await page.goto('/sales/collections');
+  await button('Promises').tap();
+  await expect(page.getByText('No open invoices in this view.')).toBeVisible();
+  await button('All open').tap();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(['₹250.00']);
 });

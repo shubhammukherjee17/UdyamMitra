@@ -78,7 +78,7 @@ function WorkspaceContent({ children }: { children: React.ReactNode }) {
     // These screens own their data sources. Chat and global search request the
     // ledger themselves if opened, so a direct visit need not read every entry.
     if (/^\/(settings|inventory|clinic)(\/|$)/.test(path) || path === '/expenses' || path === '/expenses/new') return;
-    if (!store.access?.scope || store.transactionsReady || path === '/sales' || path === '/sales/new' || path === '/reports/history') return;
+    if (!store.access?.scope || store.transactionsReady || path === '/sales' || path === '/sales/collections' || path === '/sales/new' || path === '/reports/history') return;
     if (['/purchases', '/purchases/new', '/purchases/import', '/purchases/orders', '/purchases/orders/new'].includes(path)) return;
     const purchase = /^\/purchases\/(orders\/)?([^/]+)$/.exec(path);
     if (purchase && !['orders', 'new'].includes(purchase[2])) {
@@ -98,7 +98,7 @@ function WorkspaceContent({ children }: { children: React.ReactNode }) {
       <DashboardLayout>
         <PermissionGuard>{children}</PermissionGuard>
       </DashboardLayout>
-      {path !== '/sales/new' && path !== '/dashboard' && user && businessId && checkPermission('aiTools') && <ChatAssistant />}
+      {path !== '/sales/new' && path !== '/dashboard' && path !== '/sales/collections' && user && businessId && checkPermission('aiTools') && <ChatAssistant />}
     </>
   );
 }

@@ -177,6 +177,7 @@ export default function DashboardPage() {
               <span>{categories[key]} · {groups[key].count}</span>
               <strong className={groups[key].count ? 'text-amber-300' : 'text-zinc-400'}>{key === 'stock' ? 'Review' : money(key)} ›</strong>
             </button>)}
+            {sales && <Link href="/sales/collections" className="block py-3 text-sm font-semibold text-emerald-300">Collections &amp; follow-ups ›</Link>}
             {businessId && isOwner && <Decisions key={businessId + ':' + revision} businessId={businessId} />}
             {!isOwner && (checkPermission('purchases') || checkPermission('expenses')) &&
               <Link href="/approvals" className="block py-3 text-sm text-emerald-300">My approval requests ›</Link>}

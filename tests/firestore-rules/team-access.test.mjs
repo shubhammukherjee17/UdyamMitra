@@ -86,7 +86,7 @@ test('Financial history and closed periods cannot be bypassed from a client', as
 });
 
 test('Financial summaries and search terms are server-managed even for owners', async () => {
-  for (const key of ['_salesIndex/invoice', '_salesTotals/all-0', '_salesTotals/progress',
+  for (const key of ['collection_followups/invoice', '_salesIndex/invoice', '_salesTotals/all-0', '_salesTotals/progress',
     '_purchaseIndex/bill', '_supplierDues/vendor', '_purchaseTotals/progress', '_purchaseTotals/all-0', '_documentNumbers/key']) {
     const ref = getOwnerDb().doc('businesses/biz_main/' + key);
     await assertFails(ref.get());

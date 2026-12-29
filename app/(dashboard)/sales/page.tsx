@@ -54,6 +54,7 @@ export default function SalesPage() {
           <p className="text-sm font-medium text-zinc-400 mt-1">Create, manage, and track your customer invoices.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href="/sales/collections" className="rounded-xl border border-emerald-400/30 px-4 py-2.5 text-sm font-semibold text-emerald-300">Collections</Link>
           <Link href="/sales/quotations" className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Quotations</Link>
           <Link href="/sales/recurring" className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Recurring Invoices</Link>
           {canEditSales && (

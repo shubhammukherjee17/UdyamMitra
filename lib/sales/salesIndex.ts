@@ -1,3 +1,4 @@
+import { priority, type Entry } from '@/lib/collections/model';
 import { FieldPath, FieldValue, type DocumentReference, type Transaction as Tx } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
 import { netSalesPaise, moneyPaise, isPostedTransaction, postedPaymentPaise } from '@/lib/parties/ledger';
@@ -11,7 +12,7 @@ const widths = [1, 2, 3, 6, 12];
 const batchSize = 50;
 export type Amounts = {
   month: string; sales: number; received: number; due: number;
-  number?: string; customer?: string; date: string;
+  number?: string; customer?: string; date: string; follow?: Entry | null;
 };
 type Change = { row: Transaction; previous?: Amounts };
 
@@ -56,13 +57,14 @@ export function writeSalesIndex(tx: Tx, business: DocumentReference, changes: Ch
     const number = normalizeSearch(String(row.number ?? ''));
     const customer = normalizeSearch(String(row.partyName ?? ''));
     const ref = salesIndexRef(business, row.id);
+    const queue = invoice ? priority(row, previous?.follow) : {};
     if (invoice && previous?.number === number && previous.customer === customer && previous.date === date) {
       // Payments and returns do not change the search terms.
-      tx.update(ref, { sales, received, due, preview: invoicePreview(row) });
+      tx.update(ref, { sales, received, due, ...queue, preview: invoicePreview(row) });
     } else {
       tx.set(ref, {
         month, sales, received, due, date,
-        ...(invoice ? { number, customer, preview: invoicePreview(row), terms: termsFor([number, customer]) } : {}),
+        ...(invoice ? { number, customer, ...queue, preview: invoicePreview(row), terms: termsFor([number, customer]) } : {}),
       });
     }
   }
@@ -84,14 +86,14 @@ export async function prepareSalesIndex(tx: Tx, business: DocumentReference) {
   if (state?.ready && state.numbersReserved) return true;
   let query = business.collection('transactions').where('type', 'in', ['sale_invoice', 'sales_credit_note'])
     .orderBy(FieldPath.documentId()).limit(batchSize)
-    .select('type', 'status', 'number', 'partyName', 'date', 'amountPaid', 'grandTotal', 'returnedTotal');
+    .select('type', 'status', 'number', 'partyName', 'date', 'dueDate', 'amountPaid', 'grandTotal', 'returnedTotal');
   if (state?.reserving && state.after) query = query.startAfter(state.after);
   const docs = (await tx.get(query)).docs;
   if (state?.ready) {
     await backfillNumbers(tx, business, docs, false);
   } else if (docs.length) {
     const indexed = await tx.getAll(...docs.map(doc => salesIndexRef(business, doc.id)),
-      { fieldMask: ['month', 'sales', 'received', 'due', 'number', 'customer', 'date'] });
+      { fieldMask: ['month', 'sales', 'received', 'due', 'number', 'customer', 'date', 'follow'] });
     const changes: Change[] = [];
     docs.forEach((doc, i) => {
       const row = { ...doc.data(), id: doc.id } as Transaction;
