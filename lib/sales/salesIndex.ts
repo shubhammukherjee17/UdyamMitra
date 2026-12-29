@@ -1,6 +1,6 @@
 import { FieldPath, FieldValue, type DocumentReference, type Transaction as Tx } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
-import { moneyPaise, isPostedTransaction, postedPaymentPaise } from '@/lib/parties/ledger';
+import { netSalesPaise, moneyPaise, isPostedTransaction, postedPaymentPaise } from '@/lib/parties/ledger';
 import { invoiceBalanceDue } from '@/lib/sales/payment';
 import type { Transaction } from '@/types';
 
@@ -45,7 +45,7 @@ export function writeSalesIndex(tx: Tx, business: DocumentReference, changes: Ch
     const posted = isPostedTransaction(row);
     const date = row.date ?? '';
     const month = /^\d{4}-\d{2}/.test(date) ? date.slice(0, 7) : '';
-    const sales = posted ? moneyPaise(row.grandTotal) * (invoice ? 1 : -1) : 0;
+    const sales = netSalesPaise(row);
     const received = invoice ? postedPaymentPaise(row) : 0;
     const due = posted && invoice ? moneyPaise(invoiceBalanceDue(row) ?? 0) : 0;
     const shard = createHash('sha256').update(row.id).digest()[0] % shards;

@@ -873,6 +873,22 @@ test('owner and billing staff complete the core business journey', async ({ page
         await deleteApp(app);
       }
     });
+    await test.step('Insights wait for consent and share the displayed totals only', async () => {
+      const requests = [];
+      await owner.route('**/api/ai/financial-intelligence', async route => {
+        requests.push(route.request().postDataJSON());
+        await route.fulfill({ json: { insights: { summary: 'Test commentary', recommendations: [], observations: [] } } });
+      });
+      await owner.goto('/tools/ai-insights');
+      const send = owner.getByRole('button', { name: 'Send totals to NVIDIA for analysis' });
+      await expect(send).toBeVisible();
+      expect(requests).toHaveLength(0);
+      await send.click();
+      await expect(owner.getByText('Test commentary')).toBeVisible();
+      expect(requests).toHaveLength(1);
+      expect(requests[0].consent).toBe(true);
+      expect(Object.keys(requests[0].totals).sort()).toEqual(['documents', 'month', 'netPurchasesINR', 'netSalesINR', 'purchaseDocuments']);
+    });
     await test.step('Warehouse defaults update locally and survive reload', async () => {
       await owner.goto('/inventory');
       await owner.getByRole('button', { name: 'Godowns', exact: true }).click();

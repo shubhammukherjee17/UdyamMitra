@@ -146,7 +146,7 @@ export default function ImportItemsPage() {
             </span>
             Import Items (CSV, Excel, PDF & Images)
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">Import bulk products using Excel/CSV spreadsheets or AI document scanning</p>
+          <p className="text-xs text-slate-400 mt-0.5">Excel and CSV are parsed locally. Choosing a PDF or image starts AI scanning and may send the file or its text to NVIDIA. Remove private details first.</p>
         </div>
       </div>
 

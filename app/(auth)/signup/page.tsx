@@ -410,7 +410,7 @@ export default function SignUpPage() {
                       placeholder="Enter 15-digit GSTIN (if registered)"
                       maxLength={15}
                     />
-                    <p className="text-xs text-zinc-500 font-medium">Providing GSTIN enables auto tax reconciliation and e-way billing.</p>
+                    <p className="text-xs text-zinc-500 font-medium">Add your GSTIN for GST documents. Review the details and complete submission on the relevant portal.</p>
                   </div>
 
                   <button

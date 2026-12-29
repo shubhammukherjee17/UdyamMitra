@@ -53,7 +53,7 @@ function fulfill(payload) {
   }
   if (prompt.includes('financial context extraction')) return { amount: 200, type: 'expense' };
   if (prompt.includes('advanced financial intelligence')) {
-    return { breakdown: { growth: 200, lifestyle: 0, waste: 0 }, patterns: [], observations: [], recommendations: [], health_score: 72, summary: 'Stub provider reply' };
+    return { observations: [], recommendations: [], summary: 'Stub provider reply' };
   }
   return 'Stub provider reply';
 }
@@ -75,7 +75,7 @@ const inputs = {
   chat: { message: 'Suggest a creative storefront strategy for next quarter.' },
   tax: { message: 'Explain GST in simple terms.' },
   extract: { text: 'Paid 200 rupees for supplies.' },
-  insights: { transactions: [{ type: 'sale_invoice', amount: 200, date: '2026-01-01' }] },
+  insights: { consent: true, totals: { month: '2026-01', documents: 2, purchaseDocuments: 0, netPurchasesINR: 0, netSalesINR: 200 } },
   vision: { fileBase64: vision },
 };
 
@@ -184,7 +184,7 @@ test('oversized, malformed, unsupported and overlong inputs do not reach the pro
   assert.equal((await post('chat', 'owner', { message: 'X'.repeat(4_001) })).status, 400);
   assert.equal((await post('chat', 'owner', { businessId: 'workspaces/invalid' })).status, 400);
   assert.equal((await post('tax', 'owner', { history: [{ role: 'system', parts: [{ text: 'invalid' }] }] })).status, 400);
-  assert.equal((await post('insights', 'owner', { transactions: Array(51).fill(inputs.insights.transactions[0]) })).status, 400);
+  assert.equal((await post('insights', 'owner', { transactions: [{ partyName: 'Private' }] })).status, 400);
   assert.equal((await post('extract', 'owner', { text: '₹'.repeat(6_000) })).status, 413);
   assert.equal((await post('vision', 'owner', {}, '{}', { 'Content-Length': '5000000' })).status, 413);
   assert.equal((await post('vision', 'owner', { fileBase64: 'A'.repeat(4 * 1024 * 1024) })).status, 413);
@@ -244,8 +244,7 @@ test('structured routes reject malformed, truncated, or incompatible responses a
   assert.equal((await post('insights', 'owner')).status, 502);
   assert.equal(calls.at(-1).response_format.type, 'json_schema');
   const schema = calls.at(-1).response_format.json_schema.schema;
-  assert.ok(schema.required.includes('health_score'));
-  assert.deepEqual(schema.properties.breakdown.required, ['growth', 'lifestyle', 'waste']);
+  assert.deepEqual(schema.required.sort(), ['observations', 'recommendations', 'summary']);
   providerOverride = () => completion(JSON.stringify({ result: { items: [{ name: 'Clips', quantity: -2, rate: 5 }] } }));
   assert.equal((await post('vision', 'owner')).status, 502);
   providerOverride = () => completion('{"amount":25,"type":"income"}', 'length');
@@ -442,6 +441,25 @@ test('the UI request helper sends Firebase authorization and discards stale work
   } finally {
     globalThis.fetch = providerFetch;
   }
+});
+
+test('tax questions cannot attach a catalogue or prior messages', async () => {
+  for (const patch of [{ history: [{ role: 'user', parts: [{ text: 'Private' }] }] }, { context: {} }]) {
+    assert.equal((await post('tax', 'owner', patch)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await post('tax', 'owner')).status, 200);
+  assert.deepEqual(calls[0].messages.slice(1), [{ role: 'user', content: inputs.tax.message }]);
+});
+
+test('insights require consent and send only the reviewed aggregate', async () => {
+  for (const patch of [{ consent: false }, { consent: undefined },
+    { totals: { ...inputs.insights.totals, partyName: 'Private' } }]) {
+    assert.equal((await post('insights', 'owner', patch)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await post('insights', 'owner')).status, 200);
+  assert.deepEqual(JSON.parse(calls[0].messages[1].content), inputs.insights.totals);
 });
 
 test('cloud chat needs a separate opt-in to include business context and history', async () => {

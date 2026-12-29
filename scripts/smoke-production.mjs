@@ -1,0 +1,57 @@
+import { chromium, expect } from '@playwright/test';
+
+// Run explicitly after promotion. No signup, customer records or external provider calls.
+const baseURL = 'https://udyammitra.vercel.app';
+const paths = ['/', '/login', '/signup', '/forgot-password', '/api-docs', '/community', '/gst-guide',
+  '/help-center', '/integrations', '/privacy-policy', '/refund-policy', '/security', '/terms-of-service', '/account'];
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+
+async function smoke(width) {
+  const page = await browser.newPage({ baseURL, viewport: { width, height: width === 360 ? 780 : 860 },
+    isMobile: width === 360, hasTouch: width === 360, reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.name));
+  page.setDefaultTimeout(20000);
+  for (const path of paths) {
+    const response = await page.goto(path);
+    expect(response.status(), path).toBe(200);
+    await expect(page.locator('body')).not.toContainText(/Application error|This page could not be found/);
+    if (path === '/') {
+      await expect(page.getByRole('link', { name: 'Start for free' })).toHaveAttribute('href', '/signup');
+      await expect(page.locator('body')).not.toContainText(/Acme Corp|Join thousands|major Indian payment gateways/);
+      await page.getByRole('button', { name: 'Preview Starter checkout' }).click();
+      await expect(page.getByRole('dialog')).toContainText(/No money is collected/);
+      await page.getByRole('button', { name: 'Close checkout demo' }).click();
+      await page.getByRole('link', { name: 'Start for free' }).click();
+      await expect(page).toHaveURL(/\/signup$/);
+    }
+    if (path === '/login') await expect(page.getByLabel('Keep me signed in')).not.toBeChecked();
+    if (path === '/privacy-policy') await expect(page.locator('body')).toContainText('two document counts');
+    if (path === '/refund-policy') await expect(page.locator('body')).toContainText('collects no payment');
+    if (path === '/help-center') {
+      for (const term of ['refund', 'GST', 'payment', 'backup', 'password', 'invoice']) {
+        await page.getByRole('searchbox').fill(term);
+        await expect(page.locator('summary').first()).toBeVisible();
+      }
+      await page.getByText('Create or download a sales invoice', { exact: true }).click();
+      await page.getByRole('link', { name: 'Open Sales' }).click();
+      await expect(page).toHaveURL(/\/login\?next=sales$/);
+    }
+  }
+  expect(errors).toEqual([]);
+  console.log(width, 'px •', paths.length, 'public pages and key journeys passed');
+  if (width === 360) {
+    for (const path of ['/api/chat', '/api/ai/financial-intelligence', '/api/tax-assistant']) {
+      const result = await page.request.post(path, { data: {} });
+      expect(result.status(), path).toBe(401);
+    }
+    console.log('Three AI endpoints rejected signed-out requests');
+  }
+  await page.close();
+}
+
+try {
+  await Promise.all([smoke(360), smoke(1366)]);
+} finally {
+  await browser.close();
+}

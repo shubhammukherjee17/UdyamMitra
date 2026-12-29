@@ -31,11 +31,8 @@ export const transactionResult = z.object({
   confidence_score: optional(z.number().min(0).max(1)),
 });
 const insightsList = z.array(note).max(30);
-const spendingAmount = z.number().min(0);
 export const insightsResult = z.object({
-  breakdown: z.object({ growth: spendingAmount, lifestyle: spendingAmount, waste: spendingAmount }),
-  patterns: insightsList, observations: insightsList, recommendations: insightsList,
-  health_score: z.number().min(0).max(100), summary: note,
+  observations: insightsList, recommendations: insightsList, summary: note,
 });
 export const replyResult = z.object({ reply: z.string().trim().min(1).max(16_000) });
 

@@ -3,9 +3,8 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { postWorkspaceAI } from '@/lib/ai/client';
-import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
-import { isPostedTransaction } from '@/lib/parties/ledger';
+import { recordedTax } from '@/lib/parties/ledger';
 import { Landmark, Sparkles, Send, Loader2, ShieldCheck, Calculator } from 'lucide-react';
 import NumberFlow from '@number-flow/react';
 import { MarkdownRenderer } from '@/components/ui/MarkdownRenderer';
@@ -33,38 +32,19 @@ function MetricCard({ title, val, subtext, icon, positive }: { title: string, va
 }
 
 export default function TaxAssistantPage() {
-  const { items } = useMasterDataStore();
-  const { transactions: records } = useTransactionStore();
-  const transactions = useMemo(() => records.filter((row) => row.type !== 'purchase_invoice' || isPostedTransaction(row)), [records]);
+  const { transactions, transactionsReady, isLoading: loading, access } = useTransactionStore();
   const { user, businessId } = useAuth();
+  const complete = businessId && access?.businessId === businessId && transactionsReady && !loading &&
+    (access.scope === 'owner' || access.scope === 'both');
+  const tax = useMemo(() => complete ? recordedTax(transactions) : undefined, [complete, transactions]);
 
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([{
     role: 'model', 
-    parts: [{ text: 'Namaste! Main aapka AI Tax Assistant hoon. Mujhe aapke sales aur purchases ki detail mil gayi hai. Aap apna GST summary ya tax liability ke baare mein sawaal pooch sakte hain.' }]
+    parts: [{ text: 'Ask a general GST question. I only receive the question you send. Check the GST workspace and verify filing details with a qualified adviser.' }]
   }]);
   const [isLoading, setIsLoading] = useState(false);
   const endOfMessagesRef = useRef<HTMLDivElement>(null);
-
-  // Calculate high-level GST Metrics
-  const { outputTax, inputTax, netLiability } = useMemo(() => {
-    let salesGST = 0;
-    let purchaseGST = 0;
-
-    transactions.forEach(tx => {
-      if (tx.type === 'sale_invoice') {
-        salesGST += (tx.taxAmountTotal || 0);
-      } else if (tx.type === 'purchase_invoice') {
-        purchaseGST += (tx.taxAmountTotal || 0);
-      }
-    });
-
-    return {
-      outputTax: salesGST,
-      inputTax: purchaseGST,
-      netLiability: Math.max(0, salesGST - purchaseGST)
-    };
-  }, [transactions]);
 
   // Scroll logic
   useEffect(() => {
@@ -83,23 +63,7 @@ export default function TaxAssistantPage() {
     setIsLoading(true);
 
     try {
-      const context = {
-        totalSalesTaxCollected: outputTax,
-        totalPurchaseTaxPaid: inputTax,
-        netTaxLiability: netLiability,
-        totalSalesCount: transactions.filter(t => t.type === 'sale_invoice').length,
-        totalPurchasesCount: transactions.filter(t => t.type === 'purchase_invoice').length,
-        itemsWithTaxSlabs: items.slice(0, 100).map(i => ({ name: i.name, rate: i.taxRate }))
-      };
-
-      const history = newMessages.slice(0, -1).slice(-6).map(({ role, parts }) => ({
-        role, parts: [{ text: parts[0].text.slice(0, 6_000) }],
-      }));
-      const data = await postWorkspaceAI('/api/tax-assistant', user, businessId, {
-        message: userMessage,
-        context,
-        history,
-      });
+      const data = await postWorkspaceAI('/api/tax-assistant', user, businessId, { message: userMessage });
       setMessages(prev => [...prev, { role: 'model', parts: [{ text: data.reply }] }]);
 
     } catch (err) {
@@ -113,7 +77,7 @@ export default function TaxAssistantPage() {
   };
 
   return (
-    <div className="space-y-6 flex flex-col h-[calc(100vh-100px)]">
+    <div className="space-y-6 flex flex-col min-h-[calc(100dvh-100px)] pb-24">
       
       {/* Header */}
       <div className="flex items-center justify-between">
@@ -124,35 +88,18 @@ export default function TaxAssistantPage() {
             </div>
             AI Tax Assistant
           </h1>
-          <p className="text-[12px] font-mono tracking-widest uppercase font-semibold text-zinc-500 mt-2">Smart GST analysis and automated liability calculations</p>
+          <p className="text-[12px] font-mono tracking-widest uppercase font-semibold text-zinc-500 mt-2">Recorded GST · all dates · posted documents less returns</p>
         </div>
       </div>
 
-      {/* Metrics Row */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <MetricCard 
-          title="Total Output GST" 
-          val={<div className="flex items-center"><span className="text-zinc-500 text-2xl mr-1 font-semibold">₹</span><NumberFlow value={outputTax} format={{ maximumFractionDigits: 2 }} /></div>} 
-          subtext="Total Tax Collected from Sales (GSTR-1)" 
-          icon={<Calculator className="w-4 h-4 text-blue-500" />} 
-        />
-        <MetricCard 
-          title="Input Tax Credit (ITC)" 
-          val={<div className="flex items-center"><span className="text-zinc-500 text-2xl mr-1 font-semibold">₹</span><NumberFlow value={inputTax} format={{ maximumFractionDigits: 2 }} /></div>}  
-          subtext="Total Tax Paid on Purchases" 
-          icon={<ShieldCheck className="w-4 h-4 text-purple-500" />} 
-        />
-        <MetricCard 
-          title="Estimated Net Liability" 
-          val={<div className="flex items-center"><span className={`${netLiability === 0 ? 'text-brand-primary/50' : 'text-zinc-500'} text-2xl mr-1 font-semibold`}>₹</span><NumberFlow value={netLiability} format={{ maximumFractionDigits: 2 }} /></div>}  
-          subtext="Output GST minus ITC. Base payable to Gov." 
-          icon={<Sparkles className="w-4 h-4 text-brand-primary" />} 
-          positive={netLiability === 0}
-        />
-      </div>
+      {tax ? <div className="grid gap-4 md:grid-cols-3">
+        <MetricCard title="Sales GST" val={<NumberFlow value={tax.output} prefix="₹" />} subtext="Invoices less credit notes" icon={<Calculator />} />
+        <MetricCard title="Purchase GST" val={<NumberFlow value={tax.input} prefix="₹" />} subtext="Bills less debit notes. Verify credit eligibility separately." icon={<ShieldCheck />} />
+        <MetricCard title="Recorded difference" val={<NumberFlow value={tax.difference} prefix="₹" />} subtext="Sales GST less purchase GST. Actual tax due can differ." icon={<Sparkles />} />
+      </div> : <p role="status">{loading ? 'Loading records…' : 'Totals unavailable. Complete sales and purchase records are required.'}</p>}
 
       {/* Chat Area */}
-      <div className="flex-1 flex flex-col bg-[#0A0A0A] border border-white/[0.04] rounded-2xl overflow-hidden shadow-sm">
+      <div className="min-h-[420px] max-h-[600px] flex-1 flex flex-col bg-[#0A0A0A] border border-white/[0.04] rounded-2xl overflow-hidden shadow-sm">
         
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -186,7 +133,7 @@ export default function TaxAssistantPage() {
                </div>
               <div className="bg-transparent border border-white/[0.04] rounded-2xl rounded-tl-sm px-5 py-4 flex items-center gap-3">
                 <Loader2 className="w-4 h-4 text-brand-primary animate-spin" />
-                <span className="text-xs text-brand-primary font-semibold tracking-wide">Analyzing tax Ledgers...</span>
+                <span className="text-xs text-brand-primary font-semibold tracking-wide">Requesting guidance…</span>
               </div>
             </div>
           )}
@@ -195,17 +142,18 @@ export default function TaxAssistantPage() {
 
         {/* Input Area */}
         <div className="p-4 bg-transparent border-t border-white/[0.04]">
+          <p className="mb-2 text-sm text-zinc-300">Send only your question to NVIDIA. Leave out private details.</p>
           <form onSubmit={handleSend} className="relative flex items-center max-w-4xl mx-auto">
             <input
               maxLength={4_000}
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about GSTR-1, outstanding ITC, or your total tax liability..."
+              aria-label="Tax question" placeholder="Ask a general GST question…"
               className="w-full bg-[#0A0A0A] text-white text-sm border border-white/[0.04] rounded-xl pl-5 pr-14 py-4 focus:outline-none focus:border-brand-primary/30 focus:ring-1 focus:ring-brand-primary/30 placeholder:text-zinc-600 font-medium transition-all shadow-sm"
             />
             <button
-              type="submit"
+              type="submit" aria-label="Send tax question"
               disabled={isLoading || !input.trim()}
               className="absolute right-3 p-2.5 bg-brand-primary hover:bg-brand-primary/90 text-black rounded-lg transition-all disabled:opacity-50 disabled:hover:bg-brand-primary flex items-center justify-center shadow-lg active:scale-95"
             >
@@ -214,7 +162,7 @@ export default function TaxAssistantPage() {
           </form>
           <div className="mt-3 text-center">
             <p className="text-[9px] text-zinc-600 font-mono font-semibold uppercase tracking-[0.2em]">
-              Powered by UdyamMitra Tax Intelligence Model. Always consult a CA before filing returns.
+              AI can make mistakes. Verify before filing.
             </p>
           </div>
         </div>

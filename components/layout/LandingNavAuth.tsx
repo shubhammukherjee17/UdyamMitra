@@ -45,7 +45,7 @@ export function LandingNavAuth({ isMobile }: { isMobile?: boolean }) {
   return (
     <div className={`flex items-center gap-4 ${isMobile ? 'w-full flex-col gap-4' : ''}`}>
       <Link href="/login" className={`text-sm font-medium hover:text-white text-zinc-300 transition ${!isMobile ? 'hidden sm:block' : 'text-xl mb-2'}`}>Log in</Link>
-      <Link href="/login" className={`text-sm font-semibold bg-emerald-500 text-zinc-950 px-5 py-2.5 rounded-full hover:bg-emerald-400 transition-all active:scale-[0.98] shadow-sm ${isMobile ? 'w-full text-center text-lg py-4' : ''}`}>
+      <Link href="/signup" className={`text-sm font-semibold bg-emerald-500 text-zinc-950 px-5 py-2.5 rounded-full hover:bg-emerald-400 transition-all active:scale-[0.98] shadow-sm ${isMobile ? 'w-full text-center text-lg py-4' : ''}`}>
         Get Started
       </Link>
     </div>

@@ -36,9 +36,8 @@ export async function POST(req: Request) {
   try {
     const { message: userMessage, context, history, shareWorkspace } = await requireAiRequest(req, 'chat', input);
 
-    // 1. FAST-PATH: Evaluate query locally against live business context
-    // This gives instant (< 5ms), 100% accurate answers for dues, balances, sales, inventory, reminders & GST.
-    const localReply = processLocalQuery(userMessage, context);
+    // A client-supplied excerpt can never establish a complete ledger.
+    const localReply = processLocalQuery(userMessage);
     if (localReply) {
       return NextResponse.json({ reply: localReply });
     }
@@ -57,6 +56,7 @@ BUSINESS CONTEXT:
 ${shareWorkspace && context ? JSON.stringify(context) : 'No workspace records shared. Do not infer balances, names, or stock.'}
 
 IMPORTANT INSTRUCTIONS:
+- Shared context is partial. Never calculate or infer ledger totals, balances or financial results. Direct these questions to Reports.
 - Answer directly and concisely in 2 to 4 sentences or clean bullets.
 - Do NOT output any thinking process, reasoning chain, or internal monologue.
 - Use Indian Rupee (₹) and a warm, professional tone suitable for Indian MSMEs.`;

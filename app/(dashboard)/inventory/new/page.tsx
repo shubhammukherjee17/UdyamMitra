@@ -142,7 +142,7 @@ export default function NewInventoryItemPage() {
           </button>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">Add New Item</h1>
-            <p className="text-xs text-slate-400">Fill in product details or scan tag/packaging with AI OCR</p>
+            <p className="text-xs text-slate-400">Enter details manually or choose a file for AI scanning. The file or extracted text may go to NVIDIA. Remove private details first.</p>
           </div>
         </div>
 

@@ -10,16 +10,19 @@ import { insightsResult } from '@/lib/ai/results';
 export const dynamic = 'force-dynamic';
 const input = z.object({
   businessId: aiBusinessId,
-  transactions: z.array(z.object({
-    type: z.string(), amount: z.number(), partyName: z.string().optional(), date: z.string(),
-    status: z.string().optional(), tags: z.array(z.string()).optional(),
-    category: z.string().optional(), mood: z.string().optional(),
-  })).min(1).max(50),
+  consent: z.literal(true),
+  totals: z.strictObject({
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    documents: z.int().nonnegative(),
+    purchaseDocuments: z.int().nonnegative(),
+    netPurchasesINR: z.number().min(-Number.MAX_SAFE_INTEGER / 100).max(Number.MAX_SAFE_INTEGER / 100),
+    netSalesINR: z.number().min(-Number.MAX_SAFE_INTEGER / 100).max(Number.MAX_SAFE_INTEGER / 100),
+  }).refine(value => value.documents + value.purchaseDocuments > 0),
 }).strict();
 
 export async function POST(req: Request) {
   try {
-    const { transactions } = await requireAiRequest(req, 'insights', input);
+    const { totals } = await requireAiRequest(req, 'insights', input);
 
     const apiKey = getAIApiKey();
     if (!apiKey) {
@@ -31,7 +34,7 @@ export async function POST(req: Request) {
       model: NVIDIA_CHAT_MODEL,
       messages: [
         { role: 'system', content: FINANCIAL_INTELLIGENCE_PROMPT },
-        { role: 'user', content: "Here are the transactions:\n" + JSON.stringify(transactions) }
+        { role: 'user', content: JSON.stringify(totals) }
       ],
       max_tokens: 1024,
       temperature: 0.1,

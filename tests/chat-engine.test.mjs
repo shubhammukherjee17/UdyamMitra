@@ -66,7 +66,7 @@ console.log('6. Testing GST guide query:');
 const q6 = processLocalQuery('What is the GST rate for my products?', testContext);
 assert.ok(q6, 'Should return answer');
 assert.ok(q6.includes('GSTR-1'), 'Should mention GSTR-1');
-assert.ok(q6.includes('18%'), 'Should mention 18% slab');
+assert.doesNotMatch(q6, /\d+%/, 'Do not guess product-specific tax rates');
 console.log('   ✅ GST guide verified.');
 
 // 7. Test Thinking Stripper with various model outputs

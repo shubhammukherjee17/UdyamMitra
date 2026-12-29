@@ -19,6 +19,67 @@ export function isPostedTransaction(row: Transaction) {
   return row.status !== 'draft' && row.status !== 'cancelled' && !isPurchaseDraft(row);
 }
 
+/** Net invoiced sales, including tax. Shared by the sales index and assistant. */
+export function netSalesPaise(row: Transaction) {
+  if (!isPostedTransaction(row)) return 0;
+  if (row.type === 'sale_invoice') return moneyPaise(row.grandTotal);
+  if (row.type === 'sales_credit_note') return -moneyPaise(row.grandTotal);
+  return 0;
+}
+
+const indiaDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+// Only call with a complete authorized snapshot. Never sum a page of search results.
+export function assistantSales(rows: readonly Transaction[], now = new Date(), includePurchases = false) {
+  const today = indiaDate.format(now);
+  const month = today.slice(0, 7);
+  let all = 0, daily = 0, monthly = 0, documents = 0;
+  let purchaseDocuments = 0, netPurchases = 0;
+  for (const row of rows) {
+    const purchase = row.type === 'purchase_invoice' || row.type === 'purchase_debit_note';
+    if (purchase ? !includePurchases : row.type !== 'sale_invoice' && row.type !== 'sales_credit_note') continue;
+    if (!isPostedTransaction(row)) continue;
+    const date = row.date?.slice(0, 10);
+    if (!date || !/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+        !Number.isFinite(row.grandTotal) || !Number.isSafeInteger(Math.round(row.grandTotal * 100))) return;
+    if (purchase) {
+      if (date.startsWith(month)) {
+        netPurchases += moneyPaise(row.grandTotal) * (row.type === 'purchase_invoice' ? 1 : -1);
+        purchaseDocuments++;
+        if (!Number.isSafeInteger(netPurchases)) return;
+      }
+      continue;
+    }
+    const amount = netSalesPaise(row);
+    all += amount;
+    if (date === today) daily += amount;
+    if (date.startsWith(month)) {
+      monthly += amount;
+      documents++;
+    }
+    if (!Number.isSafeInteger(all) || !Number.isSafeInteger(daily) || !Number.isSafeInteger(monthly)) return;
+  }
+  return { today, month, all, daily, monthly, documents, netPurchases, purchaseDocuments };
+}
+
+export function recordedTax(rows: readonly Transaction[]) {
+  let output = 0, input = 0;
+  for (const row of rows) {
+    if (!isPostedTransaction(row)) continue;
+    const sales = row.type === 'sale_invoice' || row.type === 'sales_credit_note';
+    if (!sales && row.type !== 'purchase_invoice' && row.type !== 'purchase_debit_note') continue;
+    if (!Number.isFinite(row.taxAmountTotal) || !Number.isSafeInteger(Math.round(row.taxAmountTotal * 100))) return;
+    const tax = moneyPaise(row.taxAmountTotal);
+    if (sales) output += row.type === 'sale_invoice' ? tax : -tax;
+    else input += row.type === 'purchase_invoice' ? tax : -tax;
+    if (!Number.isSafeInteger(output) || !Number.isSafeInteger(input)) return;
+  }
+  if (!Number.isSafeInteger(output - input)) return;
+  return { output: output / 100, input: input / 100, difference: (output - input) / 100 };
+}
+
 export function hasReturns(row: Pick<Transaction, 'returnedUnits'>) {
   return row.returnedUnits?.some(units => units > 0) ?? false;
 }

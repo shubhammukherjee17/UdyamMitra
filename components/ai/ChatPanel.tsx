@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
+import Link from 'next/link';
+import { assistantSales } from '@/lib/parties/ledger';
 import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { useTransactionStore } from '@/store/useTransactionStore';
 import { useAuth } from '@/hooks/useAuth';
@@ -37,7 +39,7 @@ export default function ChatPanel({ isOpen, close }: { isOpen: boolean; close: (
         {
           text: `**Namaste! 🙏** I am your **UdyamMitra AI Assistant**.
 
-I can instantly analyze your business balances, calculate sales, alert you on low stock, draft polite WhatsApp payment reminders, or guide you on GST rules.
+I can check loaded sales, balances and stock locally, or draft reminders. Cloud suggestions can be inaccurate. Verify figures in Reports.
 
 Tap any suggestion below or ask a question!`
         }
@@ -54,10 +56,22 @@ Tap any suggestion below or ask a question!`
   const endOfMessagesRef = useRef<HTMLDivElement>(null);
 
   // App Data for Context
-  const items = useMasterDataStore((state) => state.items);
-  const { parties } = usePartyBalances(isOpen);
+  const master = useMasterDataStore();
+  const { parties, loading, salesAvailable, purchasesAvailable } = usePartyBalances(isOpen);
   const { transactions, transactionsReady, access, fetchTransactions } = useTransactionStore();
   const { profile, user, businessId } = useAuth();
+
+  const complete = !!businessId && access?.businessId === businessId && transactionsReady && !loading;
+  const catalogueReady = master.businessId === businessId && master.dataReady && !master.isLoading;
+  const context = useMemo<BusinessContext>(() => ({
+    parties: complete && catalogueReady && salesAvailable && purchasesAvailable
+      ? parties.map(({ name, type, currentBalance }) => ({ name, type, currentBalance })) : undefined,
+    inventory: isOpen && catalogueReady && master.canViewInventory
+      ? master.items.filter(i => i.type !== 'service').map(i => ({
+        name: i.name, stock: i.currentStock, price: i.salePrice, lowStockAlertLimit: i.lowStockAlertLimit,
+      })) : undefined,
+    businessName: profile?.name,
+  }), [complete, catalogueReady, salesAvailable, purchasesAvailable, parties, isOpen, master, profile?.name]);
 
   // Auto-scroll on new messages
   useEffect(() => {
@@ -91,36 +105,12 @@ Tap any suggestion below or ask a question!`
     setMessages(newMessages);
     setIsLoading(true);
 
-    // Build rich business context
-    const context: BusinessContext = {
-      totalParties: parties.length,
-      parties: parties.filter(p => p.balanceAvailable).map(p => ({
-        id: p.id,
-        name: p.name,
-        type: p.type,
-        currentBalance: p.currentBalance,
-        phone: p.phone,
-        gstin: p.gstin
-      })),
-      totalTransactions: transactions.length,
-      recentTransactions: transactions.slice(0, 15).map(t => ({
-        date: t.date,
-        type: t.type,
-        party: t.partyName,
-        amount: t.grandTotal,
-        status: t.status
-      })),
-      inventory: items.map(i => ({
-        name: i.name,
-        stock: i.currentStock,
-        price: i.salePrice,
-        lowStockAlertLimit: i.lowStockAlertLimit
-      })),
-      businessName: profile?.name || 'our store'
-    };
-
-    // 1. FAST-PATH: If query can be computed instantly locally
-    const instantLocalReply = processLocalQuery(userMessage, context);
+    const asksSales = /\bsales?\b/i.test(userMessage);
+    const instantLocalReply = processLocalQuery(userMessage, {
+      ...context,
+      sales: asksSales && complete && access?.scope && access.scope !== 'purchases'
+        ? assistantSales(transactions) : undefined,
+    });
     if (instantLocalReply) {
       setTimeout(() => {
         setMessages(prev => [...prev, { role: 'model', parts: [{ text: instantLocalReply }] }]);
@@ -147,24 +137,12 @@ Tap any suggestion below or ask a question!`
       const reply =
         stripModelThinking(data.reply) ||
         processLocalQuery(userMessage, context) ||
-        "I analyzed your records. Let me know if you want to check specific customer balances, sales, or inventory.";
+        "I couldn't verify an answer. Please check Reports.";
 
       setMessages(prev => [...prev, { role: 'model', parts: [{ text: reply }] }]);
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'The workspace AI request failed.';
-      // Seamless fallback so the user NEVER gets an error or empty state
-      const fallbackReply =
-        processLocalQuery(userMessage, context) ||
-        `${reason}
-
-You currently have **${parties.length} parties** and **${items.length} catalogue items** recorded in UdyamMitra.
-
-Try asking:
-- *"Who owes me money?"* for outstanding customer dues
-- *"Which items are low in stock?"* for inventory alerts
-- *"Draft reminder for [Customer Name]"* to generate a WhatsApp message`;
-
-      setMessages(prev => [...prev, { role: 'model', parts: [{ text: fallbackReply }] }]);
+      setMessages(prev => [...prev, { role: 'model', parts: [{ text: reason }] }]);
     } finally {
       setIsLoading(false);
     }
@@ -224,7 +202,9 @@ Try asking:
               {msg.role === 'user' ? (
                 <div style={{ whiteSpace: 'pre-wrap' }}>{msg.parts[0].text}</div>
               ) : (
-                <MarkdownRenderer text={msg.parts[0].text} />
+                <><MarkdownRenderer text={msg.parts[0].text} />
+                {msg.parts[0].text.startsWith('**Net invoiced sales') &&
+                  <Link href="/reports" onClick={dismiss} className="text-emerald-300 underline">Open reports</Link>}</>
               )}
             </div>
 
@@ -285,7 +265,7 @@ Try asking:
           <input type="checkbox" checked={shareWorkspace} disabled={isLoading}
             className="size-4 shrink-0 accent-emerald-400"
             onChange={event => setShareWorkspace(event.target.checked)} />
-          Include names, balances, stock, recent transactions and up to 4 prior messages for this question
+          Include names, balances and stock (up to 150 per list) and up to 4 prior messages for this question
         </label>
         <form onSubmit={handleFormSubmit} className="relative flex items-center">
           <input

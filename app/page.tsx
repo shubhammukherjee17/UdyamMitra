@@ -55,7 +55,7 @@ export default function LandingPage() {
             <div
               className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-zinc-800 bg-zinc-900/90 font-mono text-xs text-zinc-300 mb-8 shadow-sm"
             >
-              Introducing UdyamMitra Copilot <ArrowRight className="w-3 h-3 text-zinc-500" />
+              Explore the UdyamMitra AI Assistant <ArrowRight className="w-3 h-3 text-zinc-500" />
             </div>
 
             <h1
@@ -67,19 +67,19 @@ export default function LandingPage() {
             <p
               className="text-base sm:text-lg md:text-xl text-zinc-400 mb-6 md:mb-10 max-w-2xl leading-relaxed font-light"
             >
-              Manage ledgers, automate expense tracking, and monitor cash flow with precision. An integrated financial suite built for the Indian market.
+              Manage ledgers, record expenses, and monitor cash flow with precision. An integrated financial suite built for the Indian market.
             </p>
 
             <div
               className="flex flex-col sm:flex-row items-center gap-4 w-full justify-center"
             >
               {/* Primary UI Kit Button */}
-              <Link href="/login" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-white text-zinc-950 px-8 py-3.5 rounded-xl font-heading font-semibold hover:bg-zinc-100 transition shadow-sm active:scale-[0.98] duration-200">
+              <Link href="/signup" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-white text-zinc-950 px-8 py-3.5 rounded-xl font-heading font-semibold hover:bg-zinc-100 transition shadow-sm active:scale-[0.98] duration-200">
                 Start for free
               </Link>
               {/* Secondary UI Kit Button */}
               <a href="#demo" className="w-full sm:w-auto flex items-center justify-center gap-2 bg-zinc-900 border border-zinc-800 text-zinc-200 px-8 py-3.5 rounded-xl font-heading font-medium hover:bg-zinc-800 transition active:scale-[0.98] duration-200 shadow-sm">
-                <Play className="h-4 w-4 fill-zinc-400 text-zinc-400" /> View product demo
+                <Play className="h-4 w-4 fill-zinc-400 text-zinc-400" /> Explore sample cash flow
               </a>
             </div>
           </div>
@@ -142,34 +142,12 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* --- LOGO MARQUEE --- */}
-        <section className="py-12 border-y border-white/[0.02] bg-brand-neutral overflow-hidden whitespace-nowrap relative">
-          <div className="absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-brand-neutral to-transparent z-10"></div>
-          <div className="absolute inset-y-0 right-0 w-32 bg-gradient-to-l from-brand-neutral to-transparent z-10"></div>
-
-          <div className="flex justify-center mb-8">
-            <p className="font-mono text-xs uppercase tracking-widest text-zinc-500">Powering finance for innovative companies</p>
-          </div>
-          <div className="inline-flex gap-20 items-center justify-around animate-[marquee_30s_linear_infinite] px-10">
-            {['Acme Corp', 'Global Inc', 'Titan', 'Pulse', 'Veritas', 'Nova', 'Quantum'].map((logo, i) => (
-              <div key={i} className="font-heading text-xl font-bold text-zinc-600 cursor-default">
-                {logo}
-              </div>
-            ))}
-            {['Acme Corp', 'Global Inc', 'Titan', 'Pulse', 'Veritas', 'Nova', 'Quantum'].map((logo, i) => (
-              <div key={i + "dup"} className="font-heading text-xl font-bold text-zinc-600 cursor-default">
-                {logo}
-              </div>
-            ))}
-          </div>
-        </section>
-
         {/* --- CORE PRODUCT DEMO --- */}
         <section id="demo" className="py-24 relative product-demo-section px-6">
           <div className="max-w-5xl mx-auto">
             <div className="text-center mb-16">
               <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4">Financial clarity, instantly.</h2>
-              <p className="text-zinc-400 text-lg max-w-2xl mx-auto">Monitor your cash flow, track expenses, and view real-time projections inside a dashboard built for speed.</p>
+              <p className="text-zinc-400 text-lg max-w-2xl mx-auto">Explore a sample month of money coming in and going out. The chart uses illustrative data.</p>
             </div>
 
             <div className="bg-[#111] p-1.5 rounded-2xl border border-white/[0.05]">
@@ -204,7 +182,7 @@ export default function LandingPage() {
           <div className="max-w-5xl mx-auto flex flex-col md:flex-row gap-16 items-center">
             <div className="flex-1">
               <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">
-                Assisted by continuous intelligence.
+                Check the numbers behind your next decision.
               </h2>
               <p className="text-zinc-400 text-lg mb-8 font-light">
                 Review recorded ledgers, view cash-flow reports, and prepare customer follow-ups.
@@ -240,16 +218,16 @@ export default function LandingPage() {
                 className="bg-brand-neutral border border-white/[0.05] rounded-2xl p-6 shadow-xl"
               >
                 <div className="font-mono text-sm font-medium text-zinc-400 mb-6 flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-brand-tertiary" /> Sample insight report
+                  <Zap className="w-4 h-4 text-brand-tertiary" /> Sample monthly review
                 </div>
                 <div className="space-y-3">
                   <div className="bg-[#1a1a1a] rounded-xl p-4 border border-white/[0.02]">
-                    <p className="font-heading text-white text-sm font-medium">3 recurring expenses increased by 15% this month.</p>
-                    <p className="font-mono text-zinc-500 text-xs mt-2">Software subscriptions • AWS Hosting</p>
+                    <p className="font-heading text-white text-sm font-medium">Net sales of ₹48,000 across 24 documents.</p>
+                    <p className="font-mono text-zinc-500 text-xs mt-2">Sample invoices less credit notes</p>
                   </div>
                   <div className="bg-[#1a1a1a] border border-brand-primary/20 rounded-xl p-4 relative overflow-hidden">
                     <div className="absolute top-0 left-0 w-1 h-full bg-brand-primary"></div>
-                    <p className="font-heading text-white text-sm font-medium">You have ₹1.2M in outstanding payments older than 30 days.</p>
+                    <p className="font-heading text-white text-sm font-medium">Review overdue invoices before contacting customers.</p>
                     <Link href="/help-center" className="mt-4 inline-block text-xs font-medium text-emerald-300 underline">Find out how to review receivables</Link>
                   </div>
                 </div>
@@ -269,11 +247,11 @@ export default function LandingPage() {
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
               {[
                 { icon: FileText, title: "Effortless Invoicing", desc: "Create, customize, and send professional invoices in clicks." },
-                { icon: CreditCard, title: "Expense Tracking", desc: "Log vendor bills and categorize costs automatically." },
-                { icon: Blocks, title: "GST Preparation", desc: "Export compliant reports ready for portal submission." },
-                { icon: Activity, title: "Live Analytics", desc: "Customizable views. Deep dive into specific product metrics." },
-                { icon: ShieldCheck, title: "Enterprise Security", desc: "Your financial data is encrypted at rest and in transit." },
-                { icon: Zap, title: "API Integrations", desc: "Connect with existing CRMs and major Indian payment gateways." }
+                { icon: CreditCard, title: "Expense Tracking", desc: "Record supplier bills and categorize business expenses." },
+                { icon: Blocks, title: "GST Preparation", desc: "Review GST records, export drafts and complete filing on the portal." },
+                { icon: Activity, title: "Financial reports", desc: "Review sales registers, cash flow and receivables by period." },
+                { icon: ShieldCheck, title: "Workspace access", desc: "Choose what each team member can view or edit." },
+                { icon: Zap, title: "Spreadsheet imports", desc: "Import your item catalogue from CSV or Excel files." }
               ].map((feat, i) => (
                 <FeatureCard key={i} feat={feat} />
               ))}
@@ -291,10 +269,10 @@ export default function LandingPage() {
               Start building your financial foundation.
             </h2>
             <p className="text-zinc-400 text-lg mb-10">
-              Join thousands of businesses streamlining their operations.
+              Create your workspace and record your first invoice.
             </p>
             {/* Primary Button Kit */}
-            <Link href="/login" className="inline-block px-10 py-4 bg-[#f4fff9] text-black rounded-lg font-heading font-bold hover:bg-white transition active:scale-[0.98]">
+            <Link href="/signup" className="inline-block px-10 py-4 bg-[#f4fff9] text-black rounded-lg font-heading font-bold hover:bg-white transition active:scale-[0.98]">
               Create an account
             </Link>
           </div>
@@ -453,7 +431,7 @@ function PricingSection() {
 
       <div className="max-w-5xl mx-auto flex flex-col items-center">
         <div className="text-center mb-16">
-          <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">Simple, predictable pricing.</h2>
+          <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">Preview future plans.</h2>
           <p className="text-zinc-400 text-lg max-w-2xl mx-auto mb-10">Preview example plans and prices. Paid subscriptions are not available through this page.</p>
 
           <div className="inline-flex items-center bg-[#111] p-1.5 rounded-full border border-white/[0.05] shadow-inner relative z-0">
@@ -500,7 +478,7 @@ function PricingSection() {
               </div>
               <div className="flex items-start gap-3 text-sm">
                 <Check className="w-4 h-4 shrink-0 text-brand-primary mt-0.5" />
-                <span className="text-zinc-200">Up to 100 Transactions/mo</span>
+                <span className="text-zinc-200">Example limit of 100 transactions/month</span>
               </div>
               <div className="flex items-start gap-3 text-sm">
                 <Check className="w-4 h-4 shrink-0 text-brand-primary mt-0.5" />
@@ -519,7 +497,7 @@ function PricingSection() {
 
           <div className="bg-[#111] border border-emerald-500/40 shadow-xl rounded-[24px] p-8 flex flex-col relative transform md:-translate-y-4">
             <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-emerald-500 text-zinc-950 font-mono text-[10px] font-bold px-4 py-1.5 rounded-full uppercase tracking-[0.1em] shadow-sm">
-              Most Popular
+              Plan preview
             </div>
             <p className="font-mono text-[10px] font-bold tracking-[0.2em] text-emerald-400 uppercase mb-4 mt-2">Automated</p>
             <h3 className="font-heading text-2.5xl font-bold mb-4 text-white">Professional</h3>

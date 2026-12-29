@@ -45,6 +45,25 @@ test('mobile dashboard, assistant, search and transaction navigation', async ({ 
   await page.getByRole('button', { name: 'Create Account' }).tap();
   await expect(page).toHaveURL(/\/dashboard$/);
   await checkWorkspace(page);
+  const insights = [];
+  page.on('request', req => { if (req.url().endsWith('/financial-intelligence')) insights.push(req.url()); });
+  await page.goto('/tools/ai-insights');
+  await expect(page.getByText(/No posted sales or purchases/)).toBeVisible();
+  expect(insights).toEqual([]);
+  await fits(page);
+  const tax = [];
+  await page.route('**/api/tax-assistant', async route => {
+    tax.push(route.request().postDataJSON());
+    await route.fulfill({ json: { reply: 'Synthetic guidance' } });
+  });
+  await page.goto('/tools/tax-assistant');
+  await expect(page.getByText('Recorded difference')).toBeVisible();
+  await fits(page);
+  expect(tax).toEqual([]);
+  await page.getByLabel('Tax question', { exact: true }).fill('Explain GST');
+  await page.getByRole('button', { name: 'Send tax question' }).tap();
+  await expect(page.getByText('Synthetic guidance')).toBeVisible();
+  expect(Object.keys(tax[0]).sort()).toEqual(['businessId', 'message']);
 });
 
 async function checkWorkspace(page) {
@@ -83,6 +102,10 @@ async function checkWorkspace(page) {
     expect(Object.hasOwn(outbound[count], 'context')).toBe(optIn);
     expect(Object.hasOwn(outbound[count], 'history')).toBe(optIn);
   }
+  await page.getByLabel('Message assistant').fill('Show sales today');
+  await button('Send message').tap();
+  await expect(page.getByRole('link', { name: 'Open reports' })).toBeVisible();
+  expect(outbound).toHaveLength(3);
   await sharing.check();
   await button('Close assistant').tap();
   await button('Open AI Business Assistant').tap();
@@ -105,6 +128,23 @@ async function checkWorkspace(page) {
   await nav.getByRole('button', { name: 'More' }).tap();
   await button('Close workspace menu').tap();
 }
+
+test('signup, help, checkout and sign-in destinations reflect the available product', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Start for free' }).tap();
+  await expect(page).toHaveURL(/\/signup$/);
+  await page.goto('/help-center');
+  for (const word of ['GST', 'payment', 'refund', 'password', 'backup', 'invoice']) {
+    await page.getByRole('searchbox').fill(word);
+    await expect(page.locator('summary').first()).toBeVisible();
+  }
+  await page.getByText('Create or download a sales invoice').tap();
+  await page.getByRole('link', { name: 'Open Sales' }).tap();
+  await expect(page).toHaveURL(/\/login\?next=sales$/);
+  await expect(page.getByLabel('Keep me signed in')).not.toBeChecked();
+  await page.goto('/refund-policy');
+  await expect(page.getByText(/collects no payment/)).toBeVisible();
+});
 
 test('private response policies and self-hosted homepage fonts', async ({ page }) => {
   const externalFonts = [];

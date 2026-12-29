@@ -1,10 +1,7 @@
-/**
- * UdyamMitra Local Chat & Business Query Intelligence Engine
- * Provides instant, zero-latency, 100% accurate responses for business queries
- * by analyzing live ledger, inventory, sales, and GST context.
- */
+import type { assistantSales } from '@/lib/parties/ledger';
 
 export interface BusinessContext {
+  sales?: ReturnType<typeof assistantSales>;
   totalParties?: number;
   totalReceivable?: number;
   totalPayable?: number;
@@ -17,13 +14,6 @@ export interface BusinessContext {
     gstin?: string;
   }[];
   totalTransactions?: number;
-  recentTransactions?: {
-    date: string;
-    type: string;
-    party: string;
-    amount: number;
-    status: string;
-  }[];
   inventory?: {
     name: string;
     stock: number;
@@ -49,10 +39,29 @@ export function processLocalQuery(query: string, context?: BusinessContext): str
   if (!query || !query.trim()) return null;
 
   const text = query.trim().toLowerCase();
-  const parties = context?.parties || [];
   const inventory = context?.inventory || [];
-  const transactions = context?.recentTransactions || [];
+  const normalized = text.replace(/[?.!]+$/, '').replace(/\s+/g, ' ').trim();
+  if (/\b(sales?|revenue|biki|bikri)\b/.test(normalized)) {
+    const request = normalized.replace(/^(?:show(?: me)?|what (?:are|is|were)|how much (?:are|were)) (?:my |our |the )?/, '');
+    const period = /^(?:(?:total )?sales (?:for )?today|today'?s? (?:total )?sales)$/.test(request) ? 'daily'
+      : /^(?:(?:total )?sales (?:for )?this month|this month'?s? sales)$/.test(request) ? 'monthly'
+      : /^(?:total sales|all time sales|sales all time)$/.test(request) ? 'all' : null;
+    if (!period) return 'For exact totals, ask “sales today”, “sales this month” or “total sales”. For other periods and filters, open Reports → Sales Register.';
+    const totals = context?.sales;
+    if (!totals) return 'A complete sales ledger is unavailable. Check your sales access or refresh the workspace before retrying.';
+    const label = period === 'daily' ? totals.today : period === 'monthly' ? totals.month : 'All dates';
+    const amount = totals[period];
+    return '**Net invoiced sales • ' + label + ' (IST)**\n\n' + (amount < 0 ? '−' : '') + formatINR(amount / 100) +
+      '\n\nPosted invoices including tax, less credit notes by document date. Payments, drafts and cancellations excluded. Based on the loaded ledger. Check Reports → Sales Register.';
+  }
+  if (/\b(gst|gstr|hsn|igst|cgst|sgst|input tax credit|e-way bill)\b/.test(text)) {
+    return 'Check Reports → GST workspace for GSTR-1 preparation. Confirm the applicable product classification, rates and filing dates on the GST portal or with your tax professional.';
+  }
+  if (!context?.parties && /owe|receivable|payable|balance|due|remind|udhari|baki|payment|taqaza|hisab|kisko|to pay|to receive|to collect/.test(text)) {
+    return 'Complete party balances are unavailable. Check your permissions and wait for the ledger to load.';
+  }
 
+  const parties = context?.parties ?? [];
   // In UdyamMitra:
   // currentBalance < 0: Customer owes money (To Receive)
   // currentBalance > 0: User owes vendor money (To Pay)
@@ -72,10 +81,10 @@ export function processLocalQuery(query: string, context?: BusinessContext): str
 
 Here is how I can help you today:
 - 💰 **Pending Dues**: Ask *"Who owes me money?"* or *"Who do I have to pay?"*
-- 📊 **Sales & Revenue**: Ask *"What are my total sales?"* or *"Show recent transactions"*
+- 📊 **Sales & Revenue**: Ask *"What are my total sales?"* or *"Sales today"*
 - 📦 **Stock & Inventory**: Ask *"Which items are low in stock?"*
 - 📱 **Payment Reminders**: Ask *"Draft a payment reminder for [Party Name]"*
-- 🧾 **GST & Invoicing**: Ask about tax slabs, GSTR-1, or credit terms
+- 🧾 **GST & Invoicing**: Ask where to review GST records
 
 What would you like to check right now?`;
   }
@@ -88,7 +97,7 @@ What would you like to check right now?`;
   ) {
     if (receivables.length === 0) {
       return `### 💰 Outstanding Receivables
-Great news! **Nobody currently owes you money.** All customer balances are settled (₹0.00).
+No outstanding receivable appears in the loaded party balances. Check individual invoices in Reports.
 
 - Total Customers: **${parties.filter(p => p.type === 'customer').length}**
 - Total Outstanding: **₹0**`;
@@ -109,11 +118,11 @@ Great news! **Nobody currently owes you money.** All customer balances are settl
         : '';
 
     return `### 💰 Outstanding Receivables (To Receive)
-You have **${receivables.length} party/parties** with pending balances totaling **${formatINR(totalReceivable)}**:
+You have **${receivables.length} parties** with pending balances totaling **${formatINR(totalReceivable)}**:
 
 ${list}${extra}
 
-💡 *Tip: You can send 1-click WhatsApp reminders from the **Parties** page, or ask me to draft a reminder message for any customer!*`;
+💡 *Tip: Review overdue invoices in Reports before sending a reminder.*`;
   }
 
   // 3. PAYABLES (Who do I owe? / Vendor Dues / To Pay)
@@ -124,7 +133,7 @@ ${list}${extra}
   ) {
     if (payables.length === 0) {
       return `### 💳 Outstanding Payables
-Great news! **You have no pending payments to suppliers or vendors.** All vendor balances are settled (₹0.00).
+No outstanding payable appears in the loaded party balances. Check individual bills in Reports.
 
 - Total Vendors: **${parties.filter(p => p.type === 'vendor').length}**
 - Total Payable: **₹0**`;
@@ -140,7 +149,7 @@ Great news! **You have no pending payments to suppliers or vendors.** All vendor
       sortedPayables.length > 8 ? `\n_...and ${sortedPayables.length - 8} more vendors._` : '';
 
     return `### 💳 Outstanding Payables (To Pay)
-You have **${payables.length} vendor/vendor(s)** you owe money to, totaling **${formatINR(totalPayable)}**:
+You have **${payables.length} parties** you owe money to, totaling **${formatINR(totalPayable)}**:
 
 ${list}${extra}
 
@@ -148,7 +157,9 @@ ${list}${extra}
   }
 
   // 4. SPECIFIC PARTY BALANCE INQUIRY
-  for (const party of parties) {
+  const named = parties.filter(p => p.name && text.includes(p.name.toLowerCase()));
+  if (named.length > 1 && /balance|due|kitna|owes|status|hisab|remind/.test(text)) return 'Multiple names match. Check the correct entry in Parties.';
+  for (const party of named) {
     if (party.name && party.name.length > 2) {
       const partyNameLower = party.name.toLowerCase();
       // Match exact or significant substring
@@ -178,17 +189,11 @@ ${bal < 0 ? `👉 Ask *"Draft a reminder for ${party.name}"* to generate a Whats
   // 5. PAYMENT REMINDER GENERATION
   if (/(reminder|remind|draft reminder|whatsapp reminder|taqaza|payment message)/i.test(text)) {
     // Check if a specific party was mentioned
-    const matchedParty = parties.find(
-      p => p.name && text.includes(p.name.toLowerCase())
-    );
-
-    const targetParty = matchedParty || receivables[0];
-
-    if (!targetParty) {
-      return `### 📱 WhatsApp Payment Reminder
-You currently have no parties with pending dues. If you have a specific customer in mind, let me know their name!`;
+    const matches = parties.filter(p => p.name && normalized.endsWith(' ' + p.name.toLowerCase()));
+    if (matches.length !== 1 || matches[0].currentBalance >= 0) {
+      return 'Specify one customer with an outstanding receivable. Check the name and balance in Parties before sending a reminder.';
     }
-
+    const targetParty = matches[0];
     const amount = Math.abs(targetParty.currentBalance) || 0;
     const bizName = context?.businessName || 'our store';
 
@@ -211,6 +216,7 @@ Here is a professional and polite reminder message for **${targetParty.name}**:
 
   // 6. LOW STOCK & INVENTORY STATUS
   if (/(low.*stock|stock.*low|out of stock|stock alert|inventory|stock status|stock check|maal kitna|khatam|items.*low)/i.test(text)) {
+    if (!context?.inventory) return 'Inventory is unavailable. Check your permissions and wait for the catalogue to load.';
     if (inventory.length === 0) {
       return `### 📦 Inventory Status
 No items found in your inventory catalogue yet. You can add items or import an Excel sheet in the **Inventory** tab!`;
@@ -245,47 +251,8 @@ ${list}
 💡 *Tip: Go to **Purchases &rarr; New Purchase Order** to restock these items before they run out.*`;
   }
 
-  // 7. SALES & TRANSACTIONS SUMMARY
-  if (/(total sales|sales summary|recent sales|sales today|sales report|today's sales|how much sales|biki|revenue)/i.test(text)) {
-    const saleTransactions = transactions.filter(
-      t => t.type?.toLowerCase().includes('sale') || t.type?.toLowerCase().includes('invoice')
-    );
-
-    const totalSaleAmount = saleTransactions.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-    const recentList = saleTransactions
-      .slice(0, 5)
-      .map(t => `- **${t.date}**: ${formatINR(t.amount)} to **${t.party}** _(${t.status})_`)
-      .join('\n');
-
-    return `### 📊 Sales Overview
-- **Recorded Sales**: **${saleTransactions.length}** transactions
-- **Total Sales Value**: **${formatINR(totalSaleAmount)}**
-${recentList ? `\n**Recent Invoices:**\n${recentList}` : ''}
-
-💡 *Tip: View complete profit margins, category breakdowns, and GSTR summaries in the **Reports** tab.*`;
+  if (/\b(profit|income|expenses?|purchases?|cash flow|revenue|balances?|dues?|payments?|turnover|collections?)\b/.test(text)) {
+    return 'I cannot verify that figure here. Check the relevant period and entries in Reports.';
   }
-
-  // 8. GST & TAX GUIDE
-  if (/(gst rate|gst slab|what is gst|gstr-1|gstr 1|gstr-3b|hsn code|input tax credit|e-way bill|gst filing)/i.test(text)) {
-    return `### 🧾 Indian GST Guide for MSMEs
-
-**1. Standard GST Tax Slabs:**
-- **0% (Exempt)**: Unbranded food grains, milk, fresh vegetables, healthcare services.
-- **5%**: Packaged food items, apparel under ₹1000, transport services.
-- **12% & 18%**: Standard rate for most services, machinery, manufactured goods, electronics.
-- **28%**: Luxury items, automobiles, aerated drinks.
-
-**2. Mandatory Filing Deadlines:**
-- **GSTR-1 (Outward Sales)**: 11th of every month (or 13th for quarterly QRMP).
-- **GSTR-3B (Summary & Tax Payment)**: 20th of every month.
-
-**3. Composition Scheme:**
-- Available for turnovers up to **₹1.5 Crore** (paying flat 1% to 5% tax without ITC).
-
-💡 *UdyamMitra automatically calculates CGST, SGST, and IGST on your invoices and provides one-click GST tax summaries under **Clinic / Tools &rarr; Tax Assistant**.*`;
-  }
-
-  // Not handled locally; return null to delegate to AI model
   return null;
 }

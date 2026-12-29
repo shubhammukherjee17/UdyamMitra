@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { loginDestination } from '@/lib/loginDestination';
 import { Sidebar } from './Sidebar';
 import { TopNav } from './TopNav';
 import { BottomNav } from './BottomNav';
@@ -18,7 +19,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!loading) {
       if (!user) {
-        router.replace(pathname === '/support' ? '/login?next=support' : '/login');
+        const next = pathname.slice(1);
+        router.replace(loginDestination(next) === pathname && pathname !== '/dashboard'
+          ? '/login?next=' + encodeURIComponent(next) : '/login');
       } else if (needsSetup) {
         router.replace('/signup');
       }

@@ -4,6 +4,12 @@ import { useState } from 'react';
 import Link from 'next/link';
 
 const topics = [
+  { title: 'Recover a forgotten password', text: 'Use your account email to request a reset link. Check spam if it does not arrive. For Google sign-in, use your Google account recovery options.', href: '/forgot-password', link: 'Reset password' },
+  { title: 'Refunds and plan previews', text: 'The checkout demo collects no money and starts no subscription. Review what to do if you see an unfamiliar charge.', href: '/refund-policy', link: 'Read the refund policy' },
+  { title: 'Record a payment or collect dues', text: 'Open the unpaid sales invoice, record the amount received and confirm the remaining balance. Review receivables aging in Reports for overdue customers.', href: '/sales', link: 'Find an unpaid invoice' },
+  { title: 'Prepare GST records', text: 'Review tax details and missing fields before exporting a draft. Complete filing through the relevant portal.', href: '/gst-guide', link: 'Read the GST guide' },
+  { title: 'Workspace backup and recovery', text: 'Review workspace exports and recovery options in Settings. A personal account export covers your profile separately.', href: '/settings/workspace-data', link: 'Open workspace data' },
+  { title: 'Manage AI privacy', text: 'Review cloud access in Account & privacy. Financial Insights previews totals locally before you choose to send them.', href: '/account', link: 'Manage cloud AI' },
   { title: 'Add a bank or cash account', text: 'Open Banking, choose Add Account, and enter its starting balance. Account balances are recorded in UdyamMitra.', href: '/banking/new', link: 'Add an account' },
   { title: 'Create or download a sales invoice', text: 'Create a sales invoice in your workspace. Open a saved invoice to view, print, or download its PDF.', href: '/sales', link: 'Open Sales' },
   { title: 'Import items from a spreadsheet', text: 'Upload a CSV or Excel file. Review the item preview before importing rows into inventory.', href: '/inventory/import', link: 'Open item imports' },

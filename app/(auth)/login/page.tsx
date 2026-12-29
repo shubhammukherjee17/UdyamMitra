@@ -2,7 +2,8 @@
 
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { loginDestination } from '@/lib/loginDestination';
+import { setPersistence, browserLocalPersistence, browserSessionPersistence, createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '@/lib/firebase/config';
 import { Loader2, Check } from 'lucide-react';
 import Link from 'next/link';
@@ -21,7 +22,9 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const isTeamLogin = params.get('team') === '1';
-  const destination = !isTeamLogin && params.get('next') === 'support' ? '/support' : '/dashboard';
+  const destination = loginDestination(isTeamLogin ? null : params.get('next'));
+  const [remember, setRemember] = useState(false);
+  const persist = () => setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
   const { user, refreshProfile } = useAuth();
   const [createInviteAccount, setCreateInviteAccount] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState('');
@@ -68,6 +71,7 @@ function LoginForm() {
     setError('');
 
     try {
+      await persist();
       const result = isTeamLogin && createInviteAccount
         ? await createUserWithEmailAndPassword(auth, email, password)
         : await signInWithEmailAndPassword(auth, email, password);
@@ -85,6 +89,7 @@ function LoginForm() {
     setError('');
 
     try {
+      await persist();
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
       if (isTeamLogin) {
@@ -252,11 +257,11 @@ function LoginForm() {
               <div className="flex items-center h-5">
                 <div className="relative flex items-center justify-center w-5 h-5">
                   <input
-                    id="remember"
+                    id="remember" checked={remember} onChange={event => setRemember(event.target.checked)}
                     type="checkbox"
                     className="appearance-none w-5 h-5 bg-[#141414] border border-zinc-700 rounded checked:bg-emerald-500 checked:border-emerald-500 transition-colors cursor-pointer"
                   />
-                  <Check className="w-3 h-3 text-zinc-950 absolute pointer-events-none opacity-0 data-[checked=true]:opacity-100" />
+                  <Check className="w-3 h-3 text-zinc-950 absolute pointer-events-none opacity-0 data-[checked=true]:opacity-100" data-checked={remember} aria-hidden="true" />
                 </div>
               </div>
               <div className="ml-3">

@@ -44,14 +44,15 @@ export default function PrivacyPolicyPage() {
                <Server className="w-8 h-8 text-emerald-400 shrink-0" />
                <div>
                  <h2 className="text-2xl font-bold text-white mb-3">3. Data Retention and Deletion</h2>
-                 <p>Open <Link href="/account" className="text-emerald-300 underline">Account &amp; privacy</Link> to download your personal profile, disable cloud AI or request account deletion. You can cancel a pending request until review begins. During review we check shared business records and backups separately to protect other users. Your data is securely stored while your account is active. If you choose to delete your account, UdyamMitra will permanently remove all your associated data from our servers within 30 days.</p>
+                 <p>Open <Link href="/account" className="text-emerald-300 underline">Account &amp; privacy</Link> to download your personal profile, disable cloud AI or request account deletion. You can cancel a pending request until review begins. During review we check shared business records and backups separately to protect other users. Your data is securely stored while your account is active. If you choose to delete your account, UdyamMitra will review your request for permanent account removal within 30 days. A request does not erase a shared workspace.</p>
                </div>
             </div>
             
             <section className="space-y-3">
               <h2 className="text-2xl font-bold text-white">4. Cloud services and sharing</h2>
               <p>We use Firebase for sign-in and data storage and Vercel to host the service. When you publish a report, anyone with its link can read the shared snapshot until you revoke the link. Revocation cannot remove copies people have already saved.</p>
-              <p>The business assistant answers supported questions locally. For other questions, it sends your message to NVIDIA for processing. If you select the option to include workspace data, it can also send names, balances, inventory, recent transactions and up to four previous messages for that question.</p>
+              <p>The business assistant answers supported questions locally. For other questions, it sends your message to NVIDIA for processing. If you select the option to include workspace data, it can also send names, balances, inventory and up to four previous messages for that question.</p>
+              <p>Financial Insights calculates totals locally. Choosing cloud analysis sends NVIDIA only the month, net sales, net purchases and the two document counts. The chat sharing choice applies only to that question.</p>
               <p>Other AI tools may send the text, financial summaries, images or extracted document content needed for the requested task to NVIDIA. Remove unnecessary personal details before submitting material. Only share information you have permission to use.</p>
             </section>
 

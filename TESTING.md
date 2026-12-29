@@ -156,6 +156,12 @@ The [invitation rules suite](tests/firestore-rules/invitations.test.mjs) exercis
 
 Publish the updated app and [Firestore rules](firestore.rules) as a coordinated release. Pending invitations created before checkpoint 05 lack the server-checked expiry timestamp and need to be reissued. Existing team memberships keep their assigned access.
 
+### Financial answers and consent
+
+Run `npm test` for the four-record regression, credit notes, missing data, IST day boundaries, recorded GST and a 100,000-document calculation. The volume test uses memory and does not measure concurrent users or Firestore traffic. The assistant uses the loaded authorized ledger. Reload to include changes from other sessions. Sales include tax and exclude separate receipts. Profit and loss uses a different revenue basis.
+
+Run `npm run test:browser` to check a new mobile business, local sales answers, tax question isolation and the consent step on a populated workspace. The local browser tests intercept provider requests. Run `node scripts/smoke-production.mjs` after promotion for signed-out checks at two widths. This command targets the live site, requires Playwright Chromium or PLAYWRIGHT_CHANNEL=chrome, and submits no business records.
+
 ### Cloud AI authorization checks
 
 `npm run test:ai` runs the five production route handlers against local Firebase Auth and Firestore in the demo project `demo-udyammitra-ai-test`. It replaces NVIDIA requests with stub responses and uses synthetic JSON, CSV, PDF, and image data. It checks anonymous and invalid credentials, disabled and revoked accounts, cross-workspace and role denials, authorized calls, oversized inputs, concurrent requests, and provider failures. [AI authorization suite](tests/ai-routes/authorization.test.mjs)

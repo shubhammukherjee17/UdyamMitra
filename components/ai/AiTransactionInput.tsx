@@ -63,6 +63,7 @@ export function AiTransactionInput() {
           </button>
         </div>
       </form>
+      <p className="text-xs text-zinc-400">Submitting sends this text to NVIDIA for a suggestion. Omit private details.</p>
       {suggestion && <div role="status" className="rounded-lg border border-zinc-800 p-3 text-sm text-zinc-200">
         <p>{suggestion.type === 'income' ? 'Suggested income' : 'Suggested expense'} · ₹{suggestion.amount.toFixed(2)}{suggestion.category && ` · ${suggestion.category}`}</p>
         <p className="mt-1 text-zinc-400">Confirm the party and details in the transaction form before recording it.</p>

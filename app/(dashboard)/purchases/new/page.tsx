@@ -244,7 +244,7 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-24">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <button
           onClick={() => router.back()}
           className="p-2 text-slate-400 hover:text-white hover:bg-white/5 rounded-full transition"
@@ -280,6 +280,7 @@ function PurchaseBillForm({ fromPoId, editId }: { fromPoId: string | null; editI
         </div>
       </div>
 
+      {!orderId && <p className="text-sm text-zinc-400">Choosing a receipt starts scanning and may send the file or its text to NVIDIA. Remove private details first.</p>}
       {order && <p className="text-sm text-zinc-400">Purchase order {order.number}.{!editId && ' This bill includes the order’s full quantities.'}</p>}
       {saveError && <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-300">{saveError}</p>}
       <form id="purchase-form" onSubmit={handleSubmit(onSubmit, () => setSaveError('Complete the required purchase fields.'))} className="space-y-6">

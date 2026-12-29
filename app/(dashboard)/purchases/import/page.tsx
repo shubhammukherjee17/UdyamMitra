@@ -89,7 +89,7 @@ export default function AIImportPurchasesPage() {
         <Link aria-label="Back to purchases" href="/purchases" className="rounded-full p-2 text-slate-400 hover:bg-white/5 hover:text-white"><ArrowLeft className="h-5 w-5" /></Link>
         <div>
           <h1 className="flex items-center gap-3 font-heading text-3xl font-semibold text-white"><Zap className="h-6 w-6 text-brand-primary" /> AI Receipt Scanner</h1>
-          <p className="mt-1 text-sm text-zinc-400">Scan a purchase receipt and review the extracted details before saving a draft.</p>
+          <p className="mt-1 text-sm text-zinc-400">Choosing a receipt starts scanning and may send the file or its text to NVIDIA. Remove private details first and review results before saving.</p>
         </div>
       </header>
       <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0A0A0A] p-5 sm:p-8">
