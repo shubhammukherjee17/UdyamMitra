@@ -1,5 +1,13 @@
 # UdyamMitra Testing Guide
 
+### Razorpay Subscriptions sandbox
+
+- The site accepts only Razorpay Test Mode keys. Set server variables `RAZORPAY_TEST_KEY_ID` (prefix `rzp_test_`) and `RAZORPAY_TEST_KEY_SECRET` in Vercel and redeploy. Enable Subscriptions and UPI AutoPay for that merchant. No real money, payment credentials, provider keys or webhook secrets belong in the browser, Git or chat.
+- Set a dedicated `RAZORPAY_TEST_WEBHOOK_SECRET` and configure matching test subscription events in Razorpay for `https://udyammitra.vercel.app/api/billing/webhook`. Include authenticated, activated, charged, pending, halted, paused, resumed, cancelled and completed events. The server checks the signature against raw bytes and fetches current state. Without webhooks, use **Refresh status**.
+- Choose a monthly or yearly example at /#pricing and sign in as workspace owner. After consent, prepare the test checkout, open Razorpay and use test details only. Verify UPI AutoPay is available, approve the simulated mandate, return to refresh and compare the charge count with the test Dashboard. Simulate a subsequent billing cycle in Razorpay and confirm cancellation stops further test charges.
+- Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
+- The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
+
 ### Purchase planning
 
 - Open **Inventory → Stock monitor → Plan purchases**. Sales, inventory and purchase view access are required. Purchase editors can select up to 100 lines to review in the shared order form. Saving creates a sent order without emailing the vendor or changing on-hand stock. Confirm vendor terms and open orders before committing.
@@ -508,7 +516,7 @@ Scan limits are under 3 MB, up to 15 PDF pages and up to four pages requiring im
 1. Open the public Help Center, search for a topic, and use **Open workspace support**. Sign in and confirm that the app returns to Support.
 2. In a test workspace, choose a category and submit a synthetic issue. Verify the saved reference and check that the same reference and description appear in **Your recent tickets** after reload. Simulate a failed write and verify that the form retains the description and allows retry.
 3. Run the Firestore rules suite to verify that another user, workspace owner, non-member, or revoked member cannot access the requester’s private tickets. Requesters can read their 25 most recent tickets. Support operators with Firebase IAM access can review tickets at `businesses/{businessId}/supportRequesters/{requesterUid}/supportTickets/{ticketId}`.
-4. Open the landing product and demo anchors, legal links, and pricing demo. Check that the checkout uses sample data and provides no payment destination. In Banking, use the verification and financing demos and confirm that invoice UPI opens an eligible sales invoice with the workspace’s configured QR.
+4. Open the landing product and demo anchors, legal links, and pricing links. Check the test mode warning and verify that no live checkout is available. In Banking, use the verification and financing demos and confirm that invoice UPI opens an eligible sales invoice with the workspace’s configured QR.
 
 Publish the updated [Firestore rules](firestore.rules) to the same project used by the app before releasing the support form. The Firebase CLI requires deployment access to that project. For a console rollout, verify the project and publish the rules in **Firestore Database → Rules**.
 

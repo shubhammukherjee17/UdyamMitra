@@ -34,6 +34,7 @@ export default defineConfig({
       NEXT_PUBLIC_RECEIPT_UPLOADS_ENABLED: 'true',
       RECEIPT_BACKEND: 'firestore',
       METADATA_SERVER_DETECTION: 'none',
+      RAZORPAY_TEST_KEY_ID: 'rzp_test_browser', RAZORPAY_TEST_KEY_SECRET: 'local-fixture-only', RAZORPAY_TEST_WEBHOOK_SECRET: '',
       FIREBASE_ADMIN_SERVICE_ACCOUNT: '', NVIDIA_API_KEY: '',
       NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: `${projectId}.appspot.com`,
       NEXT_PUBLIC_FIREBASE_DATABASE_URL: '',

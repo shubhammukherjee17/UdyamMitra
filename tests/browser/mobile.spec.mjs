@@ -152,6 +152,49 @@ test('signup, help, checkout and sign-in destinations reflect the available prod
   await expect(page.getByText(/collects no payment/)).toBeVisible();
 });
 
+test('test subscription retains plan through signup, requires consent and supports cancellation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  let sub = null;
+  await page.route('**/api/billing', async route => {
+    const body = route.request().postDataJSON();
+    if (body.action === 'create') {
+      expect(body.consent).toBe(true);
+      expect(body.plan).toBe('professional-monthly');
+      sub = { id: 'sub_Test', plan: body.plan, url: 'https://rzp.io/i/mock', status: 'created', paid: 0 };
+    }
+    if (body.action === 'cancel') sub = { ...sub, status: 'cancelled' };
+    await route.fulfill({ json: { subscription: sub } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Monthly', exact: true }).tap();
+  await page.getByRole('link', { name: 'Test Professional checkout' }).tap();
+  await expect(page.getByText(/299 monthly/)).toBeVisible();
+  await fits(page);
+  await page.getByRole('link', { name: 'Create an account' }).tap();
+  await page.locator('#biz-name').fill('Test Shop');
+  await page.locator('#biz-industry').selectOption('retail');
+  await page.getByRole('button', { name: 'Continue to Contact Info' }).tap();
+  await page.locator('#admin-name').fill('Test Owner');
+  await page.locator('#admin-phone').fill('9876543200');
+  await page.getByRole('button', { name: 'Secure Account' }).tap();
+  await page.locator('#admin-email').fill('billing-mobile@example.test');
+  await page.locator('#admin-password').fill('Mobile-test-2026!');
+  await page.getByRole('button', { name: 'Create Account' }).tap();
+  const prepare = page.getByRole('button', { name: 'Prepare Razorpay test checkout' });
+  await expect(prepare).toBeVisible();
+  await expect(prepare).toBeDisabled();
+  await page.getByRole('checkbox').check();
+  await prepare.tap();
+  await expect(page.getByRole('link', { name: /Open Razorpay/ })).toHaveAttribute('href', 'https://rzp.io/i/mock');
+  sub = { ...sub, status: 'active', paid: 1 };
+  await page.getByRole('button', { name: 'Refresh status' }).tap();
+  await expect(page.getByText('1 of 12 test charges recorded')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel test subscription' }).tap();
+  await page.getByRole('button', { name: 'Confirm cancellation' }).tap();
+  await expect(page.getByText(/monthly · cancelled/)).toBeVisible();
+  await fits(page);
+});
+
 test('private response policies and self-hosted homepage fonts', async ({ page }) => {
   const externalFonts = [];
   page.on('request', request => {

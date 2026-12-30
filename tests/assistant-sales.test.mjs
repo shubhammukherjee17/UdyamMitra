@@ -53,6 +53,8 @@ test('recorded GST reverses posted notes and excludes cancelled and draft docume
 
 test('return destinations are static allowlisted paths', () => {
   assert.equal(loginDestination('sales'), '/sales');
+  assert.equal(loginDestination('subscribe:starter-yearly'), '/subscribe?plan=starter-yearly');
+  assert.equal(loginDestination('subscribe:starter-yearly&next=evil'), '/dashboard');
   for (const path of ['//other.example', 'https://other.example', 'sales?next=x', 'sales/../login', null]) {
     assert.equal(loginDestination(path), '/dashboard');
   }

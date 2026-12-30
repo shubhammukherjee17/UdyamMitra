@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { loginDestination } from '@/lib/loginDestination';
 import { useRouter } from 'next/navigation';
 import {
   ShieldCheck,
@@ -52,7 +53,10 @@ export default function SignUpPage() {
   };
 
   useEffect(() => {
-    if (!sessionLoading && complete) router.replace('/dashboard');
+    if (!sessionLoading && complete) {
+      const next = new URLSearchParams(window.location.search).get('next');
+      router.replace(loginDestination(next?.startsWith('subscribe:') ? next : null));
+    }
   }, [complete, router, sessionLoading]);
 
   useEffect(() => {

@@ -1,12 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Play, ArrowRight, Activity, Check, CreditCard, ShieldCheck, FileText, Blocks, Zap, X as XIcon } from 'lucide-react';
+import { Play, ArrowRight, Activity, Check, CreditCard, ShieldCheck, FileText, Blocks, Zap } from 'lucide-react';
 import { LandingNavBar } from '@/components/layout/LandingNavBar';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import dynamic from 'next/dynamic';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
-import { AnimatePresence } from 'framer-motion';
+import { checkoutPath, plans } from '@/lib/billing/plans';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
 const LandingChart = dynamic(() => import('@/components/ui/LandingChart'), {
@@ -356,83 +356,16 @@ function FeatureCard({ feat }: { feat: Feature }) {
 
 function PricingSection() {
   const [isYearly, setIsYearly] = useState(true);
-  const [checkoutPlan, setCheckoutPlan] = useState<{ name: string; price: number } | null>(null);
-  const [previewFinished, setPreviewFinished] = useState(false);
-
-  const handleCheckout = (name: string, price: number) => {
-    setPreviewFinished(false);
-    setCheckoutPlan({ name, price });
-  };
+  const starter = isYearly ? 'starter-yearly' : 'starter-monthly';
+  const professional = isYearly ? 'professional-yearly' : 'professional-monthly';
 
   return (
     <section id="pricing" className="py-24 px-6 border-y border-white/[0.02] relative">
-      <AnimatePresence>
-        {checkoutPlan && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
-          >
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="checkout-demo-title"
-              onKeyDown={event => { if (event.key === 'Escape') setCheckoutPlan(null); }}
-              initial={{ y: 50, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 20, opacity: 0 }}
-              className="bg-[#111] border border-white/[0.05] rounded-2xl shadow-2xl w-full max-w-md overflow-hidden relative"
-            >
-              <div className="p-6 border-b border-white/[0.05] flex justify-between items-center bg-[#0A0A0A]">
-                <div>
-                  <h3 id="checkout-demo-title" className="text-xl font-heading font-bold text-white">{checkoutPlan.name} checkout demo</h3>
-                  <p className="font-mono text-xs font-semibold text-zinc-500 mt-1 uppercase tracking-wider">{isYearly ? 'Yearly' : 'Monthly'} price preview</p>
-                </div>
-                <button
-                  onClick={() => setCheckoutPlan(null)}
-                  aria-label="Close checkout demo"
-                  autoFocus
-                  className="p-2 text-zinc-500 hover:text-white hover:bg-white/5 rounded-full transition-colors"
-                >
-                  <XIcon className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="p-8 flex flex-col items-center text-center">
-                <div className="bg-brand-primary/10 text-brand-primary p-3 rounded-xl border border-brand-primary/20 mb-6">
-                  <CreditCard className="w-8 h-8" />
-                </div>
-                <p className="mb-6 text-sm text-zinc-300">Simulated checkout. No money is collected and your subscription stays the same.</p>
-                <div className="flex items-center justify-center gap-2 mb-8 text-white">
-                  <span className="font-heading text-4xl font-bold tracking-tight">
-                    <AnimatedNumber value={checkoutPlan.price} format="currency" />
-                  </span>
-                  <span className="font-mono text-sm font-bold text-zinc-500 uppercase tracking-widest mt-2">.00</span>
-                </div>
-                <button
-                  onClick={() => setPreviewFinished(true)}
-                  disabled={previewFinished}
-                  className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-heading font-semibold text-base tracking-wide hover:bg-emerald-400 shadow-sm transition active:scale-[0.98] disabled:opacity-50"
-                >
-                  Run demo checkout
-                </button>
-                {previewFinished && <p role="status" className="mt-3 text-sm text-emerald-300">Checkout demo complete.</p>}
-                <button
-                  onClick={() => setCheckoutPlan(null)}
-                  className="w-full mt-3 py-3 rounded-xl border border-transparent text-zinc-400 font-medium text-sm hover:text-white transition"
-                >
-                  Cancel
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       <div className="max-w-5xl mx-auto flex flex-col items-center">
         <div className="text-center mb-16">
-          <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">Preview future plans.</h2>
-          <p className="text-zinc-400 text-lg max-w-2xl mx-auto mb-10">Preview example plans and prices. Paid subscriptions are not available through this page.</p>
+          <h2 className="font-heading text-3xl md:text-5xl font-semibold tracking-tight mb-4 text-white">Explore subscription plans.</h2>
+          <p className="text-zinc-400 text-lg max-w-2xl mx-auto mb-10">Test checkout only. Prices are examples. No real money will be charged.</p>
 
           <div className="inline-flex items-center bg-[#111] p-1.5 rounded-full border border-white/[0.05] shadow-inner relative z-0">
             <button
@@ -458,7 +391,7 @@ function PricingSection() {
             <h3 className="font-heading text-2.5xl font-bold mb-4 text-white">Starter</h3>
             <div className="flex items-center gap-2 mb-4 h-10">
               <span className="font-heading text-4xl leading-none font-bold text-white">
-                <AnimatedNumber value={isYearly ? 899 : 149} format="currency" />
+                <AnimatedNumber value={plans[starter].amount / 100} format="currency" />
               </span>
               <div className="flex flex-col justify-end pb-1">
                 <span className="font-mono text-zinc-500 text-sm leading-none">{isYearly ? '/year' : '/month'}</span>
@@ -490,9 +423,9 @@ function PricingSection() {
               </div>
             </div>
 
-            <button onClick={() => handleCheckout('Starter', isYearly ? 899 : 149)} className="w-full py-3.5 rounded-xl border border-white/10 text-white font-heading font-semibold hover:bg-white/5 transition text-center inline-block">
-              Preview Starter checkout
-            </button>
+            <Link href={checkoutPath(starter)} className="w-full py-3.5 rounded-xl border border-white/10 text-white font-heading font-semibold hover:bg-white/5 transition text-center inline-block">
+              Test Starter checkout
+            </Link>
           </div>
 
           <div className="bg-[#111] border border-emerald-500/40 shadow-xl rounded-[24px] p-8 flex flex-col relative transform md:-translate-y-4">
@@ -503,7 +436,7 @@ function PricingSection() {
             <h3 className="font-heading text-2.5xl font-bold mb-4 text-white">Professional</h3>
             <div className="flex items-center gap-2 mb-4 h-10">
               <span className="font-heading text-4xl leading-none font-bold text-white">
-                <AnimatedNumber value={isYearly ? 1099 : 299} format="currency" />
+                <AnimatedNumber value={plans[professional].amount / 100} format="currency" />
               </span>
               <div className="flex flex-col justify-end pb-1">
                 <span className="font-mono text-zinc-500 text-sm leading-none">{isYearly ? '/year' : '/month'}</span>
@@ -525,9 +458,9 @@ function PricingSection() {
               ))}
             </div>
 
-            <button onClick={() => handleCheckout('Professional', isYearly ? 1099 : 299)} className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-heading font-semibold hover:bg-emerald-400 shadow-sm transition text-center inline-block">
-              Preview Professional checkout
-            </button>
+            <Link href={checkoutPath(professional)} className="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 font-heading font-semibold hover:bg-emerald-400 shadow-sm transition text-center inline-block">
+              Test Professional checkout
+            </Link>
           </div>
 
           <div className="bg-[#111]/80 backdrop-blur-xl border border-white/[0.05] rounded-[24px] p-8 flex flex-col">

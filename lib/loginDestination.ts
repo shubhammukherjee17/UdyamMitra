@@ -5,5 +5,7 @@ const destinations = new Set([
 ]);
 
 export function loginDestination(next: string | null) {
+  const plan = next?.startsWith('subscribe:') ? next.slice(10) : null;
+  if (plan && /^(starter|professional)-(monthly|yearly)$/.test(plan)) return '/subscribe?plan=' + plan;
   return next && destinations.has(next) ? '/' + next : '/dashboard';
 }

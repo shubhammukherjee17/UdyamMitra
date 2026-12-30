@@ -21,7 +21,7 @@ export default function RefundPolicyPage() {
         <div className="max-w-3xl w-full relative z-10">
           <div className="mb-12">
             <h1 className="text-4xl md:text-5xl font-extrabold mb-6">Refund & Cancellation</h1>
-            <p className="text-lg text-slate-400">The website checkout is a simulation.</p>
+            <p className="text-lg text-slate-400">Razorpay subscription checkout is in test mode only.</p>
           </div>
           
           <div className="bg-[#111] border border-white/10 rounded-3xl p-8 md:p-12 space-y-8 text-slate-300 leading-relaxed shadow-sm">
@@ -30,7 +30,7 @@ export default function RefundPolicyPage() {
               <RefreshCw className="w-6 h-6 text-emerald-400 shrink-0 mt-1" />
               <div>
                 <h3 className="text-xl font-bold text-white mb-2">Plan previews</h3>
-                <p>Previewing a plan collects no payment, starts no subscription and creates no renewal. There is nothing to cancel or refund for a demo checkout.</p>
+                <p>Test mode collects no payment from your bank. Subscription creation, renewals and cancellation are simulations. Return to the selected plan to check or cancel a test subscription. No real refund is needed.</p>
               </div>
             </div>
 
