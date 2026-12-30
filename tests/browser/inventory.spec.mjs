@@ -59,6 +59,39 @@ test('large inventory filters and fractional godown transfers work on a small ph
     await page.getByLabel('Search monitored products').fill('ZX1199');
     await expect(page.getByRole('link', { name: 'Package 1199' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await biz.collection('transactions').doc('partial').set({
+      type: 'purchase_order', status: 'partially_billed', date: new Date().toISOString(), dueDate: '2020-01-01',
+      items: [{ itemId: 'stock1199', quantity: 8 }], orderReceivedUnits: [3000000],
+    });
+    await button('Plan purchases').tap();
+    await expect(page.getByText('Buy 33 PCS now')).toBeVisible();
+    await expect(page.getByText(/5 overdue/)).toBeVisible();
+    await page.getByLabel('Days between orders').fill('10');
+    await button('Update plan').tap();
+    await expect(page.getByText('Buy 25 PCS now')).toBeVisible();
+    await page.getByLabel('Search purchase plan').fill('ZX1199');
+    await page.getByRole('checkbox', { name: 'Package 1199' }).check();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await button('Review order (1/100)').tap();
+    await expect(field('items.0.quantity')).toHaveValue('25');
+    await button('Cancel').tap();
+    await button('Review order (1/100)').tap();
+    await field('partyId').selectOption('walk-in');
+    await field('vendorName').fill('Synthetic supplies');
+    await button('Save PO').tap();
+    await expect(page).toHaveURL(/\/purchases\/orders$/);
+    const orders = await biz.collection('transactions').where('status', '==', 'sent').get();
+    expect(orders.size).toBe(1);
+    expect(orders.docs[0].get('grandTotal')).toBe(200);
+    expect(orders.docs[0].get('items')[0].itemId).toBe('stock1199');
+    await page.goto('/inventory');
+    await button('Stock monitor').tap();
+    await button('Plan purchases').tap();
+    await expect(page.getByText(/0 to buy/)).toBeVisible();
+    await button('Back to outlook').tap();
+    await page.getByLabel('Stock outlook filter').selectOption('urgent');
+    await page.getByLabel('Search monitored products').fill('ZX1199');
+    await expect(page.getByText('1 of 1200 products')).toBeVisible();
     await page.route('**/api/inventory/monitor', route => route.fulfill({ status: 503 }), { times: 1 });
     await button('Refresh outlook').tap();
     await expect(page.getByText(/Stock outlook unavailable/)).toBeVisible();

@@ -91,6 +91,31 @@ test('stock activity requires both permissions and pages same-date invoices with
   assert.equal(second.next, undefined);
 });
 
+test('planning requires purchase access and returns only remaining ordered stock', async () => {
+  const shop = db.collection('businesses').doc();
+  await shop.set({ ownerId: owner() });
+  const member = shop.collection('members').doc(actors.stock.localId);
+  await member.set({ status: 'active', permissions: { sales: 'view', inventory: 'view' } });
+  const call = after => monitor(new Request('http://localhost/api/inventory/monitor', {
+    method: 'POST', headers: headers('stock'), body: JSON.stringify({ businessId: shop.id, orders: true, after }),
+  }));
+  assert.equal((await call()).status, 403);
+  await member.update({ 'permissions.purchases': 'view' });
+  const batch = db.batch();
+  for (let n = 0; n < 201; n++) batch.create(shop.collection('transactions').doc(), {
+    type: 'purchase_order', status: 'partially_billed', dueDate: '2000-01-01', partyName: 'Private',
+    items: [{ itemId: 'a', quantity: 2 }], orderReceivedUnits: [1500000],
+  });
+  await batch.commit();
+  const first = await (await call()).json();
+  assert.deepEqual(first.entries, [['a', { units: 100000000, overdue: 100000000, unknown: false }]]);
+  assert.doesNotMatch(JSON.stringify(first), /Private/);
+  const last = await (await call(first.next)).json();
+  assert.equal(last.entries[0][1].units, 500000);
+  await member.update({ status: 'inactive' });
+  assert.equal((await call(first.next)).status, 403);
+});
+
 after(async () => { await deleteApp(app); aliases.deregister(); });
 
 test('workspace preferences and the local date drive reminders visible only to authorized staff', async () => {

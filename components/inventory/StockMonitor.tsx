@@ -1,6 +1,8 @@
 'use client';
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { usePermission } from '@/hooks/useAuth';
 import Link from 'next/link';
 import { auth } from '@/lib/firebase/config';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
@@ -10,6 +12,10 @@ import { itemDisplayName } from '@/lib/inventory/catalog';
 import { catalogSearch } from '@/lib/inventory/search';
 import { pageWindow } from '@/lib/workspace/pagination';
 import { TablePagination } from '@/components/ui/TablePagination';
+
+const PurchasePlanner = dynamic(() => import('@/components/inventory/PurchasePlanner'), {
+  loading: () => <p role="status">Loading purchase planner…</p>,
+});
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 type Group = keyof typeof filters;
@@ -62,6 +68,8 @@ function Product({ row, today }: { row: Insight; today: string }) {
 }
 
 export default function StockMonitor({ businessId, godowns }: { businessId: string; godowns: Map<string, string> }) {
+  const canPlan = usePermission('purchases');
+  const [planning, setPlanning] = useState(false);
   const { items, isLoading, dataReady, fetchData } = useMasterDataStore();
   const [activity, setActivity] = useState<Activity>();
   const [revision, setRevision] = useState(0);
@@ -99,12 +107,17 @@ export default function StockMonitor({ businessId, godowns }: { businessId: stri
   return <section className="space-y-4 text-sm text-zinc-200">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold text-white">Stock outlook</h2>
+      {canPlan && <button type="button" aria-pressed={planning} onClick={() => setPlanning(!planning)}
+        className="min-h-11 rounded-xl bg-brand-primary px-4 font-semibold text-black">
+        {planning ? 'Back to outlook' : 'Plan purchases'}
+      </button>}
       <button type="button" disabled={isLoading || (!activity && !failed)} className="min-h-11 rounded-xl border border-white/15 px-4 disabled:opacity-50"
         onClick={() => { setCount(0); setFailed(false); setActivity(undefined); setRevision(n => n + 1); void fetchData(); }}>Refresh outlook</button>
     </div>
     {error ? <p role="alert">Stock outlook unavailable. Refresh to retry.</p>
       : !report || !activity || isLoading ? <p role="status">Checking sales and returns… {count} records read</p>
       : !report.rows.length ? <p>Add products to monitor stock. Services are excluded.</p>
+      : planning && canPlan ? <PurchasePlanner rows={report.rows} businessId={businessId} today={activity.today} />
       : <>
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {cards?.map(([key, value]) => <button type="button" key={key} aria-pressed={filter === key}

@@ -1,5 +1,12 @@
 # UdyamMitra Testing Guide
 
+### Purchase planning
+
+- Open **Inventory → Stock monitor → Plan purchases**. Sales, inventory and purchase view access are required. Purchase editors can select up to 100 lines to review in the shared order form. Saving creates a sent order without emailing the vendor or changing on-hand stock. Confirm vendor terms and open orders before committing.
+- The default horizon uses 7 lead days, 3 safety days and a 14-day buying cycle. Settings are temporary. Reorder at the higher of the minimum stock or lead plus safety demand, then add one cycle of demand to the target. Deduct available and outstanding quantities. Missing prices and tax are excluded from the estimate. Overdue quantities count as outstanding until resolved.
+- Order pages use the status index and stable document cursors. Sales, catalog and open orders are separate reads. Refresh after concurrent changes. The planner does not reserve stock or prevent simultaneous buyers from creating similar orders.
+- Run `npm run test:load:monitor` to check 100,000 partial orders in addition to the sales workload. The auth suite verifies purchase access revocation across pages. The mobile inventory test saves a reviewed PO in the emulator and checks that incoming stock prevents another suggestion.
+
 ### Stock monitor
 
 - Open **Inventory → Stock monitor** with both inventory and sales view access. The tab is read-only. **Refresh outlook** reloads the catalog and recent sales. Review counts before relying on estimates after changes from another device.
