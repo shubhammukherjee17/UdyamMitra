@@ -8,6 +8,13 @@
 - Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
 - The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
 
+### Demand forecast
+
+- Run `npm test` for daily aggregation, returns, weekday patterns, model selection, stock depletion, expiry exposure and purchase planning. Forecasts start tomorrow in IST. Missing days are zero and the final 14 completed days are used for model selection when enough data is available.
+- Run `npm run test:load:forecast` under Node 24 for a synthetic million sales records across 100,000 products. Check history aggregation, model fitting, report and planning times separately. These local timings exclude database reads, network transfers and rendering.
+- The emulator suites check same-day sales across API pages and the mobile inventory journey. In Inventory → Stock monitor → Demand forecast, verify barcode search, horizon changes, expiry and shortage filters, and Plan with forecast. Check that sparse histories and batches expiring in the buying period require review. The original purchase plan remains available.
+- To measure accuracy on a specific business, save forecasts before a horizon starts and compare with actual net units after it closes. The displayed daily error is a historical model selection metric. It does not measure future performance or capture lost sales during stockouts.
+
 ### Supplier comparison
 
 - Under **Inventory → Stock monitor → Plan purchases**, select up to 100 products with a positive suggested quantity. **Compare suppliers** requires inventory, sales, purchase and party view access. Only purchase editors can carry estimates into an order. Original catalog ordering remains available.

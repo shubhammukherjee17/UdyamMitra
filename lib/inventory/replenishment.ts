@@ -2,6 +2,7 @@ import type { Transaction } from '@/types';
 import type { Insight, MovementPage } from '@/lib/inventory/monitor';
 import { stockScale, stockUnits } from '@/lib/inventory/stock';
 import { orderQuantities } from '@/lib/purchases/orderProgress';
+import { depletion, expectedUnits, expiryDays, type Model } from '@/lib/inventory/forecast';
 import { invoiceLine } from '@/lib/sales/invoice';
 
 export type Supply = { units: number; overdue: number; unknown: boolean };
@@ -50,24 +51,36 @@ export type Recommendation = {
   cents: number | null; reason: string;
 };
 
-function recommend(row: Insight, supply: Supply | undefined, policy: Policy): Recommendation {
+export type ForecastPolicy = { models: Map<string, Model>; today: string };
+
+function recommend(row: Insight, supply: Supply | undefined, policy: Policy, forecast?: ForecastPolicy): Recommendation {
   const { item } = row;
   const pending = supply?.units ?? 0;
   const base = { row, incoming: pending / stockScale, overdue: (supply?.overdue ?? 0) / stockScale };
   const review = (reason: string) => ({ ...base, quantity: 0, days: null, cents: null, reason });
   if (row.issue || supply?.unknown) return review(row.issue || 'Check partial receipts');
+  const model = forecast?.models.get(item.id);
+  if (forecast) {
+    const shelf = expiryDays(item.batchExpiry, forecast.today);
+    if (Number.isNaN(shelf)) return review('Check expiry date');
+    if (shelf <= policy.lead + policy.safety + policy.cycle) return review('Review expiry and source a fresh batch');
+    if (!model) return review('Insufficient history for forecast');
+  }
   const floor = stockUnits(item.lowStockAlertLimit ?? 0);
   if (floor < 0) return review('Check minimum stock');
   const position = safe(stockUnits(row.onHand) + pending);
   const net = Math.max(0, stockUnits(row.sold) - stockUnits(row.credits));
   // Keep thresholds in millionths. Round only the final shortfall to the order unit.
-  const demand = (days: number) => Math.ceil(safe(net * days) / 30);
+  const demand = (days: number) => model ? expectedUnits(model, days) : Math.ceil(safe(net * days) / 30);
   const trigger = Math.max(floor, demand(policy.lead + policy.safety));
   const target = Math.max(safe(floor + demand(policy.cycle)), demand(policy.lead + policy.safety + policy.cycle));
   const shortfall = position <= trigger ? Math.max(0, target - position) : 0;
   const step = ['PCS', 'BOX', 'NOS', 'PIECE', 'UNIT'].includes(item.unit?.trim().toUpperCase()) ? stockScale : 1;
   const quantity = safe(Math.ceil(shortfall / step) * step) / stockScale;
-  const days = quantity ? 0 : net ? Math.floor(safe((position - trigger) * 30) / net) : null;
+  const days = quantity ? 0 : model ? Math.min(
+    depletion(model, position - floor, 365) ?? 366,
+    (depletion(model, position, 365 + policy.lead + policy.safety) ?? 366 + policy.lead + policy.safety) - policy.lead - policy.safety,
+  ) : net ? Math.floor(safe((position - trigger) * 30) / net) : null;
   let cents = null;
   if (quantity && item.purchasePrice > 0) {
     try {
@@ -78,7 +91,7 @@ function recommend(row: Insight, supply: Supply | undefined, policy: Policy): Re
   return { ...base, quantity, days, cents, reason: '' };
 }
 
-export function purchasePlan(rows: Insight[], supply: Map<string, Supply>, policy: Policy) {
+export function purchasePlan(rows: Insight[], supply: Map<string, Supply>, policy: Policy, forecast?: ForecastPolicy) {
   const { lead, safety, cycle } = policy;
   if (![lead, safety, cycle].every(n => Number.isInteger(n) && n >= 0 && n <= 365) || cycle < 1)
     throw new Error('Invalid planning horizon');
@@ -86,7 +99,7 @@ export function purchasePlan(rows: Insight[], supply: Map<string, Supply>, polic
   const lines: Recommendation[] = [];
   for (const row of rows) {
     let line: Recommendation;
-    try { line = recommend(row, supply.get(row.item.id), policy); }
+    try { line = recommend(row, supply.get(row.item.id), policy, forecast); }
     catch { line = { row, incoming: 0, overdue: 0, quantity: 0, days: null, cents: null, reason: 'Check quantity range' }; }
     if (line.reason) review++;
     if (line.overdue) follow++;

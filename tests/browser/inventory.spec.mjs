@@ -45,6 +45,15 @@ test('large inventory filters and fractional godown transfers work on a small ph
       await batch.commit();
     }
 
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const day = offset => new Date(Date.parse(today) + offset * 86400000).toISOString().slice(0, 10);
+    const history = db.batch();
+    history.update(biz.collection('items').doc('stock1197'), { batchExpiry: day(4), batchNumber: 'Lot 3' });
+    for (let age = 1; age <= 70; age++) history.create(biz.collection('transactions').doc(), {
+      date: day(-age), type: 'sale_invoice', status: 'paid',
+      items: ['stock1197', 'stock1198'].map(itemId => ({ itemId, quantity: 0.5 })),
+    });
+    await history.commit();
     await biz.collection('parties').doc('supply').set({ type: 'vendor', name: 'West Supplies' });
     await biz.collection('transactions').doc('price').set({
       type: 'purchase_invoice', partyId: 'supply', status: 'paid', date: new Date().toISOString(),
@@ -58,6 +67,20 @@ test('large inventory filters and fractional godown transfers work on a small ph
       items: [{ itemId: 'stock1199', quantity: 60 }] });
     await button('Stock monitor').tap();
     await expect(page.getByText('1200 of 1200 products')).toBeVisible();
+    await button('Demand forecast').tap();
+    await page.getByLabel('Search demand forecast').fill('ZX1198');
+    await expect(page.getByText('Expected demand 15 PCS', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Short by 5 PCS/)).toBeVisible();
+    await page.getByLabel('Forecast horizon').selectOption('7');
+    await expect(page.getByText('Expected demand 3.5 PCS')).toBeVisible();
+    await page.getByRole('button', { name: /Check expiry/ }).tap();
+    await expect(page.getByText(/8 PCS at risk/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await button('Plan with forecast').tap();
+    await page.getByLabel('Safety days').fill('15');
+    await button('Update plan').tap();
+    await expect(page.getByText('Buy 8 PCS now')).toBeVisible();
+    await button('Back to outlook').tap();
     await page.getByLabel('Stock outlook filter').selectOption('urgent');
     await expect(page.getByText('1 of 1200 products')).toBeVisible();
     await expect(page.getByText(/5 days left · Est. stockout/)).toBeVisible();

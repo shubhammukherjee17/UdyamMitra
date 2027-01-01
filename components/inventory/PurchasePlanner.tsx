@@ -8,7 +8,8 @@ import { usePermission } from '@/hooks/useAuth';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { itemDisplayName } from '@/lib/inventory/catalog';
 import { catalogSearch } from '@/lib/inventory/search';
-import { defaults, mergeSupply, purchasePlan, type Supply, type SupplyPage } from '@/lib/inventory/replenishment';
+import { defaults, mergeSupply, purchasePlan, type Supply, type SupplyPage, type ForecastPolicy } from '@/lib/inventory/replenishment';
+import { expectedUnits } from '@/lib/inventory/forecast';
 import type { Insight } from '@/lib/inventory/monitor';
 import { addCalendarDays } from '@/lib/recurring/schedule';
 import { pageWindow } from '@/lib/workspace/pagination';
@@ -42,7 +43,7 @@ async function outstanding(businessId: string, today: string, signal: AbortSigna
   return supply;
 }
 
-export default function PurchasePlanner({ rows, businessId, today }: { rows: Insight[]; businessId: string; today: string }) {
+export default function PurchasePlanner({ rows, businessId, today, forecast }: { rows: Insight[]; businessId: string; today: string; forecast?: ForecastPolicy }) {
   const canCompare = usePermission('parties');
   const edit = usePermission('purchases', 'edit');
   const items = useMasterDataStore(s => s.items);
@@ -66,9 +67,9 @@ export default function PurchasePlanner({ rows, businessId, today }: { rows: Ins
 
   const plan = useMemo(() => {
     if (!supply) return supply;
-    try { return purchasePlan(rows, supply, policy); }
+    try { return purchasePlan(rows, supply, policy, forecast); }
     catch { return null; }
-  }, [rows, supply, policy]);
+  }, [rows, supply, policy, forecast]);
   const visible = useMemo(() => {
     const hits = query.trim() && new Set(catalogSearch(items)(query));
     return plan?.lines.filter(line => (!hits || hits.has(line.row.item)) &&
@@ -91,6 +92,7 @@ export default function PurchasePlanner({ rows, businessId, today }: { rows: Ins
 
   return <div className="space-y-4">
     <h3 className="text-lg font-semibold text-white">Purchase plan · {today}</h3>
+    {forecast && <p className="rounded-xl bg-emerald-400/10 p-3 text-emerald-200">Forecast mode · Limited history and batches expiring within the planning period need manual review.</p>}
     <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end" onChange={() => setDirty(true)}
       onSubmit={event => {
         event.preventDefault();
@@ -105,7 +107,7 @@ export default function PurchasePlanner({ rows, businessId, today }: { rows: Ins
     </form>
     <details className="text-zinc-400">
       <summary className="cursor-pointer text-zinc-200">How quantities and costs are estimated</summary>
-      <p>We use sales less returns over 30 days. Reorder when on hand plus outstanding orders reaches the higher of your minimum stock or demand during lead and safety days. We aim for that level plus one buying cycle. Without net demand we only refill to the minimum.</p>
+      <p>{forecast ? 'We project net sales using the method shown in Demand forecast.' : 'We use sales less returns over 30 days.'} Reorder when on hand plus outstanding orders reaches the higher of your minimum stock or demand during lead and safety days. We aim for that level plus one buying cycle. {!forecast && 'Without net demand we only refill to the minimum.'}</p>
       <p>We count unreceived quantities on sent and partially billed orders across all locations, even if late. Confirm arrival dates before relying on them. Whole pieces and boxes round up. Estimates include catalog tax at current purchase prices and exclude freight and discounts.</p>
       <p>Settings apply to this session. Refresh outlook after external changes. Review new products, batches and seasonal demand manually.</p>
     </details>
@@ -149,7 +151,8 @@ export default function PurchasePlanner({ rows, businessId, today }: { rows: Ins
           <div>{reason || (quantity ? <>
             <p className="font-semibold text-white">Buy {quantity} {item.unit} now</p>
             <p>{cents === null ? 'Confirm price and tax' : currency.format(cents / 100)}</p>
-            {row.days !== null && row.days < policy.lead && <p className="text-amber-300">Check supply before delivery</p>}
+            {(forecast ? forecast.models.has(item.id) && row.onHand * 1000000 < expectedUnits(forecast.models.get(item.id)!, policy.lead)
+              : row.days !== null && row.days < policy.lead) && <p className="text-amber-300">Check supply before delivery</p>}
           </> : days === null ? 'No current need' : days > 365 ? 'Reorder beyond one year' : 'Order by ' + addCalendarDays(today, days))}</div>
         </li>;
       })}</ul>

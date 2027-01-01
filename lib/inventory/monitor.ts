@@ -4,7 +4,7 @@ import { stockIssue } from '@/lib/inventory/search';
 import { addCalendarDays } from '@/lib/recurring/schedule';
 import { isPostedTransaction } from '@/lib/parties/ledger';
 
-export type Movement = { sold: number; credits: number; days: number; last: string };
+export type Movement = { sold: number; credits: number; days: number; last: string; daily?: Record<number, number> };
 export type MovementPage = {
   today: string;
   entries: [string, Movement][];
@@ -20,7 +20,14 @@ function sum(a: number, b: number) {
 
 export function accumulate(target: Map<string, Movement>, id: string, delta: Movement) {
   const row = target.get(id);
-  if (!row) { target.set(id, { ...delta }); return; }
+  if (!row) {
+    target.set(id, delta.daily ? { ...delta, daily: { ...delta.daily } } : { ...delta });
+    return;
+  }
+  if (delta.daily) {
+    const daily = row.daily ??= {};
+    for (const key in delta.daily) daily[key] = sum(daily[key] ?? 0, delta.daily[key]);
+  }
   row.sold = sum(row.sold, delta.sold);
   row.credits = sum(row.credits, delta.credits);
   row.days |= delta.days;
@@ -28,7 +35,7 @@ export function accumulate(target: Map<string, Movement>, id: string, delta: Mov
 }
 
 // Each bit represents one selling day, so repeated lines, documents and page
-// boundaries cannot inflate frequency. Older sales only establish recency.
+// boundaries cannot inflate frequency. Forecasting uses ten full weeks before today.
 export function movementPage(records: Iterable<Transaction>, today: string) {
   const end = Date.parse(today);
   const result = new Map<string, Movement>();
@@ -37,7 +44,7 @@ export function movementPage(records: Iterable<Transaction>, today: string) {
     const day = record.date.slice(0, 10);
     const age = (end - Date.parse(day)) / 86400000;
     const sale = record.type === 'sale_invoice';
-    if (age < 0 || age >= 180 || (!sale && age >= 30)) continue;
+    if (age < 0 || age >= 180 || (!sale && age > 70)) continue;
     if (!Number.isInteger(age) || new Date(day).toISOString().slice(0, 10) !== day) throw new Error('Invalid invoice date');
     for (const line of record.items) {
       if (!line.itemId) continue; // Free-text lines have no catalog association.
@@ -45,10 +52,14 @@ export function movementPage(records: Iterable<Transaction>, today: string) {
       if (units <= 0) throw new Error('Invalid invoice quantity');
       accumulate(result, line.itemId, {
         sold: sale && age < 30 ? units : 0,
-        credits: sale ? 0 : units,
+        credits: !sale && age < 30 ? units : 0,
         days: sale && age < 30 ? 1 << age : 0,
         last: sale ? day : '',
       });
+      if (age >= 1 && age <= 70) {
+        const daily = result.get(line.itemId)!.daily ??= {};
+        daily[age] = sum(daily[age] ?? 0, sale ? units : -units);
+      }
     }
   }
   return result;
@@ -71,7 +82,7 @@ export function matches(row: Insight, group: Group) {
   return group === 'all' || row.group === group;
 }
 
-function valueAtCost(units: number, price: number) {
+export function valueAtCost(units: number, price: number) {
   const paise = Math.round(price * 100);
   if (!Number.isSafeInteger(paise) || paise <= 0) return null;
   const value = Number((BigInt(units) * BigInt(paise) + BigInt(500000)) / BigInt(stockScale));

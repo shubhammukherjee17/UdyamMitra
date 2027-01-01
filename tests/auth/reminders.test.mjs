@@ -73,21 +73,27 @@ test('stock activity requires both permissions and pages same-date invoices with
   assert.equal((await call()).status, 401);
   for (const role of ['sales', 'stock', 'outsider']) assert.equal((await call(role)).status, 403);
   const shop = db.collection('businesses').doc();
-  const batch = db.batch();
+  let batch = db.batch();
   batch.set(shop, { ownerId: owner() });
-  for (let i = 0; i < 203; i++) batch.create(shop.collection('transactions').doc(), {
-    type: 'sale_invoice', status: 'paid', date: returnCalendarDay(), partyName: 'Confidential',
-    items: [{ itemId: 'product', quantity: 1, rate: 999 }],
-  });
+  const yesterday = new Date(Date.parse(returnCalendarDay()) - 86400000).toISOString();
+  for (let i = 0; i < 1003; i++) {
+    if (i && i % 400 === 0) { await batch.commit(); batch = db.batch(); }
+    batch.create(shop.collection('transactions').doc(), {
+      type: 'sale_invoice', status: 'paid', date: yesterday, partyName: 'Confidential',
+      items: [{ itemId: 'product', quantity: 1, rate: 999 }],
+    });
+  }
   await batch.commit();
   const response = await call('owner', shop.id);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('cache-control'), /no-store/);
   const first = await response.json();
   assert.doesNotMatch(JSON.stringify(first), /Confidential|rate/);
-  assert.equal(first.entries[0][1].sold, 200000000);
+  assert.equal(first.entries[0][1].sold, 1000000000);
+  assert.deepEqual(first.entries[0][1].daily, { 1: 1000000000 });
   const second = await (await call('owner', shop.id, first.next)).json();
   assert.equal(second.entries[0][1].sold, 3000000);
+  assert.deepEqual(second.entries[0][1].daily, { 1: 3000000 });
   assert.equal(second.next, undefined);
 });
 

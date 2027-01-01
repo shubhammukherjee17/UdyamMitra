@@ -13,6 +13,10 @@ import { catalogSearch } from '@/lib/inventory/search';
 import { pageWindow } from '@/lib/workspace/pagination';
 import { TablePagination } from '@/components/ui/TablePagination';
 
+const DemandForecast = dynamic(() => import('@/components/inventory/DemandForecast'), {
+  loading: () => <p role="status">Preparing demand forecast…</p>,
+});
+
 const PurchasePlanner = dynamic(() => import('@/components/inventory/PurchasePlanner'), {
   loading: () => <p role="status">Loading purchase planner…</p>,
 });
@@ -69,7 +73,8 @@ function Product({ row, today }: { row: Insight; today: string }) {
 
 export default function StockMonitor({ businessId, godowns }: { businessId: string; godowns: Map<string, string> }) {
   const canPlan = usePermission('purchases');
-  const [planning, setPlanning] = useState(false);
+  const [view, setView] = useState<'outlook' | 'plan' | 'forecast'>('outlook');
+  const planning = view === 'plan';
   const { items, isLoading, dataReady, fetchData } = useMasterDataStore();
   const [activity, setActivity] = useState<Activity>();
   const [revision, setRevision] = useState(0);
@@ -107,7 +112,12 @@ export default function StockMonitor({ businessId, godowns }: { businessId: stri
   return <section className="space-y-4 text-sm text-zinc-200">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold text-white">Stock outlook</h2>
-      {canPlan && <button type="button" aria-pressed={planning} onClick={() => setPlanning(!planning)}
+      {view !== 'plan' && <button type="button" aria-pressed={view === 'forecast'}
+        onClick={() => setView(view === 'forecast' ? 'outlook' : 'forecast')}
+        className="min-h-11 rounded-xl border border-emerald-400/40 px-4 font-semibold text-emerald-300">
+        {view === 'forecast' ? 'Back to outlook' : 'Demand forecast'}
+      </button>}
+      {canPlan && view !== 'forecast' && <button type="button" aria-pressed={planning} onClick={() => setView(planning ? 'outlook' : 'plan')}
         className="min-h-11 rounded-xl bg-brand-primary px-4 font-semibold text-black">
         {planning ? 'Back to outlook' : 'Plan purchases'}
       </button>}
@@ -117,6 +127,8 @@ export default function StockMonitor({ businessId, godowns }: { businessId: stri
     {error ? <p role="alert">Stock outlook unavailable. Refresh to retry.</p>
       : !report || !activity || isLoading ? <p role="status">Checking sales and returns… {count} records read</p>
       : !report.rows.length ? <p>Add products to monitor stock. Services are excluded.</p>
+      : view === 'forecast' ? <DemandForecast rows={report.rows} movements={activity.movements} today={activity.today}
+          businessId={businessId} canPlan={canPlan} />
       : planning && canPlan ? <PurchasePlanner rows={report.rows} businessId={businessId} today={activity.today} />
       : <>
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">

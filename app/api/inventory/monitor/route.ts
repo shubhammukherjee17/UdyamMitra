@@ -7,7 +7,7 @@ import { returnCalendarDay } from '@/lib/transactions/returns';
 import { addCalendarDays } from '@/lib/recurring/schedule';
 import { evidence, type Evidence } from '@/lib/inventory/suppliers';
 import { openSupply } from '@/lib/inventory/replenishment';
-import { movementPage } from '@/lib/inventory/monitor';
+import { movementPage, accumulate, type Movement } from '@/lib/inventory/monitor';
 import type { Transaction } from '@/types';
 
 const schema = z.strictObject({
@@ -58,10 +58,12 @@ export async function POST(request: Request) {
     if (snapshot && Math.abs(Date.now() - snapshot / 1000) > 3500000) throw new SaleError(400, 'Refresh stock monitoring.');
     const headers = { 'Cache-Control': 'private, no-store' };
     const ids = new Set(products);
+    const activity = new Map<string, Movement>();
+    let observations = 0;
     const combined: Evidence = { prices: [], timing: [], skipped: 0 };
     const deadline = Date.now() + 6000;
     let count = 0;
-    // Amortize HTTP and authorization costs for sparse supplier matches.
+    // Amortize HTTP and authorization costs for sparse supplier and sales activity.
     // Release each raw batch before reading more at the original snapshot.
     do {
       const query = !cursor ? base : orders ? base.startAfter(cursor.id) : base.startAfter(cursor.date, cursor.id);
@@ -73,16 +75,21 @@ export async function POST(request: Request) {
       cursor = tail ? { date: orders ? '' : tail.get('date'), id: tail.id, snapshot } : undefined;
       count += result.size;
       const records = result.docs.map(doc => ({ ...doc.data(), id: doc.id }) as Transaction);
-      if (!products) {
-        const entries = orders ? openSupply(records, today) : movementPage(records, today);
-        return Response.json({ today, entries: [...entries], count, next: cursor }, { headers });
+      if (orders) return Response.json({ today, entries: [...openSupply(records, today)], count, next: cursor }, { headers });
+      if (products) {
+        const page = evidence(records, ids, today);
+        combined.prices.push(...page.prices);
+        combined.timing.push(...page.timing);
+        combined.skipped += page.skipped;
+      } else {
+        for (const [id, movement] of movementPage(records, today)) {
+          accumulate(activity, id, movement);
+          observations += 1 + (movement.daily ? Object.keys(movement.daily).length : 0);
+        }
       }
-      const page = evidence(records, ids, today);
-      combined.prices.push(...page.prices);
-      combined.timing.push(...page.timing);
-      combined.skipped += page.skipped;
-    } while (cursor && count < 1000 && combined.prices.length < 3000 && Date.now() < deadline && !request.signal.aborted);
-    return Response.json({ today, ...combined, count, next: cursor }, { headers });
+    } while (cursor && count < 1000 && combined.prices.length < 3000 && observations < 3000 && Date.now() < deadline && !request.signal.aborted);
+    const report = products ? combined : { entries: [...activity] };
+    return Response.json({ today, ...report, count, next: cursor }, { headers });
   } catch (error) {
     return saleErrorResponse(error, 'Stock monitoring failed:', 'Could not load stock activity. Try again.');
   }
