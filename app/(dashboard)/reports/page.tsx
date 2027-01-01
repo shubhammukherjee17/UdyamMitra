@@ -243,6 +243,7 @@ export default function ReportsPage() {
           <Link href="/reports/saved" className="flex items-center gap-2 rounded-xl bg-white/5 px-4 py-2 text-white"><Bookmark className="h-4 w-4" /> Saved</Link>
           <Link href="/reports/gst" className="rounded-xl bg-white/5 px-4 py-2 text-white">GST workspace</Link>
           {isOwner && <Link href="/settings/workspace-data" className="rounded-xl bg-white/5 px-4 py-2 text-white">Scheduled exports</Link>}
+          {isOwner && <Link href="/reports/performance" className="rounded-xl bg-emerald-400/10 px-4 py-2 text-emerald-300">Profitability</Link>}
           {isOwner && <Link href="/reports/history" className="rounded-xl bg-white/5 px-4 py-2 text-emerald-400">Financial history</Link>}
           <button onClick={saveReport} disabled={isLoading || saving} className="flex items-center gap-2 rounded-xl bg-white/5 px-4 py-2 text-emerald-400 disabled:opacity-50"><Save className="h-4 w-4" /> Snapshot</button>
           <div className="relative">

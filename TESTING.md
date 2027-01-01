@@ -8,6 +8,13 @@
 - Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
 - The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
 
+### Profitability and performance
+
+- Open Dashboard → Profitability or Reports → Profitability as the owner. Select 7, 30 or 90 days. Windows include today in IST and compare against the immediately preceding equal number of calendar days. Refresh after posting. The dedicated route skips the workspace transaction download. Only the owner can query it.
+- Compare the figures with the unfiltered profit and loss report for matching dates. Posted sales less discounts and credit notes exclude tax. Product contribution deducts linked inventory losses. Customer contribution is before overhead. Review missing and zero costs before using provisional totals. Unallocated records may prevent a reliable per-product breakdown.
+- Run `npm test`, `npm run test:auth` and `npm run test:browser` for reconciliation, access, same-day page boundaries, filters and mobile layout. The smoke test also requests the private report and API signed out.
+- Run `npm run test:load:performance` on Node 24. The local benchmark aggregates one million synthetic invoices and 1,000 expenses, serializes pages, merges them and ranks 100,000 items and 100,000 customers. It excludes Firestore, network and rendering time. Server reads scale with the documents in the two periods. Browser memory scales with distinct products, customers and expense categories.
+
 ### Cash flow forecast
 
 - Sign in as the owner, select Cash flow forecast from the dashboard or open Reports → Cash flow forecast. Select a 7, 30 or 90 day horizon. The first day is today in the report calendar. Confirm the starting balance after today's postings. Scenario inputs stay in memory and do not edit accounts, post payments or create schedules.

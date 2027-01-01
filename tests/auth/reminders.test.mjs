@@ -9,6 +9,7 @@ process.env.FIREBASE_PROJECT_ID = 'demo-udyammitra-auth-test';
 const aliases = registerHooks({ resolve(name, context, next) {
   return next(name.startsWith('@/') ? new URL(`../../${name.slice(2)}.ts`, import.meta.url).href : name, context);
 } });
+const { POST: performanceReport } = await import('../../app/api/reports/performance/route.ts');
 const { POST: monitor } = await import('../../app/api/inventory/monitor/route.ts');
 const { returnCalendarDay } = await import('../../lib/transactions/returns.ts');
 const { GET, POST } = await import('../../app/api/reminders/route.ts');
@@ -64,6 +65,48 @@ before(async () => {
   batch.set(business.collection('items').doc('widget'), lowStock);
   batch.set(business.collection('items').doc('service'), { ...lowStock, type: 'service' });
   await batch.commit();
+});
+
+test('profitability pages combine same-day bills and expenses and recheck ownership', async () => {
+  const shop = db.collection('businesses').doc();
+  const call = (actor, after, days = 7, businessId = shop.id) => performanceReport(new Request('http://localhost/api/reports/performance', {
+    method: 'POST', headers: headers(actor), body: JSON.stringify({ businessId, days, after }),
+  }));
+  await shop.set({ ownerId: owner() });
+  assert.equal((await call()).status, 401);
+  assert.equal((await call('none', undefined, 7, business.id)).status, 403);
+  assert.equal((await call('owner', undefined, 100)).status, 400);
+  const date = returnCalendarDay();
+  for (let i = 0; i < 1001; i += 300) {
+    const batch = db.batch();
+    for (let n = i; n < Math.min(1001, i + 300); n++) batch.set(shop.collection('transactions').doc('b' + n), {
+      type: 'sale_invoice', status: 'paid', date, partyName: 'Guest', partyId: 'id', customerPhone: 'private-phone',
+      subTotal: 10, items: [{ itemId: 'x', name: 'Test', quantity: 2, purchasePrice: 3, netAmount: 10 }],
+    });
+    await batch.commit();
+  }
+  await shop.collection('expenses').doc('rent').set({ date, categoryName: 'Rent', amount: 22, notes: 'private-note' });
+  const priorDate = new Date(Date.parse(date) - 8 * 86400000).toISOString();
+  await shop.collection('expenses').doc('old-rent').set({ date: priorDate, categoryName: 'Rent', amount: 11 });
+  const response = await call('owner');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  let page = await response.json();
+  assert.ok(page.next);
+  assert.equal((await call('outsider', page.next)).status, 403);
+  let sales = 0, cost = 0, expenses = 0, priorExpenses = 0;
+  for (let n = 0; n < 14; n++) {
+    assert.doesNotMatch(JSON.stringify(page), /private-phone|private-note/);
+    assert.equal(typeof page.priorStart, 'string');
+    assert.equal(typeof page.prior.revenue, 'number');
+    priorExpenses += page.prior.operating;
+    sales += page.current.revenue;
+    cost += page.current.cost;
+    expenses += page.current.operating;
+    if (!page.next) break;
+    page = await (await call('owner', page.next)).json();
+  }
+  assert.deepEqual([sales, cost, expenses, priorExpenses], [1001000, 600600, 2200, 1100]);
 });
 
 test('stock activity requires both permissions and pages same-date invoices without party data', async () => {

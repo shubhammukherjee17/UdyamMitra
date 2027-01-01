@@ -15,6 +15,7 @@
     "test:ai": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-ai-test --only auth,firestore \"node --test tests/ai-routes/*.test.mjs\"",
     "test:auth": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-auth-test --only auth,firestore,storage \"node --test --test-concurrency=1 tests/auth/*.test.mjs\"",
     "test:load:suppliers": "node tests/load/suppliers.mjs",
+    "test:load:performance": "node tests/load/performance.mjs",
     "test:load:cash": "node tests/load/cash.mjs",
     "test:load:forecast": "node tests/load/forecast.mjs",
     "test:load:monitor": "node tests/load/stock-monitor.mjs",
