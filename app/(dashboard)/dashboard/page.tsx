@@ -203,6 +203,7 @@ export default function DashboardPage() {
             <Link className="my-2 inline-block underline" href="/parties">Open Parties</Link>
           </details>}
           {reports && <div className="mt-3 flex flex-wrap gap-3 text-sm text-emerald-300">
+            {isOwner && <Link href="/reports?view=forecast">Cash flow forecast ›</Link>}
             {sales && <Link href="/reports?view=receivables_aging">Customer aging ›</Link>}
             {purchases && <Link href="/reports?view=payables_aging">Supplier aging ›</Link>}
           </div>}

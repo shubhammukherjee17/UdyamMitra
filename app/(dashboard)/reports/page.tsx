@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -52,6 +53,10 @@ const groups = [
 ] as const;
 
 const pageSize = 12;
+const CashForecast = dynamic(() => import('@/components/reports/CashForecast'), {
+  loading: () => <p role="status">Preparing cash forecast…</p>,
+});
+
 const inputClass = 'rounded-lg border border-white/10 bg-[#111] px-3 py-2 text-xs text-white focus:outline-none focus:border-[#33D17A] disabled:opacity-40 [color-scheme:dark]';
 
 export default function ReportsPage() {
@@ -59,13 +64,14 @@ export default function ReportsPage() {
   const { transactions, access: transactionAccess, isLoading: txLoading } = useTransactionStore();
   const { items, isLoading: inventoryLoading, dataReady, canViewInventory, canViewParties } = useMasterDataStore();
   const { parties } = usePartyBalances();
-  const { expenses, expensesReady, isLoading: expensesLoading } = useExpenseStore();
+  const { expenses, businessId: expenseBusiness, expensesReady, isLoading: expensesLoading } = useExpenseStore();
   const { movements, visibility } = useOperationalCashFlow();
-  const { accounts, accountsReady, isLoading: bankingLoading } = useBankStore();
+  const { accounts, businessId: accountBusiness, accountsReady, isLoading: bankingLoading } = useBankStore();
   const saveSnapshot = useReportStore(state => state.saveSnapshot);
   const addNotification = useNotificationStore(state => state.addNotification);
 
   const initialView = useSearchParams().get('view');
+  const [forecastOpen, setForecastOpen] = useState(initialView === 'forecast');
   const [activeTab, setActiveTab] = useState<ReportTab>(initialView === 'day_book' ? 'day_book'
     : initialView === 'receivables_aging' || initialView === 'payables_aging' ? initialView : 'pnl');
   const [applied, setApplied] = useState<ReportFilters>(() => {
@@ -251,6 +257,16 @@ export default function ReportsPage() {
           </div>
         </div>
       </header>
+      {isOwner && businessId && <section className="min-w-0 rounded-2xl border border-emerald-400/20 bg-[#111512] p-4 sm:p-6 print:hidden">
+        <button type="button" aria-expanded={forecastOpen} onClick={() => setForecastOpen(value => !value)}
+          className="flex min-h-11 w-full items-center justify-between gap-3 text-left font-semibold text-emerald-300">
+          Cash flow forecast <span aria-hidden="true">{forecastOpen ? '−' : '+'}</span>
+        </button>
+        {forecastOpen && (transactionAccess?.businessId === businessId && visibility.inflows && visibility.outflows &&
+          expenseBusiness === businessId && accountBusiness === businessId && accountsReady
+          ? <CashForecast key={businessId} {...{ businessId, today, transactions, movements, expenses, accounts }} />
+          : <p role="status">{isLoading ? 'Loading balances…' : 'All cash accounts, expenses and transactions are required. Reload to retry.'}</p>)}
+      </section>}
       {isOwner && businessId && <FinancialHealth key={businessId} businessId={businessId} />}
 
       <div className="flex flex-col items-start gap-6 lg:flex-row">

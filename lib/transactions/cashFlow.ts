@@ -5,6 +5,7 @@ import { isPostedTransaction, moneyPaise, postedPaymentPaise } from '@/lib/parti
 type CashDirection = 'inflow' | 'outflow';
 export type CashMovement = {
   expense?: boolean;
+  collectionDue?: string;
   recordId: string;
   direction: CashDirection;
   day: string;
@@ -38,6 +39,8 @@ export function cashMovements(transactions: Transaction[], expenses: Expense[] =
     if (charge) linkedPaise.set(charge.id, (linkedPaise.get(charge.id) ?? 0) + paise);
     movements.push({
       recordId: row.id, direction, day: cashDay(row.date, row.paymentSource === 'collection'), paise,
+      ...(charge?.dueDate && direction === 'inflow' && row.paymentSource === 'collection'
+        ? { collectionDue: charge.dueDate } : {}),
       partyId: row.partyId, itemIds: (charge?.items ?? row.items ?? []).map(item => item.itemId),
     });
   }

@@ -8,6 +8,13 @@
 - Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
 - The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
 
+### Cash flow forecast
+
+- Sign in as the owner, select Cash flow forecast from the dashboard or open Reports → Cash flow forecast. Select a 7, 30 or 90 day horizon. The first day is today in the report calendar. Confirm the starting balance after today's postings. Scenario inputs stay in memory and do not edit accounts, post payments or create schedules.
+- Confirm dated sales use unpaid balances after returns. Overdue and undated sales remain outside the projection. Supplier bills without due dates count at the later of today and the bill date. A dated sale delayed beyond the horizon contributes zero. The stress case removes outstanding invoice collections while retaining payments already recorded with future dates.
+- Check recurring expenses against their next scheduled date and month-end anchor. Verify that posted periods, inventory losses and recurring expense sources are excluded from the optional historical spending rate. Collection timing uses linked receipts from the preceding 56 complete days. Five receipts are required to suggest a delay. The sample omits unpaid customers.
+- Run `npm test` and `npm run test:browser` for financial cases and a 320 px owner journey. Run `npm run test:load:cash` under Node 24 to measure one million synthetic invoice contributions and 1,000 scenario changes. This times the in-memory calculation only. Reports still loads the workspace ledger. Verify real-world accuracy by comparing a dated scenario with subsequently reconciled balances.
+
 ### Purchase search
 
 - Run `npm run test:load:purchases` with Node 24 and the local Firestore emulator. The test indexes 10,000 bills, then runs 100 requests with 10 workers per scenario. Check exact numbers, partial numbers, common supplier prefixes, distinct suppliers, duplicate protection and totals. Record emulator memory and compare p95 under similar conditions.
