@@ -35,16 +35,16 @@ function tokenKey(term: string) {
   return 't' + Buffer.from(term).toString('base64url');
 }
 
-function searchFields(number: string, customer: string, date: string) {
+export function searchFields(number: string, customer: string, date: string) {
   const tokens = Object.fromEntries(termsFor([number, customer]).map(term => [tokenKey(term), date]));
   return { tokens, searchFormat: 1 };
 }
 
 // Older workspaces already have financial projections. Upgrade just the search
 // fields, without recalculating balances, touching invoice locks or losing follow-ups.
-async function upgradeSearch(tx: Tx, business: DocumentReference, marker: DocumentReference, after?: string) {
+export async function upgradeSearch(tx: Tx, business: DocumentReference, marker: DocumentReference, after?: string, purchases = false) {
   const limit = 75;
-  let page = business.collection('_salesIndex').orderBy(FieldPath.documentId())
+  let page = business.collection(purchases ? '_purchaseIndex' : '_salesIndex').orderBy(FieldPath.documentId())
     .select('number', 'customer', 'date', 'searchFormat').limit(limit);
   if (after) page = page.startAfter(after);
   const { docs } = await tx.get(page);
@@ -168,7 +168,6 @@ export const searchInvoices = shareReads(async (business: DocumentReference, ter
   const index = business.collection(purchases ? '_purchaseIndex' : '_salesIndex');
   const fragment = chars.slice(-width).join('');
   const matches = options.exact ? index.where('number', '==', term).orderBy('date', 'desc')
-    : purchases ? index.where('terms', 'array-contains', fragment).orderBy('date', 'desc')
     : index.orderBy(new FieldPath('tokens', tokenKey(fragment)), 'desc');
   const page = matches.orderBy(FieldPath.documentId(), 'desc')
     .select('date', 'number', 'customer', ...(options.compact ? ['preview'] : [])).limit(51);

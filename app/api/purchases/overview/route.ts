@@ -28,10 +28,16 @@ export async function POST(request: Request) {
     const { businessId, term, after } = input.data;
     const db = getFirestore(app);
     const business = db.collection('businesses').doc(businessId);
-    const ready = await db.runTransaction(async tx => {
-      await requireLedgerAccess(tx, business, user.uid, 'purchases', 'view');
-      return preparePurchases(tx, business);
-    });
+    const substring = !!term && !input.data.exact;
+    const deadline = Date.now() + 6000;
+    let ready = false;
+    for (let batch = 0; batch < (substring ? 8 : 1); batch++) {
+      ready = await db.runTransaction(async tx => {
+        await requireLedgerAccess(tx, business, user.uid, 'purchases', 'view');
+        return preparePurchases(tx, business, substring);
+      });
+      if (ready || request.signal.aborted || Date.now() >= deadline) break;
+    }
     if (!ready) return Response.json({ indexing: true }, { status: 202 });
     const result = term ? await searchInvoices(business, term, after, true, {
       exact: input.data.exact, compact: input.data.compact,

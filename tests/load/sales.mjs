@@ -39,7 +39,7 @@ try {
   console.log('seed', size, elapsed(start), 'ms');
   const indexing = performance.now();
   for (let i = 0; i <= size / 50; i++) {
-    const ready = await db.runTransaction(tx => purchases ? preparePurchases(tx, business) : prepareSalesIndex(tx, business));
+    const ready = await db.runTransaction(tx => purchases ? preparePurchases(tx, business, true) : prepareSalesIndex(tx, business));
     assert.equal(ready, i === size / 50);
     if (i % 50 === 0) console.log('indexed', i * 50, elapsed(indexing), 'ms');
   }
@@ -77,19 +77,22 @@ try {
     assert.deepEqual(result.rows.map(row => row.id), [id]);
   };
   const runs = [totals, exact, broad, duplicate, substring];
-  if (!purchases) {
+  {
+    const prefix = purchases ? 'sample vendor ' : 'sample buyer ';
     // Use distinct searches to measure independent reads in addition to the
     // shared broad query. Verify the whole page, including prefix collisions.
     runs.push(async function distinctCustomers(i) {
-      const term = 'sample buyer ' + i;
-      const result = await searchInvoices(business, term, undefined, false, { compact: true });
+      const term = prefix + i;
+      const result = await searchInvoices(business, term, undefined, purchases, { compact: true });
       const expected = [];
       for (let j = size - 1; j >= 0 && expected.length < 50; j--) {
-        if (('sample buyer ' + j % 100).includes(term)) expected.push('INV-' + String(j).padStart(5, '0'));
+        if ((prefix + j % 100).includes(term)) expected.push('INV-' + String(j).padStart(5, '0'));
       }
       assert.deepEqual(result.rows.map(row => row.id), expected);
       assert.ok(result.next);
     });
+  }
+  if (!purchases) {
     const { collections } = await import('../../lib/collections/manage.ts');
     await business.set({ ownerId: 'load-owner' });
     const list = after => collections(db, 'load-owner', { businessId: business.id, action: 'list', filter: 'all', after });
@@ -106,6 +109,35 @@ try {
       assert.equal(result.rows[0].id, 'INV-00020');
       assert.ok(result.rows.every(row => row.paise === 8011));
     });
+  }
+  if (purchases) {
+    // Simulate a legacy workspace with newer bills mixed into the old index.
+    const { FieldValue } = await import('firebase-admin/firestore');
+    const marker = business.collection('_purchaseTotals').doc('progress');
+    const index = business.collection('_purchaseIndex');
+    for (let start = 0; start < size; start += 400) {
+      const batch = db.batch();
+      for (let i = start; i < Math.min(size, start + 400); i += 2) {
+        batch.update(index.doc('INV-' + String(i).padStart(5, '0')), {
+          tokens: FieldValue.delete(), searchFormat: FieldValue.delete(), terms: ['sample'],
+        });
+      }
+      await batch.commit();
+    }
+    await marker.update({ searchReady: FieldValue.delete() });
+    const began = performance.now();
+    const advance = () => db.runTransaction(tx => preparePurchases(tx, business, true));
+    assert.equal(await advance(), false);
+    await Promise.all([totals(), exact(0), advance(), advance()]);
+    assert.equal((await marker.get()).get('searchAfter'), 'INV-00224');
+    for (let step = 0; step < size && !await advance(); step += 75) {
+      assert.ok(step < size - 75, 'search upgrade stalled');
+    }
+    assert.equal((await marker.get()).get('searchReady'), true);
+    assert.equal((await marker.get()).get('searchAfter'), undefined);
+    await totals();
+    await substring(0);
+    console.log('mixed legacy upgrade', size, elapsed(began), 'ms');
   }
   for (const run of runs) {
     const times = [];

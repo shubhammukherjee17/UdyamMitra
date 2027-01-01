@@ -26,15 +26,17 @@ export default function PurchasesPage() {
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-4 w-full xl:w-auto">
-          <div className="relative min-w-0 flex-1 xl:w-80">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
-            <input
-              type="search" aria-label="Search bills"
-              placeholder={list.exact ? 'Enter full bill number' : 'Search bill number or supplier'}
-              maxLength={300} value={list.search}
-              onChange={(e) => list.changeSearch(e.target.value)}
-              className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-brand-primary/50 focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium"
-            />
+          <div className="min-w-0 flex-1 xl:w-80">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 h-4 w-4" />
+              <input
+                type="search" aria-label="Search bills"
+                placeholder={list.exact ? 'Enter full bill number' : 'Search bill number or supplier'}
+                maxLength={300} value={list.search}
+                onChange={(e) => list.changeSearch(e.target.value)}
+                className="w-full pl-11 pr-4 py-2.5 bg-white/[0.02] border border-white/[0.04] rounded-full text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-brand-primary/50 focus:ring-1 focus:ring-brand-primary/50 transition-all font-medium"
+              />
+            </div>
             <label className="flex min-h-11 items-center gap-2 text-xs text-zinc-300">
               <input type="checkbox" checked={list.exact} onChange={list.toggleExact} /> Exact number
             </label>
@@ -125,7 +127,9 @@ export default function PurchasesPage() {
                   <tr><td colSpan={5} className="p-6">Could not load bills. <button onClick={list.retry} className="underline">Retry</button></td></tr>
                 ) : isLoading ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-zinc-500 font-medium">Loading purchases...</td>
+                    <td colSpan={5} className="py-12 text-center text-zinc-500 font-medium" role="status">
+                      {list.indexing ? 'Preparing bill search in batches. Results will appear automatically.' : 'Loading purchases…'}
+                    </td>
                   </tr>
                 ) : filteredPurchases.length === 0 ? (
                   <tr>

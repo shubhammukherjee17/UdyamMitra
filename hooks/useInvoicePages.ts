@@ -71,7 +71,7 @@ export function useInvoicePages<P extends 'sales' | 'purchases' | 'orders' = 'sa
       } catch {
         if (!signal.aborted) setFailed(true);
       }
-    }, term && !cursor ? (purchases ? 300 : 180) : 0);
+    }, term && !cursor ? (orders ? 300 : 180) : 0);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [businessId, term, cursor, waiting, retry, purchases, orders, numberOnly]);
 

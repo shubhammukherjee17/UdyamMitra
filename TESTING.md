@@ -8,6 +8,13 @@
 - Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
 - The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
 
+### Purchase search
+
+- Run `npm run test:load:purchases` with Node 24 and the local Firestore emulator. The test indexes 10,000 bills, then runs 100 requests with 10 workers per scenario. Check exact numbers, partial numbers, common supplier prefixes, distinct suppliers, duplicate protection and totals. Record emulator memory and compare p95 under similar conditions.
+- Existing workspaces upgrade on the first non-exact bill search. Each transaction reads at most 75 existing projections in document ID order and commits the cursor with the new search fields. The endpoint attempts up to eight batches per request and returns HTTP 202 until complete. The client retries automatically. Exact search and totals bypass this upgrade.
+- The auth tests exercise an interrupted upgrade, Unicode, equal dates, ordered pagination and preserved balances. The release browser journey checks the purchases page and the live smoke test checks signed-out access to both the page and its API.
+- Search uses automatic single-field indexes on token dates. Prefer a forward fix if rollout fails. A code-only rollback to array search would omit migrated bills because their old terms arrays are removed. Keep token-aware reads and writes together.
+
 ### Demand forecast
 
 - Run `npm test` for daily aggregation, returns, weekday patterns, model selection, stock depletion, expiry exposure and purchase planning. Forecasts start tomorrow in IST. Missing days are zero and the final 14 completed days are used for model selection when enough data is available.

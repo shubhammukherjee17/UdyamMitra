@@ -15,6 +15,7 @@ const resolver = registerHooks({
 });
 const { POST } = await import('../../app/api/sales/invoice/route.ts');
 const { POST: overview } = await import('../../app/api/sales/overview/route.ts');
+const { preparePurchases } = await import('../../lib/purchases/purchaseIndex.ts');
 const { readSalesTotals, prepareSalesIndex } = await import('../../lib/sales/salesIndex.ts');
 const { POST: POST_PAYMENT } = await import('../../app/api/sales/payment/route.ts');
 const { POST: POST_QUOTATION } = await import('../../app/api/sales/quotation/route.ts');
@@ -171,9 +172,11 @@ test('Sales index enforces view permission and reconciles legacy rows across res
   assert.deepEqual((await (await querySales(exact)).json()).rows, matched);
 });
 
-test('legacy sales search upgrades resume by ID and preserve order, amounts, promises and exact search', async () => {
-  const marker = business.collection('_salesTotals').doc('progress');
-  const index = business.collection('_salesIndex');
+for (const purchases of [false, true]) test((purchases ? 'purchase' : 'sales') + ' legacy search upgrades resume by ID and preserve order, amounts and exact search', async () => {
+  const query = purchases ? (fields, actor) => requestPurchase(purchaseOverview, fields, actor) : querySales;
+  const prepare = purchases ? preparePurchases : prepareSalesIndex;
+  const marker = business.collection(purchases ? '_purchaseTotals' : '_salesTotals').doc('progress');
+  const index = business.collection(purchases ? '_purchaseIndex' : '_salesIndex');
   const batch = db.batch();
   batch.set(marker, { version: 2, numbersReserved: true, ready: true });
   const follow = { outcome: 'promised', at: 1, version: 2, next: '2027-01-01' };
@@ -186,22 +189,22 @@ test('legacy sales search upgrades resume by ID and preserve order, amounts, pro
   }
   await batch.commit();
   const compact = { compact: true };
-  assert.equal((await querySales({ ...compact, term: 'श्री' }, 'outsider')).status, 403);
-  assert.equal((await (await querySales({ ...compact, term: 'old-099', exact: true })).json()).rows.length, 1);
+  assert.equal((await query({ ...compact, term: 'श्री' }, 'outsider')).status, 403);
+  assert.equal((await (await query({ ...compact, term: 'old-099', exact: true })).json()).rows.length, 1);
   assert.equal((await marker.get()).get('searchAfter'), undefined);
-  assert.equal(await db.runTransaction(tx => prepareSalesIndex(tx, business, true)), false);
+  assert.equal(await db.runTransaction(tx => prepare(tx, business, true)), false);
   assert.equal((await marker.get()).get('searchAfter'), 'old-074');
   const found = [];
   let after;
   do {
-    const page = await (await querySales({ ...compact, term: '.🛒 CAFE\u0301', after })).json();
+    const page = await (await query({ ...compact, term: '.🛒 CAFE\u0301', after })).json();
     found.push(...page.rows.map(row => row.id));
     after = page.next;
   } while (after && found.length <= 101);
   assert.deepEqual(found, [...Array.from({ length: 51 }, (_, i) => 50 - i),
     ...Array.from({ length: 50 }, (_, i) => 100 - i)].map(i => 'old-' + String(i).padStart(3, '0')));
   for (const term of ['🛒', 'री', 'afé', 'श्री.', 'old-']) {
-    assert.equal((await (await querySales({ ...compact, term })).json()).rows.length, 50);
+    assert.equal((await (await query({ ...compact, term })).json()).rows.length, 50);
   }
   const migrated = (await index.doc('old-100').get()).data();
   assert.equal(migrated.terms, undefined);

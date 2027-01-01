@@ -55,7 +55,7 @@ async function smoke(width) {
       await expect(page).toHaveURL(/\/login\?next=sales$/);
     }
   }
-  for (const protectedPath of ['/dashboard', '/sales/collections', '/inventory', '/inventory/new']) {
+  for (const protectedPath of ['/dashboard', '/purchases', '/sales/collections', '/inventory', '/inventory/new']) {
     await page.goto(protectedPath);
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
     await expect(page.getByLabel('Keep me signed in')).toBeVisible();
@@ -63,13 +63,13 @@ async function smoke(width) {
   expect(errors).toEqual([]);
   console.log(width, 'px •', paths.length, 'public pages and key journeys passed');
   if (width === 360) {
-    for (const path of ['/api/sales/overview', '/api/inventory/monitor', '/api/billing', '/api/billing/webhook', '/api/collections', '/api/chat', '/api/ai/financial-intelligence', '/api/tax-assistant']) {
+    for (const path of ['/api/sales/overview', '/api/purchases/overview', '/api/inventory/monitor', '/api/billing', '/api/billing/webhook', '/api/collections', '/api/chat', '/api/ai/financial-intelligence', '/api/tax-assistant']) {
       const result = await page.request.post(path, { data: {} });
       expect(result.status(), path).toBe(401);
     }
     const summary = await page.request.get('/api/approvals?tab=summary');
     expect(summary.status()).toBe(401);
-    console.log('Sales search, stock monitoring, billing, approvals, collections and three AI endpoints rejected signed-out requests');
+    console.log('Sales and purchase search, stock monitoring, billing, approvals, collections and three AI endpoints rejected signed-out requests');
   }
   await page.close();
 }
