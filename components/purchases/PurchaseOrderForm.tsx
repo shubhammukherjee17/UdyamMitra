@@ -24,7 +24,7 @@ type POFormData = {
   items: TransactionItem[];
 };
 
-type Plan = { items: TransactionItem[]; dueDate: string; cancel: () => void };
+type Plan = { vendorId?: string; items: TransactionItem[]; dueDate: string; cancel: () => void };
 
 function calculate(items: TransactionItem[]) {
   try {
@@ -47,7 +47,7 @@ export default function PurchaseOrderForm({ plan }: { plan?: Plan }) {
 
   const { register, control, handleSubmit, setValue } = useForm<POFormData>({
     defaultValues: {
-      partyId: '',
+      partyId: plan?.vendorId ?? '',
       vendorName: '',
       vendorPhone: '',
       vendorAddress: '',
@@ -97,6 +97,11 @@ export default function PurchaseOrderForm({ plan }: { plan?: Plan }) {
     try {
       const selectedParty = parties.find(p => p.id === data.partyId);
 
+      if (plan?.vendorId && (data.partyId !== plan.vendorId || selectedParty?.type !== 'vendor')) {
+        addNotification('Supplier unavailable. Compare prices again.', 'warning');
+        setIsSubmitting(false);
+        return;
+      }
       const isWalkIn = data.partyId === 'walk-in';
       const finalPartyName = isWalkIn ? (data.vendorName || 'Walk-in Vendor') : (selectedParty?.name || 'Unknown Vendor');
 
@@ -151,7 +156,11 @@ export default function PurchaseOrderForm({ plan }: { plan?: Plan }) {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6 relative z-10">
             <div className="min-w-0 space-y-2 col-span-1 md:col-span-2">
               <label className="text-xs font-semibold tracking-wider text-zinc-400 uppercase">Vendor *</label>
-              <select
+              {plan?.vendorId ? <>
+                <input type="hidden" {...register('partyId')} />
+                <p className="break-words py-2 font-semibold">{vendors.find(v => v.id === plan.vendorId)?.name}</p>
+                <p className="text-sm text-amber-200">Estimated rates include previous discounts. Confirm current prices with this supplier.</p>
+              </> : <select
                 {...register("partyId", { required: true })}
                 className="w-full px-4 py-3 bg-zinc-900/60 border border-zinc-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/40 text-white font-medium"
               >
@@ -160,7 +169,7 @@ export default function PurchaseOrderForm({ plan }: { plan?: Plan }) {
                 {vendors.map(c => (
                   <option key={c.id} value={c.id}>{c.name} {c.gstin ? `(${c.gstin})` : ''}</option>
                 ))}
-              </select>
+              </select>}
             </div>
 
             <div className="space-y-2">

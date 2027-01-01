@@ -45,6 +45,11 @@ test('large inventory filters and fractional godown transfers work on a small ph
       await batch.commit();
     }
 
+    await biz.collection('parties').doc('supply').set({ type: 'vendor', name: 'West Supplies' });
+    await biz.collection('transactions').doc('price').set({
+      type: 'purchase_invoice', partyId: 'supply', status: 'paid', date: new Date().toISOString(),
+      items: [{ itemId: 'stock1199', quantity: 2, unit: 'PCS', rate: 8, discount: 2, netAmount: 14, taxRate: 0 }],
+    });
     await page.goto('/inventory');
     await expect(page.getByText('1200 of 1200 items')).toBeVisible();
     await expect(page.locator('tbody tr')).toHaveCount(50);
@@ -70,19 +75,31 @@ test('large inventory filters and fractional godown transfers work on a small ph
     await button('Update plan').tap();
     await expect(page.getByText('Buy 25 PCS now')).toBeVisible();
     await page.getByLabel('Search purchase plan').fill('ZX1199');
-    await page.getByRole('checkbox', { name: 'Package 1199' }).check();
+    const product = page.getByRole('checkbox', { name: 'Package 1199' });
+    await product.tap();
+    await expect(product).toBeChecked();
+    await expect(button('Review order (1/100)')).toBeEnabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await button('Review order (1/100)').tap();
     await expect(field('items.0.quantity')).toHaveValue('25');
     await button('Cancel').tap();
-    await button('Review order (1/100)').tap();
-    await field('partyId').selectOption('walk-in');
-    await field('vendorName').fill('Synthetic supplies');
+    await button('Compare suppliers').tap();
+    await expect(page.getByText(/175.00 including tax.*25.00 below catalog/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.route('**/api/inventory/monitor', route => route.fulfill({ status: 503 }), { times: 1 });
+    await button('Refresh supplier prices').tap();
+    await expect(page.getByText(/Supplier comparison unavailable/)).toBeVisible();
+    await expect(button('Review order with West Supplies')).toHaveCount(0);
+    await button('Compare suppliers').tap();
+    await button('Review order with West Supplies').tap();
+    await expect(field('items.0.rate')).toHaveValue('7');
+    await expect(field('partyId')).toHaveValue('supply');
     await button('Save PO').tap();
     await expect(page).toHaveURL(/\/purchases\/orders$/);
     const orders = await biz.collection('transactions').where('status', '==', 'sent').get();
     expect(orders.size).toBe(1);
-    expect(orders.docs[0].get('grandTotal')).toBe(200);
+    expect(orders.docs[0].get('grandTotal')).toBe(175);
+    expect(orders.docs[0].get('partyId')).toBe('supply');
     expect(orders.docs[0].get('items')[0].itemId).toBe('stock1199');
     await page.goto('/inventory');
     await button('Stock monitor').tap();

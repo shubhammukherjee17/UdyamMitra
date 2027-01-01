@@ -116,6 +116,37 @@ test('planning requires purchase access and returns only remaining ordered stock
   assert.equal((await call(first.next)).status, 403);
 });
 
+test('supplier comparisons check access on each page and expose only selected costs and timing', async () => {
+  const shop = db.collection('businesses').doc();
+  await shop.set({ ownerId: owner() });
+  const member = shop.collection('members').doc(actors.stock.localId);
+  await member.set({ status: 'active', permissions: { sales: 'view', inventory: 'view', purchases: 'view' } });
+  const call = (after, products = ['widget']) => monitor(new Request('http://localhost/api/inventory/monitor', {
+    method: 'POST', headers: headers('stock'), body: JSON.stringify({ businessId: shop.id, products, after }),
+  }));
+  assert.equal((await call()).status, 403);
+  await member.update({ 'permissions.parties': 'view' });
+  assert.equal((await call(undefined, [])).status, 400);
+  let batch = db.batch();
+  const line = { itemId: 'widget', quantity: 2, unit: 'PCS', rate: 15, discount: 1, taxRate: 0, netAmount: 29 };
+  const date = returnCalendarDay();
+  for (let i = 0; i < 1001; i++) {
+    if (i && i % 400 === 0) { await batch.commit(); batch = db.batch(); }
+    batch.create(shop.collection('transactions').doc(), {
+      type: 'purchase_invoice', date, status: 'paid', partyId: 'vendor', partyName: 'Sensitive',
+      items: [line, { ...line, itemId: 'unrelated' }],
+    });
+  }
+  await batch.commit();
+  const first = await (await call()).json();
+  assert.equal(first.prices.length, 1000);
+  assert.equal(first.prices[0].net, 2900);
+  assert.doesNotMatch(JSON.stringify(first), /Sensitive|unrelated/);
+  assert.equal((await (await call(first.next)).json()).prices.length, 1);
+  await member.update({ 'permissions.purchases': 'none' });
+  assert.equal((await call(first.next)).status, 403);
+});
+
 after(async () => { await deleteApp(app); aliases.deregister(); });
 
 test('workspace preferences and the local date drive reminders visible only to authorized staff', async () => {

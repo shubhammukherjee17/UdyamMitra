@@ -13,6 +13,8 @@ import type { Insight } from '@/lib/inventory/monitor';
 import { addCalendarDays } from '@/lib/recurring/schedule';
 import { pageWindow } from '@/lib/workspace/pagination';
 import { TablePagination } from '@/components/ui/TablePagination';
+import SupplierComparison from '@/components/inventory/SupplierComparison';
+import type { Quote } from '@/lib/inventory/suppliers';
 
 const OrderForm = dynamic(() => import('@/components/purchases/PurchaseOrderForm'));
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
@@ -41,6 +43,7 @@ async function outstanding(businessId: string, today: string, signal: AbortSigna
 }
 
 export default function PurchasePlanner({ rows, businessId, today }: { rows: Insight[]; businessId: string; today: string }) {
+  const canCompare = usePermission('parties');
   const edit = usePermission('purchases', 'edit');
   const items = useMasterDataStore(s => s.items);
   const [supply, setSupply] = useState<Map<string, Supply> | null>();
@@ -51,7 +54,8 @@ export default function PurchasePlanner({ rows, businessId, today }: { rows: Ins
   const [filter, setFilter] = useState('buy');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(new Set<string>());
-  const [ordering, setOrdering] = useState(false);
+  const [ordering, setOrdering] = useState<boolean | Quote>(false);
+  const quote = typeof ordering === 'object' && canCompare ? ordering : undefined;
   useEffect(() => {
     const controller = new AbortController();
     outstanding(businessId, today, controller.signal).then(data => {
@@ -77,10 +81,10 @@ export default function PurchasePlanner({ rows, businessId, today }: { rows: Ins
   const range = pageWindow(visible.length, page);
   if (plan === null) return <p role="alert">Cannot verify the purchase plan. Refresh outlook to retry.</p>;
   if (!plan) return <p role="status">Checking outstanding orders…</p>;
-  if (edit && ordering && chosen.length) return <OrderForm plan={{
-    cancel: () => setOrdering(false), dueDate: addCalendarDays(today, policy.lead),
+  if (edit && (ordering === true || quote) && chosen.length) return <OrderForm plan={{
+    vendorId: quote?.id, cancel: () => setOrdering(false), dueDate: addCalendarDays(today, policy.lead),
     items: chosen.map(({ row: { item }, quantity }) => ({
-      itemId: item.id, name: itemDisplayName(item), unit: item.unit, quantity, rate: item.purchasePrice || 0,
+      itemId: item.id, name: itemDisplayName(item), unit: item.unit, quantity, rate: quote?.rates.get(item.id)?.rate ?? (item.purchasePrice || 0),
       discount: 0, taxRate: item.taxRate, taxAmount: 0, totalAmount: 0, netAmount: 0,
     })),
   }} />;
@@ -120,17 +124,19 @@ export default function PurchasePlanner({ rows, businessId, today }: { rows: Ins
           <option value="review">Review stock or receipts</option><option value="all">All products</option>
         </select>
       </div>
-      {edit && <div className="flex flex-wrap items-center gap-3">
-        <button className={action} disabled={!chosen.length} onClick={() => setOrdering(true)}>Review order ({chosen.length}/100)</button>
-        {!!chosen.length && <span>Selected {currency.format(selectedCents / 100)}{chosen.some(line => line.cents === null) && ' plus unpriced items'}</span>}
+      {(edit || canCompare) && <div className="flex flex-wrap items-center gap-3">
+        {edit && <button className={action} disabled={!chosen.length} onClick={() => setOrdering(true)}>Review order ({chosen.length}/100)</button>}
+        <span aria-live="polite">Selected {currency.format(selectedCents / 100)}{chosen.some(line => line.cents === null) && ' plus unpriced items'}</span>
       </div>}
+      {canCompare && <SupplierComparison key={JSON.stringify(chosen.map(line => [line.row.item.id, line.quantity]))}
+        businessId={businessId} today={today} selected={chosen} edit={edit} review={setOrdering} />}
       {!visible.length && <p>No products match this view.</p>}
       <ul>{visible.slice(range.start, range.end).map(({ row, quantity, days, incoming, overdue, reason, cents }) => {
         const { item, onHand } = row;
         const name = itemDisplayName(item);
         return <li key={item.id} className="grid gap-2 border-t border-white/10 py-4 sm:grid-cols-2 [overflow-wrap:anywhere]">
           <div>
-            <label className="font-semibold text-white">{edit && quantity > 0 && <input className="mr-3 size-5 align-middle" type="checkbox"
+            <label className="font-semibold text-white">{(edit || canCompare) && quantity > 0 && <input className="mr-3 size-5 align-middle" type="checkbox"
               checked={selected.has(item.id)} disabled={!selected.has(item.id) && selected.size >= 100}
               onChange={e => {
                 const next = new Set(selected);

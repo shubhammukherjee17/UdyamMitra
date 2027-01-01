@@ -14,6 +14,7 @@
     "test:rules": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-rbac-test --only firestore,storage \"node --test --test-concurrency=1 tests/firestore-rules/*.test.mjs\"",
     "test:ai": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-ai-test --only auth,firestore \"node --test tests/ai-routes/*.test.mjs\"",
     "test:auth": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-auth-test --only auth,firestore,storage \"node --test --test-concurrency=1 tests/auth/*.test.mjs\"",
+    "test:load:suppliers": "node tests/load/suppliers.mjs",
     "test:load:monitor": "node tests/load/stock-monitor.mjs",
     "test:load:inventory": "node tests/load/inventory.mjs",
     "test:load:concurrency": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-concurrency --only firestore \"node tests/load/concurrency.mjs\"",

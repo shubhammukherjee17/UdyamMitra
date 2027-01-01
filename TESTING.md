@@ -8,6 +8,14 @@
 - Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
 - The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
 
+### Supplier comparison
+
+- Under **Inventory → Stock monitor → Plan purchases**, select up to 100 products with a positive suggested quantity. **Compare suppliers** requires inventory, sales, purchase and party view access. Only purchase editors can carry estimates into an order. Original catalog ordering remains available.
+- The comparison reads up to 180 days of bills and orders on demand using the transactions type/date index. Each page rechecks access. Counts and elapsed times depend on all purchase activity in this window, including bills for unselected products. A new selection or manual refresh runs a new comparison. No background scan runs.
+- Match saved vendors and product IDs in the same recorded unit. Ignore draft, cancelled, returned, invalid and walk-in observations. Average the latest day's discounted net unit costs by quantity, round to paise and show the previous purchase day's price where available. Use current tax rates on the proposed quantities. Only complete baskets qualify for ranking. A missing catalog cost suppresses the difference. Historical estimates exclude freight and do not establish a supplier commitment.
+- For fully received orders in the window with matching vendor and linked bills, compare the latest bill date with the due date. This measures recorded billing timing. Actual physical delivery dates are unavailable.
+- Run `npm run test:load:suppliers` on Node 24 for a synthetic in-memory test of one million bills across 1,000 vendors. It excludes Firestore, HTTP and UI time. The auth suite tests same-date pagination and revoked access. The mobile journey exercises a failed refresh and verifies the saved vendor and order amount.
+
 ### Purchase planning
 
 - Open **Inventory → Stock monitor → Plan purchases**. Sales, inventory and purchase view access are required. Purchase editors can select up to 100 lines to review in the shared order form. Saving creates a sent order without emailing the vendor or changing on-hand stock. Confirm vendor terms and open orders before committing.
