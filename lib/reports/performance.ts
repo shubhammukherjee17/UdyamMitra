@@ -44,7 +44,7 @@ function add(to: Figures, from: Figures) {
 }
 
 // Revenue is after discounts, excluding tax. Payments never change profit.
-export function postSale(book: Book, t: Transaction, period: Period) {
+export function postSale(book: Book, t: Transaction, period: Period, detail: 'full' | 'totals' = 'full') {
   if ((t.type !== 'sale_invoice' && t.type !== 'sales_credit_note') || !isPostedTransaction(t)) return;
   const credit = t.type === 'sales_credit_note';
   const sign = credit ? -1 : 1;
@@ -64,7 +64,7 @@ export function postSale(book: Book, t: Transaction, period: Period) {
     if (!cost || !matched) value.review++;
     if (credit) value.credits = -value.revenue;
     add(invoice, value);
-    if (matched) add(bucket(book.products, line.itemId ? 'item:' + line.itemId : 'unknown',
+    if (detail === 'full' && matched) add(bucket(book.products, line.itemId ? 'item:' + line.itemId : 'unknown',
       line.itemId ? line.name : 'Unlinked items', period), value);
   }
   // Never invent a per-item split for old invoices without reconciling lines.
@@ -73,9 +73,10 @@ export function postSale(book: Book, t: Transaction, period: Period) {
     invoice.revenue = sign * recorded;
     invoice.credits = credit ? recorded : 0;
     invoice.review = Math.max(1, invoice.review);
-    add(bucket(book.products, 'unallocated', 'Unallocated invoices', period), invoice);
+    if (detail === 'full') add(bucket(book.products, 'unallocated', 'Unallocated invoices', period), invoice);
   }
   add(book[period], invoice);
+  if (detail === 'totals') return;
   const known = t.partyId && t.partyId !== 'walk-in';
   add(bucket(book.customers, known ? 'party:' + t.partyId : 'unknown',
     known ? t.partyName : 'Walk-in / unlinked', period), invoice);

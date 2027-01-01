@@ -8,6 +8,13 @@
 - Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
 - The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
 
+### Business health and early warnings
+
+- Open Today as a business owner. The panel uses the general business records in the current workspace and reads active expense schedules. It recalculates on dashboard load, date change or Refresh records. It does not create transactions, send messages or run a background monitor. Staff should never receive the panel.
+- The score is a planning heuristic. Cash carries 30 points, collections and profit 20 each, expenses and inventory 15 each. Clear earns full weight, watch half and urgent zero. Exclude missing areas, normalize to 100 and cap at 49 if any urgent flag exists. Show the score only with at least three assessed areas, current sales or spending activity and no invalid inputs.
+- Check the explanation in the expanded panel for the alert thresholds. Verify that a low score links to the relevant workflow. Missing or zero costs pause the score while cash and stock warnings remain available. Cash uses manually recorded balances and dated receipts, with a second scenario excluding additional collections.
+- Run `npm test`, `npm run test:browser` and `npm run test:load:business-health` on Node 24. The local load test times calculation over one million invoices and 100,000 each of products, expenses and movements. It excludes network, Firestore and initial dashboard rendering. Existing dashboard stores still load workspace records.
+
 ### Profitability and performance
 
 - Open Dashboard → Profitability or Reports → Profitability as the owner. Select 7, 30 or 90 days. Windows include today in IST and compare against the immediately preceding equal number of calendar days. Refresh after posting. The dedicated route skips the workspace transaction download. Only the owner can query it.

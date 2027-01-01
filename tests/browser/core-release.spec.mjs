@@ -112,6 +112,8 @@ test('owner and billing staff complete the core business journey', async ({ page
       await verifyStaffEmail(staff);
       await staff.getByRole('button', { name: /verified my email|open workspace/i }).click();
       await expect(staff).toHaveURL(/\/dashboard$/);
+      await expect(staff.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+      await expect(staff.getByRole('region', { name: 'Business health' })).toHaveCount(0);
       await owner.reload();
       await expect(owner.getByText(staffEmail, { exact: true })).toBeVisible();
       for (const route of ['/purchases/new', '/inventory/new', '/reports', '/settings/team']) {

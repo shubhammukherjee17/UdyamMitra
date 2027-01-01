@@ -34,7 +34,7 @@ export function cashInputs(today: string, transactions: Iterable<Transaction>, m
   const byDate = new Map(days.map(d => [d.date, d]));
   const start = addCalendarDays(today, -56), middle = addCalendarDays(today, -28);
   const history = [{ incoming: 0, outgoing: 0 }, { incoming: 0, outgoing: 0 }];
-  let overdue = 0, undated = 0, immediate = 0, backlog = 0, overhead = 0;
+  let outstanding = 0, overdue = 0, undated = 0, immediate = 0, backlog = 0, overhead = 0;
   const recentDays = new Set<string>();
   const sources = new Set(schedules.filter(s => s.status === 'active').map(s => s.sourceId));
   const active = new Map(schedules.filter(s => s.status === 'active').map(s => [s.id, s.nextDate]));
@@ -80,6 +80,7 @@ export function cashInputs(today: string, transactions: Iterable<Transaction>, m
     const issued = dateOnly(t.date);
     if (date && date < issued) throw Error('Invalid invoice dates');
     if (t.type === 'sale_invoice') {
+      outstanding = safe(outstanding + remaining);
       if (!date) undated = safe(undated + remaining);
       else if (date < today) overdue = safe(overdue + remaining);
       else {
@@ -112,7 +113,7 @@ export function cashInputs(today: string, transactions: Iterable<Transaction>, m
   // Use the upper median for an even sample. Cap the suggested delay at the forecast horizon.
   let count = 0;
   const lag = samples < 5 ? null : delays.findIndex(n => (count += n) > samples / 2);
-  return { days, history, samples, lag, overdue, undated, immediate, backlog, overhead, sample: recentDays.size };
+  return { days, history, samples, lag, outstanding, overdue, undated, immediate, backlog, overhead, sample: recentDays.size };
 }
 
 export function projectCash(input: ReturnType<typeof cashInputs>, s: Scenario) {

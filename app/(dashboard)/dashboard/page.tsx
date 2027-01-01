@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { ArrowUpRight, RefreshCw, Plus, ShoppingBag, ReceiptText } from 'lucide-react';
 import { format, subDays, subMonths } from 'date-fns';
 import { useAuth } from '@/hooks/useAuth';
@@ -19,6 +20,8 @@ import { topFive } from '@/lib/workspace/ranking';
 import { ChatAssistant } from '@/components/ai/ChatAssistant';
 import { action, panel, rupees, ClosingCheck, Decisions, ReviewDialog } from '@/components/dashboard/DayReview';
 
+const BusinessHealth = dynamic(() => import('@/components/dashboard/BusinessHealth'));
+
 const label = 'text-xs font-medium text-zinc-400';
 const title = 'text-lg font-semibold tracking-tight text-white';
 const documentTypes = {
@@ -30,9 +33,9 @@ const currentDay = () => format(new Date(), 'yyyy-MM-dd');
 export default function DashboardPage() {
   const { businessId, business, checkPermission, isOwner, isClinic } = useAuth();
   const { transactions: records, access, transactionsReady, isLoading } = useTransactionStore();
-  const { dataReady, items, isLoading: masterLoading } = useMasterDataStore();
-  const { accounts, accountsReady, isLoading: bankLoading } = useBankStore();
-  const { expenses, expensesReady, isLoading: expenseLoading } = useExpenseStore();
+  const { dataReady, businessId: stockBusiness, items, isLoading: masterLoading } = useMasterDataStore();
+  const { accounts, businessId: bankBusiness, accountsReady, isLoading: bankLoading } = useBankStore();
+  const { expenses, businessId: expenseBusiness, expensesReady, isLoading: expenseLoading } = useExpenseStore();
   const { movements, visibility } = useOperationalCashFlow();
   const { parties, salesAvailable, purchasesAvailable } = usePartyBalances();
   const [day, setDay] = useState(currentDay);
@@ -158,6 +161,12 @@ export default function DashboardPage() {
           if (check instanceof HTMLDetailsElement) check.open = true;
         }}>Check closing balance</a>}
       </div>
+
+      {isOwner && businessId && !loading && ready && sales && purchases && costs && bank && stock &&
+        stockBusiness === businessId && bankBusiness === businessId && expenseBusiness === businessId &&
+        <BusinessHealth key={businessId + ':' + day + ':' + revision} businessId={businessId} today={day}
+          records={records} items={items} expenses={expenses} movements={movements}
+          opening={accounts.length ? Math.round(manual * 100) : null} />}
 
       {showDay && <section aria-label="Today’s figures" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {(['sales', 'receipts', 'expenses', 'payments'] as const).map(key => available[key] && <button key={key}
