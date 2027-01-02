@@ -1,5 +1,5 @@
 import type { Expense, Transaction } from '@/types';
-import { isPostedTransaction } from '@/lib/parties/ledger';
+import { moneyPaise, isPostedTransaction } from '@/lib/parties/ledger';
 import { recordedInvoiceAmounts } from '@/lib/sales/payment';
 import type { CashMovement } from '@/lib/transactions/cashFlow';
 import { addCalendarDays, calendarDaysBetween, followingDate, type RecurringSchedule } from '@/lib/recurring/schedule';
@@ -13,7 +13,8 @@ function safe(n: number) {
 }
 export function paise(n: number) {
   if (!Number.isFinite(n)) throw Error('Invalid balance');
-  return safe(Math.round(n * 100));
+  safe(Math.round(Math.abs(n) * 100 * (1 + Number.EPSILON)));
+  return moneyPaise(n);
 }
 function dateOnly(raw: string) {
   const day = raw.slice(0, 10);
@@ -48,7 +49,8 @@ export function cashInputs(today: string, transactions: Iterable<Transaction>, m
     }
   }
   const delays = Array<number>(limit + 1).fill(0);
-  let samples = 0;
+  const training = Array<number>(limit + 1).fill(0);
+  let samples = 0, trained = 0;
   for (const m of movements) {
     if (!m.day) throw Error('Invalid cash date');
     if (m.day > today) {
@@ -60,7 +62,9 @@ export function cashInputs(today: string, transactions: Iterable<Transaction>, m
     } else if (m.day >= start && m.day < today) {
       if (m.collectionDue && m.direction === 'inflow' && m.paise > 0) {
         const lag = calendarDaysBetween(dateOnly(m.collectionDue), m.day);
-        delays[Math.min(limit, Math.max(0, lag))]++;
+        const daysLate = Math.min(limit, Math.max(0, lag));
+        delays[daysLate]++;
+        if (m.day < middle) { training[daysLate]++; trained++; }
         samples++;
       }
       const previous = history[m.day < middle ? 0 : 1];
@@ -111,9 +115,18 @@ export function cashInputs(today: string, transactions: Iterable<Transaction>, m
     }
   }
   // Use the upper median for an even sample. Cap the suggested delay at the forecast horizon.
-  let count = 0;
-  const lag = samples < 5 ? null : delays.findIndex(n => (count += n) > samples / 2);
-  return { days, history, samples, lag, outstanding, overdue, undated, immediate, backlog, overhead, sample: recentDays.size };
+  function median(histogram: number[], size: number) {
+    let count = 0;
+    return size < 5 ? null : histogram.findIndex(n => (count += n) > size / 2);
+  }
+  const lag = median(delays, samples);
+  // Test the older 28-day median against the following 28 days without future leakage.
+  const expected = median(training, trained), tested = samples - trained;
+  const validation = expected === null || tested < 5 ? null : {
+    expected, tested, trained,
+    meanError: delays.reduce((sum, n, i) => sum + Math.abs(i - expected) * (n - training[i]), 0) / tested,
+  };
+  return { days, history, samples, lag, validation, outstanding, overdue, undated, immediate, backlog, overhead, sample: recentDays.size };
 }
 
 export function projectCash(input: ReturnType<typeof cashInputs>, s: Scenario) {

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { useBookToday } from '@/hooks/useBookToday';
 import { useAuth } from '@/hooks/useAuth';
 import { postWorkspaceAI } from '@/lib/ai/client';
 import { assistantSales } from '@/lib/parties/ledger';
@@ -15,7 +16,9 @@ export default function AIInsightsPage() {
   const { access, transactions, transactionsReady, isLoading, fetchTransactions } = useTransactionStore();
   const allowed = access?.businessId === businessId && (access?.scope === 'owner' || access?.scope === 'both');
   const ready = allowed && transactionsReady && !isLoading;
-  const report = useMemo(() => ready ? assistantSales(transactions, new Date(), true) : undefined, [ready, transactions]);
+  const today = useBookToday();
+  const report = useMemo(() => ready ? assistantSales(transactions, new Date(today + 'T00:00:00+05:30'), true)
+    : undefined, [ready, transactions, today]);
   const [answer, setAnswer] = useState<{ report: typeof report; text: Commentary }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -45,7 +48,7 @@ export default function AIInsightsPage() {
     <p>Review your figures locally. Cloud commentary is optional.</p>
     {!allowed ? <p>Sales and purchase access are required for this overview.</p>
       : isLoading ? <p role="status">Loading ledger…</p>
-      : !report ? <p>Complete totals unavailable. <button className="underline" onClick={() => void fetchTransactions()}>Reload ledger</button></p>
+      : !report ? <p>Complete totals unavailable. Check document dates, amounts and GST in Reports. <button className="underline" onClick={() => void fetchTransactions()}>Reload ledger</button></p>
       : !report.documents && !report.purchaseDocuments ? <p>No posted sales or purchases for {report.month} (IST). Add an invoice or bill to begin.</p>
       : <>
         <section className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 space-y-4">
@@ -57,10 +60,12 @@ export default function AIInsightsPage() {
                 <strong className="text-xl text-emerald-300 break-all">{currency.format(amount / 100)}</strong>
               </div>)}
           </div>
+          <p className="text-sm">Sales revenue excluding GST · {report.revenue.monthly === null
+            ? 'Review invoice subtotals and discounts' : currency.format(report.revenue.monthly / 100)} (local only)</p>
           <p className="text-sm">Loaded invoices and bills including tax, less credit and debit notes. Excludes drafts, cancellations and payments. These figures do not measure profit or cash flow.</p>
           <Link href="/reports" className="block underline">Review records in Reports</Link>
         </section>
-        <p>Choosing analysis sends only the month, two document counts and two amounts above to NVIDIA. No party names, invoices or notes are included. Manage cloud AI in <Link className="underline" href="/account">Account &amp; privacy</Link>.</p>
+        <p>Choosing analysis sends only the month, two document counts and tax-inclusive net sales and purchases to NVIDIA. No party names, invoices or notes are included. Manage cloud AI in <Link className="underline" href="/account">Account &amp; privacy</Link>.</p>
         <button disabled={pending} onClick={analyze} className="rounded-xl bg-emerald-400 p-3 font-semibold text-black disabled:opacity-60">
           {pending ? 'Requesting commentary…' : 'Send totals to NVIDIA for analysis'}
         </button>

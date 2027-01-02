@@ -105,7 +105,7 @@ Tap any suggestion below or ask a question!`
     setMessages(newMessages);
     setIsLoading(true);
 
-    const asksSales = /\bsales?\b/i.test(userMessage);
+    const asksSales = /\b(sales?|revenue)\b/i.test(userMessage);
     const instantLocalReply = processLocalQuery(userMessage, {
       ...context,
       sales: asksSales && complete && access?.scope && access.scope !== 'purchases'

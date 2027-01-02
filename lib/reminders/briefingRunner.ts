@@ -52,7 +52,7 @@ async function advance(business: DocumentReference, work: Progress, meter?: Mete
   const end = phase < 2 ? day : addCalendarDays(day, 7);
   const ledger = business.collection('transactions');
   const source = phase === 0 ? ledger.where('type', 'in', ['sale_invoice', 'sales_credit_note'])
-    .select('type', 'status', 'date', 'subTotal', 'discountTotal') :
+    .select('type', 'status', 'date', 'subTotal', 'discountTotal', 'taxAmountTotal', 'grandTotal') :
     phase === 1 ? business.collection('expenses').select('date', 'amount', 'isInventoryLoss', 'paymentMethod') :
     phase === 2 ? ledger.where('type', 'in', ['sale_invoice', 'purchase_invoice'])
       .select('type', 'status', 'dueDate', 'grandTotal', 'amountPaid', 'returnedTotal', 'category', 'purchaseRevision') :
@@ -65,8 +65,9 @@ async function advance(business: DocumentReference, work: Progress, meter?: Mete
   const page = await business.firestore.runTransaction(tx => tx.get(cursor ? query.startAfter(...cursor) : query), {
     readOnly: true, readTime,
   });
-  // Only legacy OCR candidates require line items to distinguish drafts from posted bills.
-  const legacy = phase === 2 ? page.docs.filter(doc => {
+  // Load lines only for missing subtotals and potential legacy OCR drafts.
+  const legacy = phase === 0 ? page.docs.filter(doc => doc.get('subTotal') == null) :
+    phase === 2 ? page.docs.filter(doc => {
     const row = doc.data();
     return row.type === 'purchase_invoice' && row.status === 'unpaid' && !row.purchaseRevision &&
       row.category === 'Scanned Receipt' && row.amountPaid === 0;

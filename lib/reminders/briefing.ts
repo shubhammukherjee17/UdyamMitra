@@ -1,5 +1,5 @@
 import type { Expense, Item, Transaction } from '@/types';
-import { moneyPaise, isPostedTransaction } from '@/lib/parties/ledger';
+import { moneyPaise, isPostedTransaction, inventoryLoss, inconsistentTax, documentRevenue, recordedPaise, bookDay } from '@/lib/parties/ledger';
 import { invoiceBalanceDue } from '@/lib/sales/payment';
 import { addCalendarDays, scheduleDay } from '@/lib/recurring/schedule';
 
@@ -18,26 +18,24 @@ function sum(a: number, b: number) {
   if (!Number.isSafeInteger(total)) throw Error('Amount out of range');
   return total;
 }
-function valid(n: number) {
-  return Number.isFinite(n) && n >= 0 && Number.isSafeInteger(Math.round(n * 100));
-}
 
 // Inputs are projected and date-filtered at the database. No names or notes are retained.
 export function salesActivity(t: Totals, row: Transaction) {
   if (!isPostedTransaction(row) || !['sale_invoice', 'sales_credit_note'].includes(row.type)) return;
-  const discount = row.discountTotal ?? 0;
-  if (!valid(row.subTotal) || !valid(discount) || discount > row.subTotal) { t.review++; return; }
+  const value = documentRevenue(row);
+  if (value === null || !bookDay(row.date)) { t.review++; return; }
+  if (inconsistentTax(row, value)) t.review++;
   const credit = row.type === 'sales_credit_note';
-  const net = (moneyPaise(row.subTotal) - moneyPaise(discount)) * (credit ? -1 : 1);
+  const net = value * (credit ? -1 : 1);
   if (row.date.slice(0, 10) === t.yesterday) {
     t.sales = sum(t.sales, net);
     if (!credit) t.saleCount++;
   } else t.priorSales = sum(t.priorSales, net);
 }
 export function expenseActivity(t: Totals, row: Expense) {
-  if (!valid(row.amount)) { t.review++; return; }
+  if (recordedPaise(row.amount) === null || !bookDay(row.date)) { t.review++; return; }
   const recent = row.date.slice(0, 10) === t.yesterday;
-  if (row.isInventoryLoss || row.paymentMethod === 'inventory_loss') {
+  if (inventoryLoss(row)) {
     if (recent) t.losses = sum(t.losses, moneyPaise(row.amount));
     return;
   }
@@ -47,8 +45,8 @@ export function expenseActivity(t: Totals, row: Expense) {
 export function obligations(t: Totals, row: Transaction) {
   if (!isPostedTransaction(row) || !['sale_invoice', 'purchase_invoice'].includes(row.type)) return;
   const balance = invoiceBalanceDue(row);
-  const due = row.dueDate?.slice(0, 10);
-  if (balance === null || !due || !Number.isFinite(Date.parse(due)) || new Date(due).toISOString().slice(0, 10) !== due) {
+  const due = bookDay(row.dueDate);
+  if (balance === null || !due) {
     t.review++;
     return;
   }

@@ -1,6 +1,6 @@
 import type { ReportCell, ReportColumn, ReportSnapshot, ReportTableData, Transaction } from '@/types';
-import { moneyPaise } from '@/lib/parties/ledger';
-import { cashDay } from '@/lib/transactions/cashFlow';
+import { documentRevenue, recordedPaise, moneyPaise } from '@/lib/parties/ledger';
+import { postingDay, cashDay } from '@/lib/transactions/cashFlow';
 import type { buildFinancialReports, ReportFilters, ReportInputs } from '@/lib/reports/financial';
 import { isReturnNote } from '@/lib/transactions/returns';
 
@@ -42,7 +42,10 @@ export function createReportDataset(
 
   switch (tab) {
     case 'pnl':
-      return metrics('Profit & Loss Statement', periodScope, [
+      return metrics('Profit & Loss Statement', periodScope + ' | Revenue excludes GST' +
+        (availability.sales && (model.quality.review || model.salesTotals.conflicts) ? ' | Provisional profit — check costs and invoice totals' : '') +
+        (completeProfit && model.quality.invalid ? ' | Invalid amounts — review entries' : '') +
+        (completeProfit && model.quality.priorReview ? ' | Prior profit provisional' : ''), [
         ['Total Sales Revenue', availability.sales ? pnl.revenue : null],
         ['Cost of Goods Sold (COGS)', availability.sales ? pnl.cogs : null],
         ['Gross Profit', availability.sales ? pnl.gross : null],
@@ -77,8 +80,9 @@ export function createReportDataset(
       const sales = tab === 'sales_register';
       const rows = (sales ? model.sales : model.purchases).map(row => {
         const sign = isReturnNote(row) ? -1 : 1;
-        return [cashDay(row.date), row.number, row.partyName, sign * (moneyPaise(row.subTotal) - moneyPaise(row.discountTotal)) / 100,
-          sign * row.taxAmountTotal, sign * row.grandTotal];
+        const amount = (n: number | null) => n === null ? null : sign * n / 100;
+        return [cashDay(row.date), row.number, row.partyName, amount(documentRevenue(row)),
+          amount(recordedPaise(row.taxAmountTotal)), amount(recordedPaise(row.grandTotal))];
       });
       return table(sales ? 'Sales Register' : 'Purchase Register', periodScope,
         [text('Date'), text('Bill No'), text('Party Name'), money('Taxable Value'), money('Tax Amount'), money('Grand Total')],
@@ -105,7 +109,7 @@ export function createReportDataset(
     }
     case 'day_book': {
       const tx = model.tx.filter(row => isReturnNote(row) || ['sale_invoice', 'purchase_invoice', 'payment_in', 'payment_out'].includes(row.type)).map(row => [
-        cashDay(row.date, row.paymentSource === 'collection'), row.type.replaceAll('_', ' '), row.number, row.partyName,
+        postingDay(row), row.type.replaceAll('_', ' '), row.number, row.partyName,
         isReturnNote(row) ? -row.grandTotal : row.grandTotal,
       ]);
       const costs = model.costs.map(row => [cashDay(row.date), 'expense', row.categoryName, row.notes || '', row.amount]);

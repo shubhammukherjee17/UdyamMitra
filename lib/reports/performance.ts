@@ -1,4 +1,4 @@
-import { isPostedTransaction, moneyPaise } from '@/lib/parties/ledger';
+import { isPostedTransaction, recordedPaise, inventoryLoss, documentRevenue, inconsistentTax } from '@/lib/parties/ledger';
 import type { Expense, Transaction } from '@/types';
 
 function safe(n: number) {
@@ -6,9 +6,9 @@ function safe(n: number) {
   return n;
 }
 function money(value: number) {
-  if (!Number.isFinite(value) || value < 0 || value * 100 > Number.MAX_SAFE_INTEGER)
-    throw Error('Check recorded amounts');
-  return moneyPaise(value);
+  const amount = recordedPaise(value);
+  if (amount === null) throw Error('Check recorded amounts');
+  return amount;
 }
 
 function figures() {
@@ -50,18 +50,19 @@ export function postSale(book: Book, t: Transaction, period: Period, detail: 'fu
   const sign = credit ? -1 : 1;
   const invoice = figures();
   invoice.invoices = credit ? 0 : 1;
-  const recorded = t.subTotal == null ? null : safe(money(t.subTotal) - money(t.discountTotal ?? 0));
-  if (recorded !== null && recorded < 0) throw Error('Discount exceeds subtotal');
+  const recorded = documentRevenue(t);
+  if (recorded === null) throw Error('Check invoice subtotal, discount and net amounts');
+  const conflict = inconsistentTax(t, recorded);
   const lines = t.items ?? [];
   const matched = lines.length > 0 && lines.every(line => Number.isFinite(line.netAmount)) &&
-    (recorded === null || lines.reduce((n, line) => safe(n + money(line.netAmount)), 0) === recorded);
+    (lines.reduce((n, line) => safe(n + money(line.netAmount)), 0) === recorded);
   for (const line of lines) {
     const value = figures();
     if (matched) value.revenue = sign * money(line.netAmount);
     const cost = credit && line.returnedCost != null ? line.returnedCost :
       line.purchasePrice == null ? undefined : line.quantity * line.purchasePrice;
     if (cost !== undefined) value.cost = sign * money(cost);
-    if (!cost || !matched) value.review++;
+    if (!cost || !matched || conflict) value.review++;
     if (credit) value.credits = -value.revenue;
     add(invoice, value);
     if (detail === 'full' && matched) add(bucket(book.products, line.itemId ? 'item:' + line.itemId : 'unknown',
@@ -69,7 +70,6 @@ export function postSale(book: Book, t: Transaction, period: Period, detail: 'fu
   }
   // Never invent a per-item split for old invoices without reconciling lines.
   if (!matched) {
-    if (recorded === null) throw Error('Missing invoice subtotal');
     invoice.revenue = sign * recorded;
     invoice.credits = credit ? recorded : 0;
     invoice.review = Math.max(1, invoice.review);
@@ -82,9 +82,14 @@ export function postSale(book: Book, t: Transaction, period: Period, detail: 'fu
     known ? t.partyName : 'Walk-in / unlinked', period), invoice);
 }
 
-export function postExpense(book: Book, row: Expense, period: Period) {
+export function postExpense(book: Book, row: Expense, period: Period, detail: 'full' | 'totals' = 'full') {
   const value = figures();
-  const loss = row.isInventoryLoss || row.paymentMethod === 'inventory_loss';
+  const loss = inventoryLoss(row);
+  if (detail === 'totals') {
+    const key = loss ? 'loss' : 'operating';
+    book[period][key] = safe(book[period][key] + money(row.amount));
+    return;
+  }
   if (loss) {
     value.loss = money(row.amount);
     add(bucket(book.products, row.lostItemId ? 'item:' + row.lostItemId : 'unknown',

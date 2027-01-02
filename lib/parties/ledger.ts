@@ -1,4 +1,4 @@
-import type { Party, Transaction } from '@/types';
+import type { Expense, Party, Transaction } from '@/types';
 import type { TransactionReadScope } from '@/lib/transactions/access';
 
 type Side = 'sales' | 'purchases';
@@ -31,19 +31,68 @@ const indiaDate = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 
+export const bookToday = (now = new Date()) => indiaDate.format(now);
+
+// Invoice dates are calendar fields. Collection timestamps are handled by cashDay.
+export function bookDay(raw?: string) {
+  const date = typeof raw === 'string' ? raw.slice(0, 10) : '';
+  if (!/^\d{4}-\d\d-\d\d$/.test(date)) return '';
+  const instant = Date.parse(date);
+  return Number.isFinite(instant) && new Date(instant).toISOString().slice(0, 10) === date ? date : '';
+}
+
+export function recordedPaise(value: number) {
+  if (!Number.isFinite(value) || value < 0) return null;
+  const scaled = value * 100;
+  const rounded = Math.round(scaled + scaled * Number.EPSILON);
+  return Number.isSafeInteger(rounded) ? rounded : null;
+}
+
+// Unsigned, after discounts, before tax. A missing header can be recovered
+// only from complete net line values. Never subtract line discounts twice.
+export function documentRevenue(row: Transaction): number | null {
+  const discount = recordedPaise(row.discountTotal ?? 0);
+  if (discount === null) return null;
+  if (row.subTotal != null) {
+    const subtotal = recordedPaise(row.subTotal);
+    return subtotal === null || discount > subtotal ? null : subtotal - discount;
+  }
+  if (!row.items?.length) return null;
+  let sum = 0;
+  for (const line of row.items) {
+    const amount = recordedPaise(line.netAmount);
+    if (amount === null || !Number.isSafeInteger(sum += amount)) return null;
+  }
+  return sum;
+}
+
+// Old imports can lack a tax breakdown. Do not infer that missing tax was zero.
+export function inconsistentTax(row: Transaction, base = documentRevenue(row)) {
+  if (row.taxAmountTotal == null || row.grandTotal == null) return false;
+  const tax = recordedPaise(row.taxAmountTotal);
+  return base === null || tax === null || base + tax !== recordedPaise(row.grandTotal);
+}
+
+export const inventoryLoss = (row: Expense) => !!row.isInventoryLoss || row.paymentMethod === 'inventory_loss';
+
 // Only call with a complete authorized snapshot. Never sum a page of search results.
 export function assistantSales(rows: readonly Transaction[], now = new Date(), includePurchases = false) {
-  const today = indiaDate.format(now);
+  const today = bookToday(now);
   const month = today.slice(0, 7);
   let all = 0, daily = 0, monthly = 0, documents = 0;
+  const revenue: Record<'daily' | 'monthly' | 'all', number | null> = { daily: 0, monthly: 0, all: 0 };
+  function include(period: keyof typeof revenue, amount: number | null) {
+    const before = revenue[period];
+    revenue[period] = before === null || amount === null || !Number.isSafeInteger(before + amount) ? null : before + amount;
+  }
   let purchaseDocuments = 0, netPurchases = 0;
   for (const row of rows) {
     const purchase = row.type === 'purchase_invoice' || row.type === 'purchase_debit_note';
     if (purchase ? !includePurchases : row.type !== 'sale_invoice' && row.type !== 'sales_credit_note') continue;
     if (!isPostedTransaction(row)) continue;
-    const date = row.date?.slice(0, 10);
-    if (!date || !/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)) ||
-        !Number.isFinite(row.grandTotal) || !Number.isSafeInteger(Math.round(row.grandTotal * 100))) return;
+    const date = bookDay(row.date);
+    if (!date || recordedPaise(row.grandTotal) === null) return;
+    if (inconsistentTax(row)) return;
     if (purchase) {
       if (date.startsWith(month)) {
         netPurchases += moneyPaise(row.grandTotal) * (row.type === 'purchase_invoice' ? 1 : -1);
@@ -53,6 +102,11 @@ export function assistantSales(rows: readonly Transaction[], now = new Date(), i
       continue;
     }
     const amount = netSalesPaise(row);
+    const base = documentRevenue(row);
+    const signed = base === null ? null : row.type === 'sales_credit_note' ? -base : base;
+    include('all', signed);
+    if (date === today) include('daily', signed);
+    if (date.startsWith(month)) include('monthly', signed);
     all += amount;
     if (date === today) daily += amount;
     if (date.startsWith(month)) {
@@ -61,7 +115,7 @@ export function assistantSales(rows: readonly Transaction[], now = new Date(), i
     }
     if (!Number.isSafeInteger(all) || !Number.isSafeInteger(daily) || !Number.isSafeInteger(monthly)) return;
   }
-  return { today, month, all, daily, monthly, documents, netPurchases, purchaseDocuments };
+  return { today, month, all, daily, monthly, documents, netPurchases, purchaseDocuments, revenue };
 }
 
 export function recordedTax(rows: readonly Transaction[]) {

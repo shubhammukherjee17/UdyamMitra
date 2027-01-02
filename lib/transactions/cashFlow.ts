@@ -1,6 +1,6 @@
 import { format, isValid, parseISO } from 'date-fns';
 import type { Expense, Transaction } from '@/types';
-import { isPostedTransaction, moneyPaise, postedPaymentPaise } from '@/lib/parties/ledger';
+import { bookToday, isPostedTransaction, inventoryLoss, bookDay, moneyPaise, postedPaymentPaise } from '@/lib/parties/ledger';
 
 type CashDirection = 'inflow' | 'outflow';
 export type CashMovement = {
@@ -16,10 +16,17 @@ export type CashMovement = {
 
 export function cashDay(date?: string, keepTimestamp = false) {
   const value = date ?? '';
-  // The app persists date-picker values at midnight UTC. A collection records a timestamp.
-  const calendarDate = !keepTimestamp && /^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/.test(value);
-  const parsed = parseISO(calendarDate ? value.slice(0, 10) : value);
+  // Preserve the entered calendar date. Only collections represent a real instant.
+  if (!keepTimestamp) return bookDay(value);
+  const parsed = parseISO(value);
   return isValid(parsed) ? format(parsed, 'yyyy-MM-dd') : '';
+}
+
+// A collection is an instant. Attribute it to the same IST day in browser and server reports.
+export function postingDay(row: Pick<Transaction, 'date' | 'paymentSource'>) {
+  if (row.paymentSource !== 'collection' || !/(Z|[+-]\d\d:\d\d)$/.test(row.date)) return bookDay(row.date);
+  const instant = parseISO(row.date);
+  return isValid(instant) ? bookToday(instant) : '';
 }
 
 export function cashMovements(transactions: Transaction[], expenses: Expense[] = []): CashMovement[] {
@@ -38,7 +45,7 @@ export function cashMovements(transactions: Transaction[], expenses: Expense[] =
     if (paise <= 0) continue;
     if (charge) linkedPaise.set(charge.id, (linkedPaise.get(charge.id) ?? 0) + paise);
     movements.push({
-      recordId: row.id, direction, day: cashDay(row.date, row.paymentSource === 'collection'), paise,
+      recordId: row.id, direction, day: postingDay(row), paise,
       ...(charge?.dueDate && direction === 'inflow' && row.paymentSource === 'collection'
         ? { collectionDue: charge.dueDate } : {}),
       partyId: row.partyId, itemIds: (charge?.items ?? row.items ?? []).map(item => item.itemId),
@@ -59,7 +66,7 @@ export function cashMovements(transactions: Transaction[], expenses: Expense[] =
 
   for (const expense of new Map(expenses.map(row => [row.id, row])).values()) {
     const paise = moneyPaise(expense.amount);
-    if (expense.isInventoryLoss || expense.paymentMethod === 'inventory_loss' || paise <= 0) continue;
+    if (inventoryLoss(expense) || paise <= 0) continue;
     movements.push({ recordId: expense.id, expense: true, direction: 'outflow', day: cashDay(expense.date), paise,
       partyId: expense.partyId, itemIds: [] });
   }

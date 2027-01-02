@@ -8,6 +8,23 @@
 - Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
 - The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
 
+### Unified financial intelligence
+
+For a valid comparison, match the business, date range, filters and permissions. An older briefing is a snapshot. New payments and corrections can change a live report. No existing ledger or briefing is rewritten.
+
+| Figure | Basis |
+| --- | --- |
+| Net invoiced sales | Posted invoices including GST less posted credit notes. Dashboard and local chat use this for sales. |
+| Revenue | Subtotal less discounts before GST, with credits reversed once. For legacy headers without a subtotal, use complete net lines. Ask “revenue today” locally. |
+| Profit | Revenue less recorded cost of sales, operating costs and stock losses. Credits reverse the recorded returned cost. Missing or zero costs and unmatched lines require review. |
+| Cash flow | Receipts and payments on their posting day, including unlinked amounts recorded on older paid invoices. Stock losses are excluded. |
+| Outstanding | Invoice total less recorded payments and return credits. Briefings only cover the disclosed range of dated balances. |
+
+* Open Reports → Profit & Loss and check the sales reconciliation against the Sales Register. The invoice total should match the revenue plus GST when the tax breakdown is complete. Inspect warnings before relying on provisional profit. Compare equal periods with Performance and Business Health. Dashboard, AI month and reporting defaults use IST. Date-picker values keep the entered day. Timed collections with an explicit offset use their IST posting day.
+* Chat computes revenue locally. AI Insights shows it separately and retains the existing opt-in payload of two tax-inclusive totals, document counts and month. No new ledger details leave the workspace for commentary.
+* Cash forecasting checks the median linked receipt delay in the older 28 days against the next 28 complete days. Require five receipts in each period. Mean absolute error is in days with delays clamped to 0–90. This only tests the delay assumption on observed receipts. It cannot establish collection probability or full cash forecast accuracy.
+* Run `npm test`, `npm run test:auth` and `npm run test:browser`. The shared fixture checks ₹88.50 invoiced, ₹75 revenue, ₹18 profit and ₹9.99 net cash from the same ledger. The mobile test compares the breakdown to the performance page. `npm run test:load:unified` reduces 800,000 synthetic invoices, 200,000 credit notes and 100,000 expenses in memory in bounded batches and checks exact paise without materializing customer or product rankings.
+
 ### Scheduled work, cost and capacity
 
 * Run `npm test` for the 100,000-job worker simulation. Run `npm run test:load:queue` on a clean Firestore emulator for 1,000 businesses. For 10,000 use `npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-queue-load --only firestore "node tests/load/queue.mjs --stress"`. Both fixtures include identical source IDs across tenants, a 351-invoice outlier and a daily briefing per 50 businesses. They verify every alert's owner and count, every edition's invoice count, lease cleanup, a forced expired deadline and an empty rerun. The harness invokes follow-up passes immediately. Production has a daily budget and scheduled recovery.

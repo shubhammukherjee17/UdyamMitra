@@ -1,3 +1,4 @@
+import { recordedPaise } from '@/lib/parties/ledger';
 import { z } from 'zod';
 import type { Transaction } from '@/types';
 import { invoicePayment } from '@/lib/sales/invoice';
@@ -12,8 +13,8 @@ export type PaymentRequest = z.infer<typeof paymentRequest>;
 
 export function recordedInvoiceAmounts(invoice: Pick<Transaction, 'grandTotal' | 'amountPaid' | 'status' | 'returnedTotal'>) {
   const toCents = (amount: number) => {
-    const value = Math.round((amount + Number.EPSILON) * 100);
-    if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(value)) {
+    const value = recordedPaise(amount);
+    if (value === null) {
       throw new Error('The invoice has an invalid total or recorded payment amount.');
     }
     return value;

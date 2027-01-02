@@ -1,6 +1,6 @@
 import type { Expense, Item, Transaction } from '@/types';
 import { invoiceBalanceDue } from '@/lib/sales/payment';
-import { isPostedTransaction, moneyPaise, netSalesPaise } from '@/lib/parties/ledger';
+import { isPostedTransaction, moneyPaise, netSalesPaise, documentRevenue, recordedPaise, bookDay } from '@/lib/parties/ledger';
 import type { CashMovement } from '@/lib/transactions/cashFlow';
 
 export const categories = {
@@ -33,6 +33,7 @@ export function dailyReview(day: string, records: Transaction[], movements: Cash
     group.count++;
     return selected === key && group.count > offset && group.rows.length < 20;
   }
+  let revenue: number | null = 0;
   const wanted = new Map<string, Row>();
   for (const m of movements) {
     if (m.day !== day) continue;
@@ -61,13 +62,17 @@ export function dailyReview(day: string, records: Transaction[], movements: Cash
     const sale = tx.type === 'sale_invoice';
     if ((sale || tx.type === 'sales_credit_note') && tx.date?.slice(0, 10) === day) {
       const value = netSalesPaise(tx);
-      if (!Number.isFinite(tx.grandTotal)) groups.sales.incomplete = true;
+      const base = documentRevenue(tx);
+      if (revenue !== null) {
+        const next: number = revenue + (sale ? 1 : -1) * (base ?? NaN);
+        revenue = Number.isSafeInteger(next) ? next : null;
+      }
+      if (recordedPaise(tx.grandTotal) === null) groups.sales.incomplete = true;
       else if (add('sales', value)) groups.sales.rows.push(documentRow(tx, value, sale ? 'Invoice' : 'Credit note'));
     }
     if ((!sale && tx.type !== 'purchase_invoice') || tx.status === 'paid') continue;
     const key = sale ? 'customers' : 'suppliers';
-    const due = tx.dueDate?.slice(0, 10);
-    const dated = due && /^\d{4}-\d{2}-\d{2}$/.test(due) && Number.isFinite(Date.parse(due)) ? due : '';
+    const dated = bookDay(tx.dueDate);
     const stage = sale && dated && dated <= day ? dated === day ? 'today' : 'overdue' : null;
     const balance = invoiceBalanceDue(tx);
     if (balance === null) {
@@ -88,7 +93,7 @@ export function dailyReview(day: string, records: Transaction[], movements: Cash
       detail: item.currentStock + ' ' + item.unit + ' left · Minimum ' + item.lowStockAlertLimit,
       href: '/inventory/' + encodeURIComponent(item.id) });
   }
-  return groups;
+  return Object.assign(groups, { revenue });
 }
 
 export function compareClose(opening: string, closing: string, net: number) {

@@ -35,7 +35,7 @@ test('owner can compare profit, filter losses and see expense growth on a phone'
     for (let i = 0; i < 21; i++) {
       batch.set(biz.collection('transactions').doc('sale' + i), {
         type: 'sale_invoice', date: today, subTotal: 100, discountTotal: 0, status: 'unpaid',
-        partyId: 'party', partyName: 'Ashok', number: 'S' + i, grandTotal: 118,
+        partyId: 'party', partyName: 'Ashok', number: 'S' + i, taxAmountTotal: 18, grandTotal: 118,
         items: [{ itemId: 'item' + i, name: 'Product ' + i, quantity: 1, netAmount: 100, purchasePrice: i ? 60 : 150 }],
       });
     }
@@ -43,6 +43,10 @@ test('owner can compare profit, filter losses and see expense growth on a phone'
       batch.set(biz.collection('expenses').doc(), { date, amount, categoryName: 'Rent', categoryId: 'rent' });
     }
     await batch.commit();
+    await page.goto('/reports');
+    const bridge = page.getByRole('region', { name: 'Sales reconciliation' });
+    for (const amount of ['₹2,100.00', '₹378.00', '₹2,478.00']) await expect(bridge).toContainText(amount);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await page.goto('/reports/performance');
     await expect(page.getByText('₹570.00', { exact: true })).toBeVisible();
     await expect(page.getByText(/Rent rose by/)).toContainText('₹80.00');

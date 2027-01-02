@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       const base = expenses ? business.collection('expenses').select('date', 'categoryName', 'categoryId',
         'amount', 'isInventoryLoss', 'paymentMethod', 'lostItemId', 'lostItemName') :
         business.collection('transactions').where('type', 'in', ['sale_invoice', 'sales_credit_note'])
-          .select('date', 'type', 'status', 'items', 'partyId', 'partyName', 'subTotal', 'discountTotal');
+          .select('date', 'type', 'status', 'items', 'partyId', 'partyName', 'subTotal', 'discountTotal', 'taxAmountTotal', 'grandTotal');
       const size = expenses ? 250 : 100;
       const page = base.where('date', '>=', prior).where('date', '<', addCalendarDays(end, 1))
         .orderBy('date', 'desc').orderBy(FieldPath.documentId(), 'desc').limit(size);

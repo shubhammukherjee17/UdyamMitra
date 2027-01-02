@@ -53,6 +53,10 @@ test('briefing is opt-in, owner-only, ignores private fields and deduplicates co
     type: 'sale_invoice', status: 'partially_paid', date: yesterday, dueDate: today, subTotal: 100, discountTotal: 10,
     grandTotal: 100, amountPaid: 40, returnedTotal: 10, partyName: 'private-customer', notes: 'private-note',
   });
+  batch.set(shop.collection('transactions').doc('missing-header'), {
+    type: 'sale_invoice', status: 'paid', date: yesterday, grandTotal: 11.8, taxAmountTotal: 1.8,
+    items: [{ netAmount: 10, name: 'private-line' }],
+  });
   for (const itemId of ['', 'tracked']) batch.set(shop.collection('transactions').doc('legacy' + itemId), {
     type: 'purchase_invoice', status: 'unpaid', dueDate: today, category: 'Scanned Receipt',
     amountPaid: 0, grandTotal: 30, items: [{ itemId }],
@@ -68,7 +72,8 @@ test('briefing is opt-in, owner-only, ignores private fields and deduplicates co
   assert.equal(editions.length, 1);
   const [edition] = editions;
   assert.equal(edition.day, today);
-  assert.equal(edition.sales, 301 * 9000);
+  assert.equal(edition.sales, 301 * 9000 + 1000);
+  assert.equal(edition.review, 0);
   assert.equal(edition.due, 301 * 5000);
   assert.equal(edition.expenses, 2000);
   assert.equal(edition.bills, 3000);

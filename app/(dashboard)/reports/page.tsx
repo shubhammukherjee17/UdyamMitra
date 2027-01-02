@@ -19,6 +19,7 @@ import { useExpenseStore } from '@/store/useExpenseStore';
 import { useReportStore } from '@/store/useReportStore';
 import { useBankStore } from '@/store/useBankStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
+import { useBookToday } from '@/hooks/useBookToday';
 import { buildFinancialReports, type ReportFilters } from '@/lib/reports/financial';
 import { createReportDataset, reportCellText, reportExportRows, type ReportTab } from '@/lib/reports/datasets';
 import { ReportTable } from '@/components/reports/ReportTable';
@@ -74,8 +75,9 @@ export default function ReportsPage() {
   const [forecastOpen, setForecastOpen] = useState(initialView === 'forecast');
   const [activeTab, setActiveTab] = useState<ReportTab>(initialView === 'day_book' ? 'day_book'
     : initialView === 'receivables_aging' || initialView === 'payables_aging' ? initialView : 'pnl');
+  const today = useBookToday();
   const [applied, setApplied] = useState<ReportFilters>(() => {
-    const now = new Date();
+    const now = new Date(today + 'T12:00:00');
     if (initialView === 'day_book') {
       const day = format(now, 'yyyy-MM-dd');
       return { start: day, end: day, partyId: 'all', itemId: 'all' };
@@ -91,7 +93,6 @@ export default function ReportsPage() {
   const [saving, setSaving] = useState(false);
   const [filterError, setFilterError] = useState('');
 
-  const today = format(new Date(), 'yyyy-MM-dd');
   const isLoading = txLoading || inventoryLoading || expensesLoading || bankingLoading;
   const balanceTab = activeTab === 'balance_sheet';
   const stockTab = activeTab === 'stock' || activeTab === 'dead_stock';
@@ -117,10 +118,10 @@ export default function ReportsPage() {
   const model = useMemo(() => buildFinancialReports({
     transactions, expenses, items, parties, accounts, movements, availability,
   }, reportRange, today, resolvedParty), [transactions, expenses, items, parties, accounts, movements, availability, reportRange, today, resolvedParty]);
-  const dataset = createReportDataset(activeTab, model, reportRange, today, availability, {
+  const dataset = useMemo(() => createReportDataset(activeTab, model, reportRange, today, availability, {
     party: parties.find(row => row.id === applied.partyId)?.name,
     item: items.find(row => row.id === applied.itemId)?.name,
-  });
+  }), [activeTab, model, reportRange, today, availability, parties, items, applied.partyId, applied.itemId]);
   const pages = Math.max(1, Math.ceil(dataset.rows.length / pageSize));
   const currentPage = Math.min(page, pages);
   const agingRows = model.aging.filter(row => activeTab === 'receivables_aging' ? row.balance < 0 : row.balance > 0);
@@ -342,14 +343,29 @@ export default function ReportsPage() {
               : <p className="text-sm text-zinc-400">Posted sales records are unavailable for GSTR-1 review.</p>
           )}
 
-          {!isLoading && activeTab === 'pnl' && availability.sales && availability.expenses && (
+          {!isLoading && activeTab === 'pnl' && availability.sales && (
+            <section aria-label="Sales reconciliation" className="rounded-2xl border border-white/10 bg-zinc-950 p-5 text-sm text-zinc-300">
+              <h3 className="font-semibold text-white">How sales reconcile</h3>
+              <dl className="my-3 grid gap-3 sm:grid-cols-3">
+                {([['Revenue after discounts', model.salesTotals.base], ['Output GST', model.salesTotals.tax],
+                  ['Net invoiced sales', model.salesTotals.invoiced]] as const).map(([name, amount]) =>
+                  <div key={name}><dt>{name}</dt><dd className="break-all text-lg font-semibold text-white">
+                    {reportCellText(amount, { label: name, format: 'money' })}</dd></div>)}
+              </dl>
+              <p>Credit notes reduce sales. Profit uses revenue before GST. Cash flow follows actual payments.</p>
+              {!!model.salesTotals.conflicts && <p className="mt-2 text-amber-300">{model.salesTotals.conflicts} document(s) need review. Check subtotals, tax and invoice totals in the Sales Register.</p>}
+              {!!model.quality.review && <p className="mt-2 text-amber-300">Provisional profit. Check missing or zero costs and unmatched invoice lines.</p>}
+              {availability.expenses && model.quality.invalid && <p role="alert">Profit unavailable. Check recorded sales and expenses.</p>}
+            </section>
+          )}
+          {!isLoading && activeTab === 'pnl' && availability.sales && availability.expenses && !model.quality.invalid && (
             <section className="rounded-2xl border border-white/5 bg-[#0A0A0A] p-5">
               <h3 className="mb-4 font-semibold text-white">Profit Breakdown</h3>
               <div className="h-[250px] min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={[
                     { name: 'Sales', amount: model.pnl.revenue }, { name: 'Cost of sales', amount: model.pnl.cogs },
-                    { name: 'Expenses', amount: model.pnl.operating + model.pnl.losses }, { name: 'Net profit', amount: model.pnl.net },
+                    { name: 'Expenses', amount: (model.pnl.operating ?? 0) + (model.pnl.losses ?? 0) }, { name: 'Net profit', amount: model.pnl.net },
                   ]}>
                     <CartesianGrid stroke="#282828" vertical={false} /><XAxis dataKey="name" /><YAxis />
                     <Tooltip /><Bar dataKey="amount" fill="#33D17A" maxBarSize={60} />

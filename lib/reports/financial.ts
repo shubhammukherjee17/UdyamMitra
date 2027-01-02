@@ -1,8 +1,9 @@
 import { differenceInCalendarDays, endOfDay, format, parseISO, subDays } from 'date-fns';
 import type { Expense, Item, Party, Transaction } from '@/types';
 import type { BankAccount } from '@/lib/banking/accounts';
-import { buildPartyLedger, excludeVoidedPayments, isPostedTransaction, moneyPaise, partyAging, partyBalance, partyLedgerPeriod, postedPaymentPaise } from '@/lib/parties/ledger';
-import { cashDay, cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
+import { accumulator, metrics, postExpense, postSale } from '@/lib/reports/performance';
+import { documentRevenue, recordedPaise, buildPartyLedger, excludeVoidedPayments, isPostedTransaction, moneyPaise, partyAging, partyBalance, partyLedgerPeriod, postedPaymentPaise } from '@/lib/parties/ledger';
+import { postingDay, cashDay, cashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
 import { isReturnNote } from '@/lib/transactions/returns';
 
 export type ReportFilters = { start: string; end: string; partyId: string; itemId: string };
@@ -29,7 +30,7 @@ function ledgerEntriesThrough(transactions: Transaction[], end: string) {
   const futurePayments = new Map<string, number>();
   const included: Transaction[] = [];
   for (const row of transactions) {
-    const day = cashDay(row.date, row.paymentSource === 'collection');
+    const day = postingDay(row);
     if (!day || !isPostedTransaction(row)) continue;
     if (day <= end) {
       included.push({ ...row, date: parseISO(day).toISOString() });
@@ -55,14 +56,14 @@ export function selectPeriodEntries(transactions: Transaction[], expenses: Expen
   const posted = transactions.filter(isPostedTransaction);
   const byId = new Map(posted.map(row => [row.id, row]));
   const matchParty = (id?: string) => filters.partyId === 'all' || id === filters.partyId;
-  const tx = posted.filter(row => inRange(cashDay(row.date, row.paymentSource === 'collection'), filters) &&
+  const tx = posted.filter(row => inRange(postingDay(row), filters) &&
     matchParty(row.partyId) && (filters.itemId === 'all' ||
       ((row.linkedInvoiceId && byId.get(row.linkedInvoiceId)?.items) || row.items || []).some(line => line.itemId === filters.itemId)));
   const costs = expenses.filter(row => inRange(cashDay(row.date), filters) && matchParty(row.partyId) &&
     (filters.itemId === 'all' || row.lostItemId === filters.itemId));
   const invoices = tx.filter(row => isSale(row) || isPurchase(row)).map(row => {
     if (filters.itemId === 'all') return row;
-    const items = row.items.filter(line => line.itemId === filters.itemId);
+    const items = (row.items ?? []).filter(line => line.itemId === filters.itemId);
     const discountTotal = sumMoney(items, line => line.discount);
     return {
       ...row, items, discountTotal,
@@ -75,16 +76,35 @@ export function selectPeriodEntries(transactions: Transaction[], expenses: Expen
 }
 
 function profitAndLoss(entries: ReturnType<typeof selectPeriodEntries>) {
-  const revenue = sumMoney(entries.sales, row => noteSign(row) * (row.subTotal - (row.discountTotal ?? 0)));
-  const cogs = entries.sales.reduce((sum, row) =>
-    sum + noteSign(row) * (row.items ?? []).reduce((cost, line) => cost + moneyPaise(
-      (isReturnNote(row) ? line.returnedCost : undefined) ?? line.quantity * (line.purchasePrice ?? 0),
-    ), 0), 0) / 100;
-  const gross = decimalMoney(revenue - cogs);
-  const isLoss = (row: Expense) => row.isInventoryLoss || row.paymentMethod === 'inventory_loss';
-  const operating = sumMoney(entries.costs.filter(row => !isLoss(row)), row => row.amount);
-  const losses = sumMoney(entries.costs.filter(isLoss), row => row.amount);
-  return { revenue, cogs, gross, operating, losses, net: decimalMoney(gross - operating - losses) };
+  const book = accumulator();
+  try {
+    for (const row of entries.sales) postSale(book, row, 'current', 'totals');
+    for (const row of entries.costs) postExpense(book, row, 'current', 'totals');
+    const f = metrics(book.current);
+    return { review: f.review, invalid: false, pnl: {
+      revenue: f.revenue / 100, cogs: f.cost / 100, gross: f.gross / 100,
+      operating: f.operating / 100, losses: f.loss / 100, net: f.net / 100,
+    } };
+  } catch {
+    // Other reports can still be inspected. Never publish a partial profit total.
+    return { review: 0, invalid: true, pnl: {
+      revenue: null, cogs: null, gross: null, operating: null, losses: null, net: null,
+    } };
+  }
+}
+
+function registerTotals(rows: Transaction[]) {
+  let base = 0, tax = 0, invoiced = 0, conflicts = 0;
+  for (const row of rows) {
+    const value = documentRevenue(row), gst = recordedPaise(row.taxAmountTotal), total = recordedPaise(row.grandTotal);
+    if (value === null || gst === null || total === null || value + gst !== total) conflicts++;
+    const sign = noteSign(row);
+    base += sign * (value ?? NaN);
+    tax += sign * (gst ?? NaN);
+    invoiced += sign * (total ?? NaN);
+  }
+  const rupees = (n: number) => Number.isSafeInteger(n) ? n / 100 : null;
+  return { base: rupees(base), tax: rupees(tax), invoiced: rupees(invoiced), conflicts };
 }
 
 export function buildFinancialReports(input: ReportInputs, filters: ReportFilters, today: string, selectedPartyId: string) {
@@ -96,10 +116,12 @@ export function buildFinancialReports(input: ReportInputs, filters: ReportFilter
   const previous = selectPeriodEntries(transactions, expenses, {
     ...filters, start: format(subDays(start, span), 'yyyy-MM-dd'), end: format(subDays(start, 1), 'yyyy-MM-dd'),
   });
-  const pnl = profitAndLoss(period);
-  const priorProfit = profitAndLoss(previous).net;
+  const { pnl, review, invalid } = profitAndLoss(period);
+  const prior = profitAndLoss(previous);
+  const priorProfit = prior.pnl.net;
+  const salesTotals = registerTotals(period.sales), purchaseTotals = registerTotals(period.purchases);
   const todayEntries = transactions.filter(row => {
-    const day = cashDay(row.date, row.paymentSource === 'collection');
+    const day = postingDay(row);
     return day && day <= today;
   });
   const reportParty = filters.partyId === 'all' ? selectedPartyId : filters.partyId;
@@ -156,9 +178,9 @@ export function buildFinancialReports(input: ReportInputs, filters: ReportFilter
   return {
     ...period, pnl, priorProfit, cash, selectedParty, ledger, aging, itemStock, deadStock,
     balance: { bank, inventory, receivable, payable, gst, assets, liabilities, equity },
-    outputGST: sumMoney(period.sales, row => noteSign(row) * row.taxAmountTotal),
-    inputGST: sumMoney(period.purchases, row => noteSign(row) * row.taxAmountTotal),
-    taxableSales: pnl.revenue, taxablePurchases: sumMoney(period.purchases, row => noteSign(row) * (row.subTotal - (row.discountTotal ?? 0))),
+    salesTotals, purchaseTotals, quality: { review, invalid, priorReview: prior.review, priorInvalid: prior.invalid },
+    outputGST: salesTotals.tax, inputGST: purchaseTotals.tax,
+    taxableSales: salesTotals.base, taxablePurchases: purchaseTotals.base,
     stockValue: sumMoney(itemStock, row => row.value),
   };
 }

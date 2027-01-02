@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { ArrowUpRight, RefreshCw, Plus, ShoppingBag, ReceiptText } from 'lucide-react';
@@ -13,6 +13,7 @@ import { useExpenseStore } from '@/store/useExpenseStore';
 import { usePartyBalances } from '@/hooks/usePartyBalances';
 import { useOperationalCashFlow } from '@/hooks/useOperationalCashFlow';
 import { manualAccountTotals } from '@/lib/banking/accounts';
+import { useBookToday } from '@/hooks/useBookToday';
 import { excludeVoidedPayments, isPostedTransaction, moneyPaise, partyBalanceTotals } from '@/lib/parties/ledger';
 import { cashTotals, dailyCashTotals, visibleCashTotals } from '@/lib/transactions/cashFlow';
 import { categories, dailyReview, transactionLink, type Category } from '@/lib/workspace/daily';
@@ -29,7 +30,6 @@ const documentTypes = {
   sale_invoice: 'Sale', purchase_invoice: 'Bill', payment_in: 'Receipt', payment_out: 'Payment',
   estimate: 'Quotation', purchase_order: 'Order', sales_credit_note: 'Credit note', purchase_debit_note: 'Debit note',
 };
-const currentDay = () => format(new Date(), 'yyyy-MM-dd');
 
 export default function DashboardPage() {
   const { businessId, business, checkPermission, isOwner, isClinic } = useAuth();
@@ -39,23 +39,16 @@ export default function DashboardPage() {
   const { expenses, businessId: expenseBusiness, expensesReady, isLoading: expenseLoading } = useExpenseStore();
   const { movements, visibility } = useOperationalCashFlow();
   const { parties, salesAvailable, purchasesAvailable } = usePartyBalances();
-  const [day, setDay] = useState(currentDay);
+  const day = useBookToday();
   const [revision, setRevision] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [review, setReview] = useState<{ key: Category; offset: number }>();
   const [timeframe, setTimeframe] = useState('this_month');
   const [offset, setOffset] = useState(0);
-  useEffect(() => {
-    const update = () => setDay(currentDay());
-    const timer = window.setInterval(update, 60000);
-    document.addEventListener('visibilitychange', update);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', update); };
-  }, []);
 
   async function refresh() {
     if (refreshing) return;
     setRefreshing(true);
-    setDay(currentDay());
     setRevision(value => value + 1);
     try {
       await Promise.all([
@@ -175,6 +168,7 @@ export default function DashboardPage() {
           onClick={() => open(key)} className={panel + ' flex flex-col text-left hover:border-emerald-400/60'}>
           <span className="flex w-full items-center justify-between gap-1 text-sm font-medium">{categories[key]}<ArrowUpRight size={16} className="shrink-0 text-zinc-400" /></span>
           <strong className={'my-2 block text-xl tracking-tight tabular-nums sm:text-2xl ' + (key === 'receipts' ? 'text-emerald-300' : 'text-white')}>{money(key)}</strong>
+          {key === 'sales' && <span className={label}>{groups.revenue === null ? 'Check revenue entries' : 'Revenue excl. GST · ' + rupees(groups.revenue)}</span>}
           <span className={label}>{{ sales: 'After returns · incl. GST', receipts: 'Includes earlier dues', expenses: 'Excludes stock losses', payments: 'Paid against bills' }[key]}</span>
         </button>)}
       </section>}

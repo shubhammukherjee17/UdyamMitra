@@ -43,14 +43,20 @@ export function processLocalQuery(query: string, context?: BusinessContext): str
   const normalized = text.replace(/[?.!]+$/, '').replace(/\s+/g, ' ').trim();
   if (/\b(sales?|revenue|biki|bikri)\b/.test(normalized)) {
     const request = normalized.replace(/^(?:show(?: me)?|what (?:are|is|were)|how much (?:are|were)) (?:my |our |the )?/, '');
-    const period = /^(?:(?:total )?sales (?:for )?today|today'?s? (?:total )?sales)$/.test(request) ? 'daily'
-      : /^(?:(?:total )?sales (?:for )?this month|this month'?s? sales)$/.test(request) ? 'monthly'
-      : /^(?:total sales|all time sales|sales all time)$/.test(request) ? 'all' : null;
+    const revenue = /\brevenue\b/.test(request);
+    const metric = request.replace(/\brevenue\b/, 'sales');
+    const period = /^(?:(?:total )?sales (?:for )?today|today'?s? (?:total )?sales)$/.test(metric) ? 'daily'
+      : /^(?:(?:total )?sales (?:for )?this month|this month'?s? sales)$/.test(metric) ? 'monthly'
+      : /^(?:total sales|all time sales|sales all time)$/.test(metric) ? 'all' : null;
     if (!period) return 'For exact totals, ask “sales today”, “sales this month” or “total sales”. For other periods and filters, open Reports → Sales Register.';
     const totals = context?.sales;
     if (!totals) return 'A complete sales ledger is unavailable. Check your sales access or refresh the workspace before retrying.';
     const label = period === 'daily' ? totals.today : period === 'monthly' ? totals.month : 'All dates';
-    const amount = totals[period];
+    const amount = revenue ? totals.revenue?.[period] : totals[period];
+    if (amount == null) return 'Revenue unavailable. Review invoice subtotals and discounts in Reports.';
+    if (revenue) return '**Revenue excluding GST • ' + label + ' (IST)**\n\n' +
+      (amount < 0 ? '−' : '') + formatINR(amount / 100) +
+      '\n\nAfter discounts and credit notes. Check Reports → Profit & Loss for costs and profit.';
     return '**Net invoiced sales • ' + label + ' (IST)**\n\n' + (amount < 0 ? '−' : '') + formatINR(amount / 100) +
       '\n\nPosted invoices including tax, less credit notes by document date. Payments, drafts and cancellations excluded. Based on the loaded ledger. Check Reports → Sales Register.';
   }

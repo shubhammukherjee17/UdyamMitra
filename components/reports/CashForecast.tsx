@@ -74,6 +74,10 @@ export default function CashForecast({ businessId, today, transactions, movement
     {inputs.lag === null ? <p>Delay estimate needs five linked customer receipts with invoice due dates in the last 56 complete days. Found {inputs.samples}.</p>
       : <p>Typical delay across {inputs.samples} linked receipts over 56 complete days was {inputs.lag === 90 ? '90+' : inputs.lag} days.
         {' '}<button type="button" className="min-h-11 text-emerald-300 underline" onClick={() => setDelay(inputs.lag ?? 0)}>Use observed delay</button></p>}
+    {inputs.validation ? <p className="text-sm text-zinc-300">Delay backtest · The older 28 days suggested {inputs.validation.expected} days late.
+      Across {inputs.validation.tested} linked receipts in the next 28 days, the average absolute error was {inputs.validation.meanError.toFixed(1)} days.
+      Early payments count as on time. Delays are capped at 90 days. Unpaid invoices are excluded.</p>
+      : <p className="text-sm text-zinc-400">Delay backtest unavailable. Each 28-day period needs five linked receipts.</p>}
     <label className="flex items-start gap-3"><input type="checkbox" className="mt-1" checked={overhead} onChange={e => setOverhead(e.target.checked)} />
       Include other spending at the last 56 days’ pace ({money(inputs.overhead)} recorded across {inputs.sample} days). One-off costs may overstate this estimate.</label>
     {!result ? <p role="alert">Enter opening cash and a non-negative reserve in rupees, with up to two decimal places.</p> : <>
