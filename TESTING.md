@@ -8,6 +8,15 @@
 - Example schedules are 12 monthly or 3 annual test charges. Orders are per business. One open subscription blocks switching until cancelled or expired. The separate server-only collections `_razorpayTestPlans` and `_razorpayTestSubscriptions` do not update paid access, trial dates, sales or bank balances.
 - The auth suite uses mocked Razorpay API responses and real local Firestore and Auth emulators. Browser tests intercept billing calls. They cannot verify merchant activation, provider availability, UPI mandates or settlement. Live billing requires a separate reviewed release with approved pricing, paid entitlements, reconciliation, refund handling and verified merchant settlement details.
 
+### Daily briefings and proactive alerts
+
+As the owner, open Dashboard → Daily briefing → Enable daily briefing. Check the bell, open the briefing, mark it read and reload. Turn off briefings and confirm deletion, then check the active inbox is gone. Staff must see neither the panel nor the bell entry. Restoring a backup discards these editions and requires fresh opt-in.
+
+* The existing reminders queue processes due businesses once daily. Opening the app also checks for a missing IST edition. An edition is a dated snapshot. No email, push or customer message is sent. Seven editions are retained.
+* Compare yesterday’s net sales and operating expenses with the preceding seven calendar days including zeros. Look for a sales decline of at least 25% or expense growth of at least 50% against a positive average. Check stock losses separately. Verify dated invoice balances from 30 days ago through six days ahead and stocked products expiring today through six days ahead. Undated bills and older arrears require separate review.
+* Run `npm test`, `npm run test:auth` and `npm run test:browser` with the local demo emulators as appropriate. The briefing tests cover same-date pagination, concurrent opt-in, legacy receipts, checkpointing, ownership transfer, restore, retention and the mobile journey.
+* `npm run test:load:briefing` checks arithmetic over one million invoices plus 100,000 expenses and 100,000 products in memory. `npm run test:load:briefing-db` races three deliveries over 10,000 same-date invoices in the Firestore emulator and checks resumed totals. Database reads scale with records in the date windows. Each visit is bounded by time and page count. Large workspaces can need multiple visits. Monitor pending and failed counts in the reminders job. An unfinished edition is never shown and a new day starts a fresh snapshot.
+
 ### Business health and early warnings
 
 - Open Today as a business owner. The panel uses the general business records in the current workspace and reads active expense schedules. It recalculates on dashboard load, date change or Refresh records. It does not create transactions, send messages or run a background monitor. Staff should never receive the panel.

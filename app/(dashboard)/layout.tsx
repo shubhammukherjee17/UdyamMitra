@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo } from 'react';
 import { usePathname } from 'next/navigation';
+import { BriefingProvider } from '@/components/dashboard/BriefingProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { useMasterDataStore } from '@/store/useMasterDataStore';
 import { useTransactionStore } from '@/store/useTransactionStore';
@@ -92,8 +93,8 @@ function WorkspaceContent({ children }: { children: React.ReactNode }) {
       void store.fetchTransactions();
     }
   }, [path]);
-  const { user, businessId, checkPermission } = useAuth();
-  return (
+  const { user, businessId, checkPermission, isOwner } = useAuth();
+  const content = (
     <>
       <DashboardLayout>
         <PermissionGuard>{children}</PermissionGuard>
@@ -101,4 +102,5 @@ function WorkspaceContent({ children }: { children: React.ReactNode }) {
       {path !== '/sales/new' && path !== '/dashboard' && path !== '/sales/collections' && path !== '/inventory' && user && businessId && checkPermission('aiTools') && <ChatAssistant />}
     </>
   );
+  return isOwner && businessId && user ? <BriefingProvider key={businessId + ':' + user.uid} businessId={businessId}>{content}</BriefingProvider> : content;
 }

@@ -109,6 +109,8 @@ export function prepareRestoredDocument(path: string, data: DocumentData, destin
     data.cancelledAt = now;
     data.cancelledBy = uid;
   }
+  // Restored workspaces must opt in again. Drop the previous owner's private digest.
+  if (path === '_reminderSchedules/owner-daily') return { enabled: false };
   if (path.startsWith('_reminderSchedules/')) {
     data.preferences = { ...data.preferences, invoices: false, stock: false };
     delete data.progress;

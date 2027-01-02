@@ -20,6 +20,7 @@ import { topFive } from '@/lib/workspace/ranking';
 import { ChatAssistant } from '@/components/ai/ChatAssistant';
 import { action, panel, rupees, ClosingCheck, Decisions, ReviewDialog } from '@/components/dashboard/DayReview';
 
+const DailyBriefing = dynamic(() => import('@/components/dashboard/DailyBriefing'));
 const BusinessHealth = dynamic(() => import('@/components/dashboard/BusinessHealth'));
 
 const label = 'text-xs font-medium text-zinc-400';
@@ -162,6 +163,7 @@ export default function DashboardPage() {
         }}>Check closing balance</a>}
       </div>
 
+      {businessId && isOwner && <div id="briefing" className="scroll-mt-6"><DailyBriefing /></div>}
       {isOwner && businessId && !loading && ready && sales && purchases && costs && bank && stock &&
         stockBusiness === businessId && bankBusiness === businessId && expenseBusiness === businessId &&
         <BusinessHealth key={businessId + ':' + day + ':' + revision} businessId={businessId} today={day}

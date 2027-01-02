@@ -6,6 +6,7 @@ import { useNotificationStore } from '@/store/useNotificationStore';
 import { WorkspaceDialog } from '@/components/ui/WorkspaceDialog';
 import { useSystemNotifications } from '@/hooks/useSystemNotifications';
 import { usePermission } from '@/hooks/useAuth';
+import { useBriefings, useUnreadBriefings } from '@/components/dashboard/BriefingProvider';
 import Link from 'next/link';
 
 const icons = { success: CheckCircle2, error: XCircle, warning: AlertTriangle, info: Info };
@@ -14,7 +15,9 @@ const buttonClass = 'rounded-lg p-2 text-zinc-300 hover:bg-white/10 focus-visibl
 
 export function NotificationTray({ onClose }: { onClose: () => void }) {
   const { notifications, markAsRead, markAllAsRead, clearAll, removeNotification } = useNotificationStore();
-  const unreadCount = notifications.filter(notification => !notification.isRead).length;
+  const briefing = useBriefings();
+  const unread = useUnreadBriefings();
+  const unreadCount = unread + notifications.filter(notification => !notification.isRead).length;
   const { permission, requestPermission } = useSystemNotifications();
   const sales = usePermission('sales');
   const inventory = usePermission('inventory');
@@ -28,11 +31,12 @@ export function NotificationTray({ onClose }: { onClose: () => void }) {
         {!!notifications.length && <button type="button" aria-label="Clear all notifications" className={buttonClass} onClick={clearAll}><Trash2 className="h-4 w-4" /></button>}
         <button type="button" autoFocus aria-label="Close notifications" className={buttonClass} onClick={onClose}><X className="h-5 w-5" /></button>
       </div>
+      {briefing && <Link href="/dashboard#briefing" onClick={onClose} className="block border-b border-white/10 px-4 py-3 text-sm font-semibold text-emerald-300">Daily briefing{unread ? ' · ' + unread + ' unread' : ''}</Link>}
       {(sales || inventory) && <div className="border-b border-white/10 px-4 py-3">
         <Link href="/reminders" onClick={onClose} className="text-sm font-semibold text-emerald-300 underline">Scheduled reminders</Link>
       </div>}
       <div className="max-h-[60dvh] overflow-y-auto">
-        {!notifications.length ? <p className="flex items-center justify-center gap-2 p-8 text-sm text-zinc-400"><Bell className="h-4 w-4" />You’re all caught up.</p> :
+        {!notifications.length && !unread ? <p className="flex items-center justify-center gap-2 p-8 text-sm text-zinc-400"><Bell className="h-4 w-4" />You’re all caught up.</p> :
           <ul className="divide-y divide-white/10">{notifications.map(notification => {
             const Icon = icons[notification.type];
             return <li key={notification.id} className="flex items-start gap-2 p-3">

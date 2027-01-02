@@ -1,6 +1,7 @@
 'use client';
 
 import { Bell, Search, Plus, Menu, LogOut } from 'lucide-react';
+import { useUnreadBriefings } from '@/components/dashboard/BriefingProvider';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useNotificationStore } from '@/store/useNotificationStore';
@@ -15,7 +16,7 @@ export function TopNav({ onMenuClick, menuOpen }: { onMenuClick: () => void; men
   const { checkPermission, logout } = useAuth();
   const action = workspaceCreateAction(checkPermission);
   const [panel, setPanel] = useState<'search' | 'notifications'>();
-  const unreadCount = useNotificationStore(state => state.notifications.filter(notification => !notification.isRead).length);
+  const unreadCount = useNotificationStore(state => state.notifications.filter(notification => !notification.isRead).length) + useUnreadBriefings();
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {

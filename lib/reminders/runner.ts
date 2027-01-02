@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { FieldPath, FieldValue, type DocumentReference, type DocumentSnapshot, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { addCalendarDays, scheduleDay, scheduleDueAt } from '@/lib/recurring/schedule';
 import { invoiceReminder, stockReminder, type ReminderAlert, type ReminderPreferences, type ReminderScan } from '@/lib/reminders/model';
+import { briefingId, deliverBriefing } from '@/lib/reminders/briefingRunner';
 import { SaleError } from '@/lib/sales/server';
 import type { Item, Transaction as Invoice } from '@/types';
 
@@ -177,6 +178,7 @@ export async function runReminderQueue(db: Firestore, now = Date.now()) {
     const results = await Promise.allSettled(page.docs.map(doc => {
       const business = doc.ref.parent.parent;
       if (!business || business.parent.path !== 'businesses') return null;
+      if (doc.id === briefingId) return deliverBriefing(business, now, deadline);
       return scanWorkspaceReminders(business, now, deadline);
     }));
     for (const result of results) {

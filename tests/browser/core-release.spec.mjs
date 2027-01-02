@@ -113,6 +113,7 @@ test('owner and billing staff complete the core business journey', async ({ page
       await staff.getByRole('button', { name: /verified my email|open workspace/i }).click();
       await expect(staff).toHaveURL(/\/dashboard$/);
       await expect(staff.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+      await expect(staff.getByRole('region', { name: 'Daily briefing' })).toHaveCount(0);
       await expect(staff.getByRole('region', { name: 'Business health' })).toHaveCount(0);
       await owner.reload();
       await expect(owner.getByText(staffEmail, { exact: true })).toBeVisible();
