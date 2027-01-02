@@ -14,6 +14,7 @@ const { POST: monitor } = await import('../../app/api/inventory/monitor/route.ts
 const { returnCalendarDay } = await import('../../lib/transactions/returns.ts');
 const { GET, POST } = await import('../../app/api/reminders/route.ts');
 const { POST: collect } = await import('../../app/api/collections/route.ts');
+const { GET: catchUp } = await import('../../app/api/reminders/catch-up/route.ts');
 const { GET: cron } = await import('../../app/api/reminders/cron/route.ts');
 const { getFirebaseAdmin } = await import('../../lib/firebase/admin.ts');
 const { manageReminders } = await import('../../lib/reminders/manage.ts');
@@ -299,7 +300,19 @@ test('cron requires its production secret and processes multiple pages of worksp
     assert.equal((await cron(new Request('http://localhost/api/reminders/cron', { headers: { Authorization: 'Bearer incorrect' } }))).status, 401);
     assert.deepEqual(await runReminderQueue(db, at), { checked: 6, delivered: 41, failed: 0, pending: 0 });
     const request = new Request('http://localhost/api/reminders/cron', { headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` } });
-    assert.equal((await cron(request)).status, 200);
+    const response = await cron(request);
+    assert.equal(response.status, 200);
+    assert.equal(typeof (await response.json()).sourceReads, 'number');
+    const job = db.doc('_jobStatus/reminders');
+    const runId = (await job.get()).get('runId');
+    assert.equal((await catchUp(new Request('http://localhost/api/reminders/catch-up'))).status, 401);
+    assert.equal((await catchUp(request)).status, 204);
+    assert.equal((await job.get()).get('runId'), runId);
+    await job.update({ state: 'failed', 'counts.backlog': true });
+    const results = await Promise.all([catchUp(request), catchUp(request)]);
+    assert.equal(results.filter(r => r.status === 200).length, 1);
+    assert.ok(results.every(r => [200, 204, 409].includes(r.status)));
+    assert.equal((await job.get()).get('state'), 'ok');
   } finally {
     if (previous === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = previous;

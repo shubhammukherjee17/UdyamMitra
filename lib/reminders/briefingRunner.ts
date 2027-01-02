@@ -43,7 +43,8 @@ export async function briefingSettings(business: DocumentReference, uid: string,
 }
 
 // Each phase selects just its window. The cursor and running totals always commit together.
-async function advance(business: DocumentReference, work: Progress) {
+type Meter = { sourceReads: number };
+async function advance(business: DocumentReference, work: Progress, meter?: Meter) {
   const { totals, snapshot, phase, cursor } = work;
   const day = totals.day;
   const key = ['date', 'date', 'dueDate', 'batchExpiry'][phase];
@@ -70,6 +71,7 @@ async function advance(business: DocumentReference, work: Progress) {
     return row.type === 'purchase_invoice' && row.status === 'unpaid' && !row.purchaseRevision &&
       row.category === 'Scanned Receipt' && row.amountPaid === 0;
   }) : [];
+  if (meter) meter.sourceReads += page.size + legacy.length;
   const lines = new Map();
   for (let i = 0; i < legacy.length; i += 25) {
     const refs = legacy.slice(i, i + 25).map(doc => doc.ref);
@@ -90,7 +92,7 @@ async function advance(business: DocumentReference, work: Progress) {
   else { work.phase++; work.cursor = null; }
 }
 
-export async function deliverBriefing(business: DocumentReference, now: number, deadline: number, actor?: string) {
+export async function deliverBriefing(business: DocumentReference, now: number, deadline: number, actor?: string, meter?: Meter) {
   const ref = jobRef(business), db = business.firestore;
   const lease = { id: randomUUID(), until: deadline + 10000 };
   const day = briefingDay(now);
@@ -109,7 +111,7 @@ export async function deliverBriefing(business: DocumentReference, now: number, 
   if (!work) return { delivered: 0, status: 'disabled' };
   let failed = false;
   try {
-    for (let i = 0; i < (actor ? 24 : 240) && work.phase < 4 && Date.now() < deadline; i++) await advance(business, work);
+    for (let i = 0; i < (actor ? 24 : 240) && work.phase < 4 && Date.now() < deadline; i++) await advance(business, work, meter);
   } catch {
     // Never publish an incomplete snapshot or checkpoint a partially reduced page.
     failed = true;
@@ -128,7 +130,7 @@ export async function deliverBriefing(business: DocumentReference, now: number, 
       return { delivered: 0, status: 'failed' };
     }
     if (work.phase < 4) {
-      tx.update(ref, { ...release, progress: work, wakeAt: now });
+      tx.update(ref, { ...release, progress: work });
       return { delivered: 0, status: 'pending' };
     }
     const editions = job.editions.slice();

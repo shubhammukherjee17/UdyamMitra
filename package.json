@@ -15,6 +15,7 @@
     "test:ai": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-ai-test --only auth,firestore \"node --test tests/ai-routes/*.test.mjs\"",
     "test:auth": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-auth-test --only auth,firestore,storage \"node --test --test-concurrency=1 tests/auth/*.test.mjs\"",
     "test:load:suppliers": "node tests/load/suppliers.mjs",
+    "test:load:queue": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-queue-load --only firestore \"node tests/load/queue.mjs\"",
     "test:load:briefing-db": "npx --yes firebase-tools@14.27.0 emulators:exec --project demo-udyammitra-briefing-load --only firestore \"node tests/load/briefing-db.mjs\"",
     "test:load:briefing": "node tests/load/briefing.mjs",
     "test:load:business-health": "node tests/load/business-health.mjs",

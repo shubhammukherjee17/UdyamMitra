@@ -1,3 +1,4 @@
+import { drainDue } from '@/lib/firebase/workQueue';
 import { createHash } from 'node:crypto';
 import { FieldValue, type DocumentReference, type Firestore, type Transaction as FirestoreTransaction } from 'firebase-admin/firestore';
 import type { Expense, Transaction } from '@/types';
@@ -160,25 +161,12 @@ async function runDuePeriods(db: Firestore, ref: DocumentReference, now: number,
 export async function runRecurringQueue(db: Firestore, now = Date.now()) {
   const due = db.collectionGroup(schedules).where('nextRunAt', '<=', now).orderBy('nextRunAt');
   const deadline = Date.now() + 40_000;
-  const batchSize = 4;
-  let page = await due.limit(batchSize).get();
-  let checked = 0;
-  let generated = 0;
-  let failed = 0;
-  while (page.size && Date.now() < deadline) {
-    checked += page.size;
-    const results = await Promise.allSettled(page.docs.map(doc => runDuePeriods(db, doc.ref, now, undefined, deadline)));
-    for (const result of results) {
-      if (result.status === 'fulfilled') {
-        generated += result.value.generated;
-        if (result.value.failure) failed++;
-      } else {
-        failed++;
-        console.error('Recurring schedule could not run.');
-      }
-    }
-    if (page.size < batchSize || Date.now() >= deadline) break;
-    page = await due.startAfter(page.docs[page.size - 1]).limit(batchSize).get();
-  }
-  return { checked, generated, failed };
+  const counts = { checked: 0, generated: 0, failed: 0 };
+  const backlog = await drainDue(due.select('nextRunAt'), 4, deadline, async doc => {
+    counts.checked++;
+    const result = await runDuePeriods(db, doc.ref, now, undefined, deadline);
+    counts.generated += result.generated;
+    if (result.failure) counts.failed++;
+  }, () => { counts.failed++; console.error('Recurring schedule could not run.'); });
+  return backlog ? { ...counts, backlog } : counts;
 }

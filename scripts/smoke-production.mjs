@@ -67,9 +67,14 @@ async function smoke(width) {
       const result = await page.request.post(path, { data: {} });
       expect(result.status(), path).toBe(401);
     }
+    // Probe authentication without starting any scheduled job.
+    for (const path of ['/api/reminders/cron', '/api/reminders/catch-up', '/api/reminders/final-pass']) {
+      const result = await page.request.head(path);
+      expect(baseURL.startsWith('https:') ? [401] : [401, 503], path).toContain(result.status());
+    }
     const summary = await page.request.get('/api/approvals?tab=summary');
     expect(summary.status()).toBe(401);
-    console.log('Daily briefings, profitability, sales and purchase search, stock monitoring, billing, approvals, collections and three AI endpoints rejected signed-out requests');
+    console.log('Reminder cron and catch-up, daily briefings, profitability, sales and purchase search, stock monitoring, billing, approvals, collections and three AI endpoints rejected signed-out requests');
   }
   await page.close();
 }

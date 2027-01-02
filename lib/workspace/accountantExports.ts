@@ -1,3 +1,4 @@
+import { drainDue } from '@/lib/firebase/workQueue';
 import { FieldValue, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import { scheduleDay, scheduleDueAt } from '@/lib/recurring/schedule';
 import { shiftMonth, type ExportRequest, type ExportStatus } from '@/lib/workspace/exportModel';
@@ -91,25 +92,13 @@ export async function runAccountantQueue(db: Firestore, now = Date.now()) {
   const query = db.collectionGroup(scheduleCollection).where('wakeAt', '<=', now).orderBy('wakeAt');
   const deadline = Date.now() + 40_000;
   const counts = { checked: 0, created: 0, failed: 0 };
-  const size = 3;
-  for (let page = await query.limit(size).get(); !page.empty && Date.now() < deadline;) {
-    const results = await Promise.allSettled(page.docs.map(doc => {
-      const workspace = doc.ref.parent.parent;
-      return workspace?.parent.path === 'businesses' ? runAccountantExport(workspace, now) : null;
-    }));
-    for (const result of results) {
-      if (result.status === 'rejected') {
-        counts.checked++;
-        counts.failed++;
-        console.error('Scheduled accountant export failed.');
-      } else if (result.value) {
-        counts.checked++;
-        if (result.value.status === 'created') counts.created++;
-        if (result.value.status === 'failed') counts.failed++;
-      }
-    }
-    if (page.size < size || Date.now() >= deadline) break;
-    page = await query.startAfter(page.docs[page.size - 1]).limit(size).get();
-  }
-  return counts;
+  const backlog = await drainDue(query.select('wakeAt'), 3, deadline, async doc => {
+    const workspace = doc.ref.parent.parent;
+    if (workspace?.parent.path !== 'businesses') return;
+    counts.checked++;
+    const result = await runAccountantExport(workspace, now);
+    if (result.status === 'created') counts.created++;
+    if (result.status === 'failed') counts.failed++;
+  }, () => { counts.failed++; console.error('Scheduled accountant export failed.'); });
+  return backlog ? { ...counts, backlog } : counts;
 }

@@ -87,7 +87,7 @@ test('fresh shop sells stock once, recovers a response, bills services and track
   await button('Save Invoice').tap();
   await expect(page.locator('aside').getByText('₹250.00')).toBeVisible();
   await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await expect(link('Create first invoice')).toHaveCount(0);
   const sales = page.getByRole('button', { name: /Net sales/ });
   await expect(sales).toContainText('₹618.00');

@@ -6,6 +6,7 @@ import { SaleError, saleErrorResponse } from '@/lib/sales/server';
 
 export async function monitoredJob<T extends { failed: number; backlog?: boolean }>(
   request: Request, name: string, run: (db: ReturnType<typeof getFirestore>) => Promise<T>,
+  recoveryOnly = false,
 ) {
   const started = Date.now();
   const runId = randomUUID();
@@ -15,13 +16,17 @@ export async function monitoredJob<T extends { failed: number; backlog?: boolean
     if (request.method !== 'GET') throw new SaleError(405, 'GET required.');
     const db = getFirestore(getFirebaseAdmin());
     const ref = db.collection('_jobStatus').doc(name);
-    await db.runTransaction(async tx => {
+    const claimed = await db.runTransaction(async tx => {
       const current = await tx.get(ref);
       if (current.get('state') === 'running' && current.get('started') > started - 90_000) {
         throw new SaleError(409, 'Runner already active.');
       }
-      tx.set(ref, { state: 'running', started, runId }, { merge: true });
+      // A standby pass must never replace a successful run or race the primary.
+      if (recoveryOnly && (!current.exists || current.get('state') === 'ok')) return false;
+      tx.set(ref, { state: 'running', started, runId, recoveryOnly }, { merge: true });
+      return true;
     });
+    if (!claimed) return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
     let counts: T | undefined;
     try {
       counts = await run(db);

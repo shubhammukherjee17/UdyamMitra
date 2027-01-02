@@ -1,5 +1,6 @@
+import { drainDue } from '@/lib/firebase/workQueue';
 import { randomUUID } from 'node:crypto';
-import { FieldPath, type DocumentReference, type Firestore, type DocumentData, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { FieldPath, type DocumentReference, type Firestore, type DocumentData } from 'firebase-admin/firestore';
 import { SaleError } from '@/lib/sales/server';
 import { Reconciliation } from '@/lib/health/reconcile';
 import type { Item, Party, Transaction } from '@/types';
@@ -115,20 +116,11 @@ export async function monitor(business: DocumentReference, uid: string, action: 
 export async function runHealthQueue(db: Firestore) {
   const stop = Date.now() + 8000;
   const result = { completed: 0, failed: 0, skipped: 0 };
-  const due = db.collection(queue).where('due', '<=', Date.now()).orderBy('due').limit(4);
-  let cursor: QueryDocumentSnapshot | undefined;
-  do {
-    const jobs = await (cursor ? due.startAfter(cursor) : due).get();
-    if (jobs.empty) break;
-    await Promise.all(jobs.docs.map(async job => {
-      try {
-        const status = await monitor(db.collection('businesses').doc(job.id), job.get('owner'), 'run', true);
-        if (status) result.completed++;
-        else result.skipped++;
-      } catch { result.failed++; }
-    }));
-    if (jobs.size < 4) break;
-    cursor = jobs.docs[jobs.size - 1];
-  } while (Date.now() < stop);
-  return result;
+  const due = db.collection(queue).where('due', '<=', Date.now()).orderBy('due').select('due', 'owner');
+  const backlog = await drainDue(due, 4, stop, async job => {
+    const status = await monitor(db.collection('businesses').doc(job.id), job.get('owner'), 'run', true);
+    if (status) result.completed++;
+    else result.skipped++;
+  }, () => { result.failed++; });
+  return backlog ? { ...result, backlog } : result;
 }

@@ -5,6 +5,8 @@
     { "path": "/api/health/cron", "schedule": "0 23 * * *" },
     { "path": "/api/recurring/cron", "schedule": "30 20 * * *" },
     { "path": "/api/reminders/cron", "schedule": "0 21 * * *" },
+    { "path": "/api/reminders/catch-up", "schedule": "0 23 * * *" },
+    { "path": "/api/reminders/final-pass", "schedule": "0 1 * * *" },
     { "path": "/api/workspace-data/cron", "schedule": "0 22 * * *" }
   ]
 }
